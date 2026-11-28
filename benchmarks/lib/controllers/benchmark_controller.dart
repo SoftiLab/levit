@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:levit_flutter/levit_flutter.dart';
@@ -7,56 +5,49 @@ import 'package:levit_flutter/levit_flutter.dart';
 import '../benchmark_config.dart';
 import '../benchmark_environment.dart';
 import '../benchmark_engine.dart';
-import '../benchmark_discovery.dart';
 import '../runners/benchmark_runner.dart';
 import '../runners/benchmark_reporter.dart';
+import 'benchmark_settings_controller.dart';
 
 class AppBenchmarkController extends LevitController {
+  AppBenchmarkController(this.settings);
+
+  final BenchmarkSettingsController settings;
   final runner = BenchmarkRunner();
+  final results = LxMap<String, List<BenchmarkResult>>(name: 'results');
+  final lastEnvironment = LxVar<BenchmarkEnvironment?>(
+    null,
+    name: 'environment',
+  );
+  final isRunning = false.lx.named('isRunning');
+  final currentStatus = 'Ready'.lx.named('status');
+  final progress = 0.0.lx.named('progress');
+  final activeBenchmarkWidget = LxVar<WidgetBuilder?>(
+    null,
+    name: 'activeWorkload',
+  );
 
-  // Selected Frameworks
-  late LxSet<Framework> selectedFrameworks;
+  List<Benchmark> get availableBenchmarks => settings.benchmarks.options;
+  LxSet<Benchmark> get selectedBenchmarks => settings.benchmarks.selected;
+  LxSet<Framework> get selectedFrameworks => settings.frameworks.selected;
 
-  // Selected Benchmarks
-  late LxSet<Benchmark> selectedBenchmarks;
-
-  // Results
-  late LxMap<String, List<BenchmarkResult>> results;
-  late LxVar<BenchmarkEnvironment?> lastEnvironment;
-
-  // State
-  late LxVar<bool> isRunning;
-  late LxVar<String> currentStatus;
-  late LxVar<double> progress; // 0.0 to 1.0
-
-  // Widget for active UI benchmarks
-  late LxVar<WidgetBuilder?> activeBenchmarkWidget;
-
-  final List<Benchmark> availableBenchmarks = BenchmarkDiscovery.allBenchmarks;
-
-  @override
-  void onInit() {
-    super.onInit();
-
-    selectedFrameworks = LxSet(initial: Framework.values.toSet());
-    selectedBenchmarks = LxSet(initial: availableBenchmarks.toSet());
-    results = LxMap();
-    lastEnvironment = LxVar<BenchmarkEnvironment?>(null);
-    isRunning = LxVar(false);
-    currentStatus = LxVar('Ready');
-    progress = LxVar(0.0);
-    activeBenchmarkWidget = LxVar(null);
+  Iterable<BenchmarkResultGroup> get resultGroups sync* {
+    for (final benchmark in availableBenchmarks) {
+      final entries = results[benchmark.name];
+      if (entries != null && entries.isNotEmpty) {
+        yield BenchmarkResultGroup(benchmark, entries);
+      }
+    }
   }
 
   Future<void> _mountWidget(WidgetBuilder builder) async {
+    if (isClosed) return;
     activeBenchmarkWidget.value = builder;
-    // Wait for the UI to rebuild and mount the active widget
-    // We add a delay to allow the frame to process
     await Future.delayed(const Duration(milliseconds: 50));
   }
 
   Future<void> runAll() async {
-    if (isRunning.value) return;
+    if (isClosed || isRunning.value) return;
     isRunning.value = true;
     results.clear();
     progress.value = 0.0;
@@ -90,14 +81,13 @@ class AppBenchmarkController extends LevitController {
       for (final fw in frameworks) {
         currentStatus.value = 'Running ${benchmark.name} on ${fw.label}...';
 
-        // Run
         final result = await runner.runBenchmark(
           benchmark,
           fw,
           mountWidget: _mountWidget,
         );
 
-        // Store
+        if (isClosed) return;
         final currentResults = results[benchmark.name] ?? [];
         results[benchmark.name] = [...currentResults, result];
 
@@ -106,7 +96,6 @@ class AppBenchmarkController extends LevitController {
       }
     }
 
-    // Ensure widget is cleared
     activeBenchmarkWidget.value = null;
     isRunning.value = false;
     currentStatus.value = 'Done!';
@@ -136,42 +125,26 @@ class AppBenchmarkController extends LevitController {
 
     await Clipboard.setData(ClipboardData(text: report));
 
+    if (isClosed) return;
     currentStatus.value = 'Copied to clipboard!';
     await Future.delayed(const Duration(seconds: 2));
-    if (!isRunning.value) {
+    if (!isClosed && !isRunning.value) {
       currentStatus.value = 'Ready';
     }
   }
+}
 
-  void toggleFramework(Framework fw) {
-    if (selectedFrameworks.contains(fw)) {
-      selectedFrameworks.remove(fw);
-    } else {
-      selectedFrameworks.add(fw);
-    }
-  }
+class BenchmarkResultGroup {
+  BenchmarkResultGroup(this.benchmark, this.entries)
+    : ranked = [...entries]
+        ..sort((a, b) => a.durationMs.compareTo(b.durationMs));
 
-  void toggleBenchmark(Benchmark bench) {
-    if (selectedBenchmarks.contains(bench)) {
-      selectedBenchmarks.remove(bench);
-    } else {
-      selectedBenchmarks.add(bench);
-    }
-  }
+  final Benchmark benchmark;
+  final List<BenchmarkResult> entries;
+  final List<BenchmarkResult> ranked;
 
-  void toggleAllFrameworks(bool selectAll) {
-    if (selectAll) {
-      selectedFrameworks.addAll(Framework.values.toSet());
-    } else {
-      selectedFrameworks.removeAll(Framework.values.toSet());
-    }
-  }
-
-  void toggleAllBenchmarks(bool selectAll) {
-    if (selectAll) {
-      selectedBenchmarks.addAll(availableBenchmarks.toSet());
-    } else {
-      selectedBenchmarks.removeAll(availableBenchmarks.toSet());
-    }
+  double get chartMaximum {
+    final longest = ranked.last.durationMs;
+    return longest == 0 ? 1 : longest * 1.2;
   }
 }

@@ -12,6 +12,7 @@ dependencies:
     sdk: flutter
   
   # Local Levit packages
+  levit_devtools: ^0.1.0
   levit_flutter: ^0.1.0
   levit_monitor: ^0.1.0
     
