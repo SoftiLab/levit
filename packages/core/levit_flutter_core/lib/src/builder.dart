@@ -263,6 +263,7 @@ class _LStatusBuilderElement<T> extends ComponentElement
 }
 
 mixin _LReactiveElementMixin<W extends Widget> on ComponentElement {
+  late final int _monitorViewId = _nextMonitorViewId++;
   LxListenerContext? _cachedContext;
   LevitScope? _cachedScope;
   bool _scopeResolved = false;
@@ -337,8 +338,8 @@ mixin _LReactiveElementMixin<W extends Widget> on ComponentElement {
   LxListenerContext _buildContext() {
     return _cachedContext ??= LxListenerContext(
       type: widget.runtimeType.toString(),
-      id: identityHashCode(this),
-      data: {'runtimeType': widget.runtimeType.toString()},
+      id: _monitorViewId,
+      data: {'kind': 'view', 'runtimeType': widget.runtimeType.toString()},
     );
   }
 }

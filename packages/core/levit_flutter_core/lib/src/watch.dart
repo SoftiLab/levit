@@ -25,12 +25,18 @@ class LWatch extends Widget {
   /// A debug label used for profiling and logging.
   final String? debugLabel;
 
+  final Type? _viewType;
+
+  const LWatch._view(this.builder, this._viewType) : debugLabel = null;
+
   /// Creates a reactive widget.
-  const LWatch(this.builder, {super.key, this.debugLabel});
+  const LWatch(this.builder, {super.key, this.debugLabel}) : _viewType = null;
 
   @override
   Element createElement() => _LWatchElement(this);
 }
+
+int _nextMonitorViewId = 0;
 
 class _LWatchElement extends ComponentElement
     implements LevitReactiveObserver, LevitReactiveReadResolver {
@@ -62,6 +68,7 @@ class _LWatchElement extends ComponentElement
   // Reusable capture storage used only when dependencies change.
   List<LevitReactiveNotifier>? _newNotifiers;
   Set<LevitReactiveNotifier>? _scratchNotifiers;
+  late final int _monitorViewId = _nextMonitorViewId++;
   LxListenerContext? _cachedContext;
   LevitScope? _cachedScope;
   bool _scopeResolved = false;
@@ -337,7 +344,7 @@ class _LWatchElement extends ComponentElement
     // Single dependency can be swapped with constant-time checks.
     if (nextNotifiers.length == 1) {
       final notifier = nextNotifiers[0];
-      _cleanupAll();
+      _runCleanupAll();
       _singleNotifier = notifier;
       _usingSinglePath = true;
       _addNotifierListener(notifier);
@@ -345,11 +352,7 @@ class _LWatchElement extends ComponentElement
     }
 
     // Multi-dependency reconciliation path.
-    if (_usingSinglePath) {
-      _singleNotifier?.removeListener(_triggerRebuildCallback);
-      _singleNotifier = null;
-      _usingSinglePath = false;
-    }
+    if (_usingSinglePath) _runCleanupAll();
 
     // Scratch set enables dedupe without allocating a new set each build.
     final targetNots = _notifiers ??= Set<LevitReactiveNotifier>.identity();
@@ -390,11 +393,13 @@ class _LWatchElement extends ComponentElement
   LxListenerContext _buildContext() {
     return _cachedContext ??= LxListenerContext(
       type: 'LWatch',
-      id: identityHashCode(this),
+      id: _monitorViewId,
       data: {
         if ((widget as LWatch).debugLabel != null)
           'label': (widget as LWatch).debugLabel,
-        'runtimeType': widget.runtimeType.toString(),
+        'kind': 'view',
+        'runtimeType':
+            ((widget as LWatch)._viewType ?? widget.runtimeType).toString(),
       },
     );
   }

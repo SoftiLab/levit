@@ -38,9 +38,55 @@ class LevitInspectorController extends LevitController {
   LevitStateSnapshot _snapshot = LevitStateSnapshot(
     maxEvents: maxTimelineEvents,
     maxVariables: 4096,
-  );
+  )..supportsInspection = false;
   final ListQueue<Map<String, dynamic>> _recentErrors = ListQueue();
-  final ListQueue<LevitEventEnvelope> _pausedBuffer = ListQueue();
+  // Freeze the visible timeline while continuing to track the live graph.
+  LevitStateSnapshot? _liveWhilePaused;
+  final _pausedErrors = ListQueue<Map<String, dynamic>>();
+
+  /// Watches are owned by this inspector and bound to the selected session.
+  LevitWatchList? watchList;
+  ListQueue<LevitEventEnvelope>? _duringRefresh;
+
+  /// Selected node and search input in the dependency browser.
+  final dependencyAnchor = LxVar<String?>(null);
+  final dependencySearch = ''.lx;
+  late final dependencyInput =
+      own(TextEditingController(), dispose: (c) => c.dispose());
+
+  /// Selects a node, clearing the previous node's search.
+  void navigateDependencies(String? anchor) {
+    dependencyAnchor.value = anchor;
+    dependencyInput.clear();
+    dependencySearch.value = '';
+    activeTabIndex.value = 5;
+  }
+
+  /// Arms a watch from user-entered JSON (strings use double quotes).
+  void armWatch(int id, String op, String json) {
+    final list = watchList;
+    if (list == null || !attached.value || loading.value) {
+      throw StateError('Waiting for a connected session.');
+    }
+    list.create(_liveWhilePaused ?? _snapshot, id, op, jsonDecode(json));
+    revision.value++;
+  }
+
+  /// Removes a watch from this inspector.
+  void removeWatch(int id) {
+    watchList?.remove(id);
+    revision.value++;
+  }
+
+  void _selectSession(String? sessionId) {
+    if (sessionId == null || watchList?.sessionId == sessionId) return;
+    watchList = LevitWatchList(sessionId);
+    dependencyAnchor.value = null;
+    selectedReactiveId.value = null;
+    _liveWhilePaused = null;
+    _pausedErrors.clear();
+    pausedCount.value = 0;
+  }
 
   /// Whether the target isolate has `LevitDevTools` / `LevitMonitor` attached.
   final attached = false.lx.named('attached');
@@ -227,11 +273,14 @@ class LevitInspectorController extends LevitController {
   /// Hydrates the client snapshot and history from the connected target isolate.
   Future<void> refresh() async {
     if (isClosed) return;
+    final pending = ListQueue<LevitEventEnvelope>.from(
+        _duringRefresh ?? const <LevitEventEnvelope>[]);
+    _duringRefresh = pending;
     loading.value = true;
     errorMessage.value = null;
     try {
       final result = await _client.fetchSnapshot();
-      if (isClosed) return;
+      if (isClosed || !identical(pending, _duringRefresh)) return;
 
       attached.value = result.attached;
       droppedEvents.value = result.droppedEvents;
@@ -239,11 +288,13 @@ class LevitInspectorController extends LevitController {
       final nextSnapshot = LevitStateSnapshot(
         maxEvents: maxTimelineEvents,
         maxVariables: 4096,
-      );
+      )..supportsInspection = false;
       if (result.attached && result.snapshot != null) {
+        final session = result.snapshot!['sessionId'] as String?;
+        _selectSession(session);
         nextSnapshot.applyEnvelope(
           LevitEventEnvelope({
-            'sessionId': 'devtools',
+            'sessionId': session ?? 'devtools',
             'seq': 0,
             'timestamp': DateTime.now().toUtc().toIso8601String(),
             'type': 'snapshot',
@@ -252,17 +303,34 @@ class LevitInspectorController extends LevitController {
           }),
         );
         final history = await _client.fetchHistory(limit: maxTimelineEvents);
-        if (isClosed) return;
-        for (final envelope in history) {
-          nextSnapshot.applyEnvelope(envelope);
+        if (isClosed || !identical(pending, _duringRefresh)) return;
+        final ordered = <int, LevitEventEnvelope>{
+          for (final event in [...history, ...pending])
+            if (session == null || event.sessionId == session) event.seq: event,
+        };
+        final snapshotSeq = nextSnapshot.lastSeq;
+        final events = ordered.values.toList()
+          ..sort((a, b) => a.seq.compareTo(b.seq));
+        for (final event in events) {
+          final seq = event.seq;
+          watchList?.observe(event);
+          if (seq > snapshotSeq &&
+              (snapshotSeq >= 0 || pending.contains(event))) {
+            nextSnapshot.applyEnvelope(event);
+          } else {
+            nextSnapshot.retainHistory(event);
+          }
         }
+        watchList?.reconcile(nextSnapshot);
+        pending.clear();
       }
 
       _snapshot = nextSnapshot;
       _recentErrors
         ..clear()
         ..addAll(result.recentErrors.take(maxRecentErrors));
-      _pausedBuffer.clear();
+      _liveWhilePaused = null;
+      _pausedErrors.clear();
       pausedCount.value = 0;
 
       if (selectedScopeId.value == null && _snapshot.scopes.isNotEmpty) {
@@ -275,11 +343,15 @@ class LevitInspectorController extends LevitController {
 
       revision.value++;
     } catch (error) {
-      if (!isClosed) {
+      if (!isClosed && identical(_duringRefresh, pending)) {
         errorMessage.value = '$error';
       }
     } finally {
-      if (!isClosed) {
+      if (!isClosed && identical(_duringRefresh, pending)) {
+        _duringRefresh = null;
+        for (final event in pending) {
+          _handleIncomingEvent(event);
+        }
         loading.value = false;
       }
     }
@@ -287,67 +359,101 @@ class LevitInspectorController extends LevitController {
 
   void _handleIncomingEvent(LevitEventEnvelope envelope) {
     if (isClosed) return;
+    final pending = _duringRefresh;
+    if (pending != null) {
+      if (pending.length == maxTimelineEvents) {
+        watchList?.observe(pending.removeFirst());
+      }
+      pending.add(envelope);
+      return;
+    }
+    if (watchList != null && watchList!.sessionId != envelope.sessionId) {
+      unawaited(refresh());
+      return;
+    }
+    _selectSession(envelope.sessionId);
+    watchList?.observe(envelope);
     if (!attached.value) {
       attached.value = true;
     }
-    if (paused.value) {
-      if (_pausedBuffer.length == maxTimelineEvents) {
-        _pausedBuffer.removeFirst();
-      }
-      _pausedBuffer.add(envelope);
-      pausedCount.value = _pausedBuffer.length;
-      return;
+    final live = paused.value
+        ? (_liveWhilePaused ??= _copySnapshot(_snapshot, _snapshot.events))
+        : _snapshot;
+    if (envelope.seq <= live.lastSeq) return;
+    live.applyEnvelope(envelope);
+    if (envelope.type == 'snapshot') watchList?.reconcile(live);
+    final errorSummary = LevitSnapshotDiagnostics.extractErrorSummary(envelope);
+    if (errorSummary != null) {
+      final errors = paused.value ? _pausedErrors : _recentErrors;
+      if (errors.length == maxRecentErrors) errors.removeFirst();
+      errors.add(errorSummary);
     }
-    _applyEnvelope(envelope);
+    if (paused.value) {
+      if (envelope.type == 'snapshot') {
+        for (final variable
+            in live.variables.values.where((v) => v.isSensitive)) {
+          _redactPausedVariable(variable);
+        }
+      } else if (envelope.type == 'reactive_metadata' &&
+          envelope.data['isSensitive'] == true) {
+        final id = int.tryParse('${envelope.data['reactiveId']}');
+        final variable = live.variables[id];
+        if (variable != null) _redactPausedVariable(variable);
+      }
+      if (pausedCount.value < maxTimelineEvents) pausedCount.value++;
+    }
     revision.value++;
   }
 
-  void _applyEnvelope(LevitEventEnvelope envelope) {
-    _snapshot.applyEnvelope(envelope);
-    final errorSummary = LevitSnapshotDiagnostics.extractErrorSummary(envelope);
-    if (errorSummary != null) {
-      if (_recentErrors.length == maxRecentErrors) {
-        _recentErrors.removeFirst();
-      }
-      _recentErrors.add(errorSummary);
+  void _redactPausedVariable(LevitReactiveModel live) {
+    final visible = _snapshot.variables[live.id];
+    if (visible != null) {
+      visible.isSensitive = true;
+      visible.value = live.value;
+      visible.views.clear();
     }
+    _snapshot.scrubSensitiveReactive(live.id.toString());
   }
 
-  /// Toggles live event streaming; resuming flushes buffered events in order.
+  /// Pauses the displayed timeline. Watches continue to use the live graph.
   void togglePause() {
-    if (paused.value) {
-      paused.value = false;
-      if (_pausedBuffer.isNotEmpty) {
-        for (final envelope in _pausedBuffer) {
-          _applyEnvelope(envelope);
-        }
-        _pausedBuffer.clear();
-        pausedCount.value = 0;
-        revision.value++;
-      }
-    } else {
-      paused.value = true;
+    paused.value = !paused.value;
+    if (paused.value) return;
+    _snapshot = _liveWhilePaused ?? _snapshot;
+    _liveWhilePaused = null;
+    _recentErrors.addAll(_pausedErrors);
+    while (_recentErrors.length > maxRecentErrors) {
+      _recentErrors.removeFirst();
     }
+    _pausedErrors.clear();
+    pausedCount.value = 0;
+    revision.value++;
+  }
+
+  LevitStateSnapshot _copySnapshot(
+      LevitStateSnapshot source, Iterable<LevitEventEnvelope> history) {
+    final next = LevitStateSnapshot(maxEvents: maxTimelineEvents);
+    next.applyEnvelope(LevitEventEnvelope({
+      'sessionId': watchList?.sessionId ?? 'devtools',
+      'seq': 0,
+      'type': 'snapshot',
+      'category': 'system',
+      'state': source.toJson(),
+    }));
+    for (final event in history) {
+      next.retainHistory(event);
+    }
+    return next;
   }
 
   /// Clears locally retained timeline history without modifying the target app.
   void clearLocalTimeline() {
-    final raw = _snapshot.toJson();
-    final next = LevitStateSnapshot(
-      maxEvents: maxTimelineEvents,
-      maxVariables: 4096,
-    );
-    next.applyEnvelope(
-      LevitEventEnvelope({
-        'sessionId': 'devtools',
-        'seq': 0,
-        'timestamp': DateTime.now().toUtc().toIso8601String(),
-        'type': 'snapshot',
-        'category': 'system',
-        'state': raw,
-      }),
-    );
-    _snapshot = next;
+    final live = _liveWhilePaused;
+    if (live != null) {
+      _liveWhilePaused = _copySnapshot(
+          live, live.events.where((e) => e.seq > _snapshot.lastSeq));
+    }
+    _snapshot = _copySnapshot(_snapshot, const []);
     selectedEventSeq.value = null;
     revision.value++;
   }

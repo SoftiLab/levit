@@ -43,7 +43,7 @@ void main() {
     });
 
     test(
-      'advertises all 6 read-only tools and reports error when no sessions exist',
+      'advertises inspection and local watch tools and reports missing sessions',
       () async {
         final toolsResult = await connection.listTools();
         final names = toolsResult.tools.map((t) => t.name).toSet();
@@ -51,6 +51,11 @@ void main() {
           names,
           equals({
             'list_sessions',
+            'inspect_dependencies',
+            'create_watch',
+            'list_watches',
+            'get_watch_hits',
+            'remove_watch',
             'inspect_scope_tree',
             'inspect_reactive_graph',
             'query_timeline',
@@ -76,6 +81,75 @@ void main() {
           );
           expect(res.isError, isTrue);
         }
+      },
+    );
+
+    test(
+      'watch IDs remain local to their session across relay reconnects',
+      () async {
+        final state =
+            LevitStateSnapshot()..applyEnvelope(
+              LevitEventEnvelope({
+                'type': 'reactive_init',
+                'seq': 1,
+                'reactiveId': '7',
+                'name': 'progress',
+              }),
+            );
+        void hydrate(String session, int seq) {
+          store.applyEnvelope(
+            session,
+            LevitEventEnvelope({
+              'type': 'snapshot',
+              'sessionId': session,
+              'seq': seq,
+              'state': state.toJson(),
+            }),
+          );
+        }
+
+        hydrate('first', 2);
+        hydrate('second', 2);
+        Future<CallToolResult> call(String name, Map<String, Object?> args) =>
+            connection.callTool(CallToolRequest(name: name, arguments: args));
+        final rule = _decodeToolJson(
+          await call('create_watch', {
+            'sessionId': 'first',
+            'reactiveId': 7,
+            'operator': '==',
+            'value': null,
+          }),
+        );
+        final lookup = {'sessionId': 'first', 'watchId': rule['watchId']};
+        final delta = LevitEventEnvelope({
+          'sessionId': 'first',
+          'seq': 3,
+          'type': 'state_change',
+          'reactiveId': '7',
+          'typedValue': null,
+        });
+        store.applyEnvelope('first', delta);
+        store.markDisconnected('first');
+        hydrate('first', 4);
+        store.applyEnvelope('first', delta);
+        final hits = _decodeToolJson(await call('get_watch_hits', lookup));
+        expect(hits['hitCount'], 1);
+        final other = _decodeToolJson(
+          await call('list_watches', {'sessionId': 'second'}),
+        );
+        expect(other['watches'], isEmpty);
+        final nodes = _decodeToolJson(
+          await call('inspect_dependencies', {
+            'sessionId': 'first',
+            'query': 'progress',
+          }),
+        );
+        expect((nodes['nodes'] as List).single['id'], 'reactive:7');
+        expect(
+          _decodeToolJson(await call('remove_watch', lookup))['removed'],
+          rule['watchId'],
+        );
+        expect((await call('get_watch_hits', lookup)).isError, true);
       },
     );
 

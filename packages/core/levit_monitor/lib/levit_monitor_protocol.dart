@@ -17,7 +17,8 @@ final class LevitEventEnvelope {
   LevitEventEnvelope._(this.data);
 
   /// Captures a scalar state update using a shared immutable field layout.
-  /// Values are already redacted strings; no application object is retained.
+  /// Display values are already redacted. A non-sensitive JSON scalar in
+  /// [typedValue] preserves its original type for inspector comparisons.
   factory LevitEventEnvelope.stateChange({
     required String sessionId,
     required int seq,
@@ -29,26 +30,30 @@ final class LevitEventEnvelope {
     required String? oldValue,
     required String? newValue,
     required String valueType,
+    Object? typedValue = _absent,
     String? stackTrace,
-  }) =>
-      LevitEventEnvelope._(
-        _StateChangeFields([
-          seq,
-          timestamp,
-          sessionId,
-          reactiveId,
-          name,
-          ownerId,
-          isSensitive,
-          'state_change',
-          oldValue,
-          newValue,
-          valueType,
-          false,
-          'state',
-          if (stackTrace != null) stackTrace,
-        ]),
-      );
+  }) {
+    final hasScalar = !isSensitive && isLevitScalar(typedValue);
+    return LevitEventEnvelope._(
+      _StateChangeFields([
+        seq,
+        timestamp,
+        sessionId,
+        reactiveId,
+        name,
+        ownerId,
+        isSensitive,
+        'state_change',
+        oldValue,
+        newValue,
+        valueType,
+        false,
+        'state',
+        if (hasScalar) typedValue,
+        if (stackTrace != null) stackTrace,
+      ], hasScalar),
+    );
+  }
 
   /// Copies and deeply freezes [data]. [category] supplies a default only when
   /// the input has no category, without constructing an intermediate map.
@@ -134,6 +139,15 @@ final class LevitEventEnvelope {
   }
 }
 
+const _absent = Object();
+
+/// Whether a value can be compared losslessly as a JSON scalar.
+bool isLevitScalar(Object? value) =>
+    value == null ||
+    value is String ||
+    value is bool ||
+    value is num && value.isFinite;
+
 final class _StateChangeFields extends UnmodifiableMapBase<String, dynamic> {
   static const _plainKeys = [
     'seq',
@@ -151,6 +165,8 @@ final class _StateChangeFields extends UnmodifiableMapBase<String, dynamic> {
     'category',
   ];
   static const _stackKeys = [..._plainKeys, 'stackTrace'];
+  static const _typedKeys = [..._plainKeys, 'typedValue'];
+  static const _typedStackKeys = [..._typedKeys, 'stackTrace'];
   static const _indices = {
     'seq': 0,
     'timestamp': 1,
@@ -165,30 +181,38 @@ final class _StateChangeFields extends UnmodifiableMapBase<String, dynamic> {
     'valueType': 10,
     'isBatch': 11,
     'category': 12,
-    'stackTrace': 13,
   };
   final List<Object?> _values;
-  _StateChangeFields(this._values);
+  final bool _hasScalar;
+  _StateChangeFields(this._values, this._hasScalar);
   @override
-  Iterable<String> get keys => _values.length == 13 ? _plainKeys : _stackKeys;
+  List<String> get keys => _hasScalar
+      ? (_values.length == 14 ? _typedKeys : _typedStackKeys)
+      : (_values.length == 13 ? _plainKeys : _stackKeys);
   @override
   int get length => _values.length;
   @override
   dynamic operator [](Object? key) {
-    final index = _indices[key];
+    final index = _index(key);
     return index == null || index >= _values.length ? null : _values[index];
+  }
+
+  int? _index(Object? key) {
+    if (key == 'typedValue') return _hasScalar ? 13 : null;
+    if (key == 'stackTrace') return _hasScalar ? 14 : 13;
+    return _indices[key];
   }
 
   @override
   bool containsKey(Object? key) {
-    final index = _indices[key];
+    final index = _index(key);
     return index != null && index < _values.length;
   }
 
   @override
   void forEach(void Function(String, dynamic) action) {
     for (var i = 0; i < _values.length; i++) {
-      action(_stackKeys[i], _values[i]);
+      action(keys[i], _values[i]);
     }
   }
 }

@@ -55,18 +55,19 @@ class AppBenchmarkController extends LevitController {
     final benchmarks = availableBenchmarks
         .where(selectedBenchmarks.contains)
         .toList();
-    final sortedFrameworks = selectedFrameworks.toList()
-      ..sort((a, b) => a.index.compareTo(b.index));
+    final frameworks = Framework.values
+        .where(selectedFrameworks.contains)
+        .toList();
     lastEnvironment.value = BenchmarkEnvironment.capture(
       executionContext: 'app',
       benchmarkProfile: BenchmarkConfig.profileName,
       iterations: BenchmarkRunner.defaultIterations,
       warmupIterations: BenchmarkRunner.defaultWarmupIterations,
-      frameworks: sortedFrameworks,
+      frameworks: frameworks,
       benchmarks: benchmarks,
       frameworkOrderRotation: true,
     );
-    final totalSteps = selectedFrameworks.length * benchmarks.length;
+    final totalSteps = frameworks.length * benchmarks.length;
     int completedSteps = 0;
 
     for (
@@ -75,15 +76,17 @@ class AppBenchmarkController extends LevitController {
       benchmarkIndex++
     ) {
       final benchmark = benchmarks[benchmarkIndex];
-      final frameworks = _frameworkOrderForBenchmark(benchmarkIndex);
       currentStatus.value = 'Benchmark: ${benchmark.name}';
 
-      for (final fw in frameworks) {
-        currentStatus.value = 'Running ${benchmark.name} on ${fw.label}...';
+      for (var offset = 0; offset < frameworks.length; offset++) {
+        final framework =
+            frameworks[(benchmarkIndex + offset) % frameworks.length];
+        currentStatus.value =
+            'Running ${benchmark.name} on ${framework.label}...';
 
         final result = await runner.runBenchmark(
           benchmark,
-          fw,
+          framework,
           mountWidget: _mountWidget,
         );
 
@@ -100,15 +103,6 @@ class AppBenchmarkController extends LevitController {
     isRunning.value = false;
     currentStatus.value = 'Done!';
     progress.value = 1.0;
-  }
-
-  List<Framework> _frameworkOrderForBenchmark(int benchmarkIndex) {
-    final frameworks = selectedFrameworks.toList()
-      ..sort((a, b) => a.index.compareTo(b.index));
-    if (frameworks.isEmpty) return frameworks;
-
-    final offset = benchmarkIndex % frameworks.length;
-    return [...frameworks.skip(offset), ...frameworks.take(offset)];
   }
 
   Future<void> copyResults({bool json = false}) async {

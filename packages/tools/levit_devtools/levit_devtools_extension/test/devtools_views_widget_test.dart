@@ -28,7 +28,8 @@ void main() {
       expect(find.text('Not Attached'), findsOneWidget);
     });
 
-    testWidgets('renders all five tabs when attached to a monitored snapshot', (
+    testWidgets('renders inspection tabs when attached to a monitored snapshot',
+        (
       tester,
     ) async {
       final client = FakeDevToolsClient(

@@ -12,7 +12,10 @@ import 'session_store.dart';
 /// MCP protocol server exposing read-only Levit runtime inspection tools and
 /// session snapshot resources over a [StreamChannel].
 ///
-/// Registers six read-only MCP tools:
+/// Exposes these runtime queries plus inspector-local watches:
+/// - `inspect_dependencies`: Search or navigate current one-hop relationships.
+/// - `create_watch`, `list_watches`, `get_watch_hits`, `remove_watch`: Manage
+///   instance-bound scalar comparisons in the inspector.
 /// - `list_sessions`: Active and recently disconnected sessions.
 /// - `inspect_scope_tree`: Live DI scope hierarchy, registrations, and cleanup
 ///   state.
@@ -66,6 +69,7 @@ final class LevitMcpProtocolServer extends MCPServer
              'timelines, task trees, or run diagnose_runtime.',
        ) {
     _registerTools();
+    _registerInspectionTools();
     _registerResources();
   }
 
@@ -240,6 +244,126 @@ final class LevitMcpProtocolServer extends MCPServer
         annotations: annotations,
       ),
       _handleDiagnoseRuntime,
+    );
+  }
+
+  void _registerInspectionTools() {
+    final sessionId = Schema.string(
+      description: 'Producer session. Optional for a single session.',
+    );
+    final watchId = Schema.int(description: 'Watch ID from create_watch.');
+    void register(
+      String name,
+      String description,
+      Map<String, Schema> properties,
+      List<String> required,
+      Map<String, dynamic> Function(LevitMcpSession, Map<String, Object?>)
+      run, {
+      bool mutating = false,
+    }) {
+      registerTool(
+        Tool(
+          name: name,
+          description: description,
+          inputSchema: Schema.object(
+            properties: {'sessionId': sessionId, ...properties},
+            required: required,
+          ),
+          annotations: ToolAnnotations.fromMap({
+            ..._readOnlyAnnotations,
+            if (mutating) 'readOnlyHint': false,
+            if (mutating) 'idempotentHint': false,
+            if (name == 'remove_watch') 'destructiveHint': true,
+          }),
+        ),
+        (request) {
+          final args = request.arguments ?? const <String, Object?>{};
+          final resolved = store.resolveSession(args['sessionId'] as String?);
+          final session = resolved.session;
+          if (session == null) return _errorResult(resolved.error!);
+          try {
+            return _jsonResult({
+              'sessionId': session.sessionId,
+              ...run(session, args),
+            });
+          } on StateError catch (e) {
+            return _errorResult(e.message);
+          } on FormatException catch (e) {
+            return _errorResult(e.message);
+          }
+        },
+      );
+    }
+
+    register(
+      'inspect_dependencies',
+      'Search live nodes or follow one hop in either direction from an anchor ID.',
+      {
+        'anchor': Schema.string(),
+        'query': Schema.string(),
+        'limit': Schema.int(minimum: 1, maximum: 500),
+      },
+      [],
+      (s, a) => s.snapshot.inspectDependencies(
+        anchor: a['anchor'] as String?,
+        query: a['query'] as String? ?? '',
+        limit: a['limit'] as int? ?? 100,
+      ),
+    );
+    register(
+      'create_watch',
+      'Record future matching scalar changes to one live reactive in this MCP session.',
+      {
+        'reactiveId': Schema.int(),
+        'operator': Schema.string(
+          enumValues: ['==', '!=', '<', '<=', '>', '>='],
+        ),
+        'value': Schema.combined(
+          anyOf: [Schema.num(), Schema.string(), Schema.bool(), Schema.nil()],
+        ),
+      },
+      ['reactiveId', 'operator', 'value'],
+      (s, a) {
+        if (!s.connected) {
+          throw StateError('Reconnect the producer before arming a watch.');
+        }
+        return s.watchList
+            .create(
+              s.snapshot,
+              a['reactiveId'] as int,
+              a['operator'] as String,
+              a['value'],
+            )
+            .toJson();
+      },
+      mutating: true,
+    );
+    register(
+      'list_watches',
+      'List active and ended watches in this MCP session.',
+      {},
+      [],
+      (s, a) => {
+        'watches': [for (final w in s.watchList.watches) w.toJson()],
+      },
+    );
+    register(
+      'get_watch_hits',
+      'Read the latest 50 matches, their preceding context and dropped-hit count.',
+      {'watchId': watchId},
+      ['watchId'],
+      (s, a) => s.watchList.get(a['watchId'] as int).toJson(includeHits: true),
+    );
+    register(
+      'remove_watch',
+      'Remove an inspector-local watch and its retained hits.',
+      {'watchId': watchId},
+      ['watchId'],
+      (s, a) {
+        s.watchList.remove(a['watchId'] as int);
+        return {'removed': a['watchId']};
+      },
+      mutating: true,
     );
   }
 

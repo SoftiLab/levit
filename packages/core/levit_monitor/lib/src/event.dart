@@ -258,6 +258,7 @@ class LevitReactiveChangeEvent extends LevitReactiveEvent {
           change.newValue,
           isSensitive: reactive.isSensitive,
         ) as String?,
+        typedValue: change.newValue,
         valueType: change.valueType.toString(),
         stackTrace: stackTrace == null
             ? null
@@ -284,6 +285,9 @@ class LevitReactiveChangeEvent extends LevitReactiveEvent {
       )
       ..['valueType'] = change.valueType.toString()
       ..['isBatch'] = false;
+    if (!reactive.isSensitive && isLevitScalar(change.newValue)) {
+      data['typedValue'] = change.newValue;
+    }
     if (stackTrace != null) {
       data['stackTrace'] = LevitMonitorEvent._stringify(
         stackTrace,
@@ -300,6 +304,7 @@ class LevitReactiveChangeEvent extends LevitReactiveEvent {
 class LevitReactiveBatchEvent extends LevitMonitorEvent {
   /// The batch record containing all mutations that occurred within the batch.
   final LevitReactiveBatch change;
+  Expando<int>? _writeSequences;
 
   /// Creates a reactive batch completion event.
   LevitReactiveBatchEvent({required super.sessionId, required this.change});
@@ -313,6 +318,7 @@ class LevitReactiveBatchEvent extends LevitMonitorEvent {
         .map(
           (e) => {
             'reactiveId': e.$1.id.toString(),
+            if (_writeSequences?[e.$2] case final int seq) 'writeSeq': seq,
             'name': e.$1.name,
             'isSensitive': e.$1.isSensitive,
             'oldValue': LevitMonitorEvent._stringify(
@@ -323,6 +329,8 @@ class LevitReactiveBatchEvent extends LevitMonitorEvent {
               e.$2.newValue,
               isSensitive: e.$1.isSensitive,
             ),
+            if (!e.$1.isSensitive && isLevitScalar(e.$2.newValue))
+              'typedValue': e.$2.newValue,
             'valueType': e.$2.valueType.toString(),
           },
         )

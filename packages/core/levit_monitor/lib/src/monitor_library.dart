@@ -24,6 +24,7 @@ part 'core.dart';
 part 'diagnostics.dart';
 part 'event.dart';
 part 'middleware.dart';
+part 'inspection.dart';
 part 'snapshot.dart';
 part 'transports/console_transport.dart';
 part 'transports/interface.dart';

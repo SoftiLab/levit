@@ -112,6 +112,11 @@ class _ScopeDetailPane extends StatelessWidget {
               ),
               visualDensity: VisualDensity.compact,
             ),
+            TextButton(
+              onPressed: () =>
+                  controller.navigateDependencies('scope:${scope.id}'),
+              child: const Text('Inspect relationships'),
+            ),
             if (scope.progress['isClosing'] == true)
               const Chip(
                 label: Text('Closing'),
@@ -142,6 +147,8 @@ class _ScopeDetailPane extends StatelessWidget {
               child: ListTile(
                 dense: true,
                 title: Text(dep.key),
+                onTap: () => controller.navigateDependencies(
+                    'registration:${dep.scopeId}:${dep.key}'),
                 subtitle: Text(
                   '${dep.type.name} • ${dep.status.name}'
                   '${dep.isLazy ? ' • lazy' : ''}'

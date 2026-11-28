@@ -56,7 +56,9 @@ class VmServiceLevitClient implements LevitDevToolsClient {
 
     if (_disposed) return;
     _extensionSub = service.onExtensionEvent.listen((vm.Event event) {
-      if (_disposed || event.extensionKind != LevitDevToolsProtocol.eventKind) {
+      if (_disposed ||
+          event.isolate?.id != _selectedIsolateId() ||
+          event.extensionKind != LevitDevToolsProtocol.eventKind) {
         return;
       }
       final raw = event.extensionData?.data;

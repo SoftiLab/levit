@@ -5,6 +5,7 @@ import 'package:levit_flutter/levit_flutter.dart';
 import '../client/devtools_client.dart';
 import '../controller/inspector_controller.dart';
 import 'diagnostics_view.dart';
+import 'inspection_view.dart';
 import 'reactive_graph_view.dart';
 import 'scope_tree_view.dart';
 import 'task_tree_view.dart';
@@ -92,6 +93,8 @@ class _InspectorTabBar extends LView<LevitInspectorController> {
                 hasError: controller.hasErrorFindings,
               ),
       ),
+      ('Dependencies', null),
+      ('Watches', null),
     ];
 
     return Material(
@@ -163,7 +166,9 @@ class _ActiveInspectorTab extends LView<LevitInspectorController> {
       1 => const ReactiveGraphView(),
       2 => const TaskTreeView(),
       3 => const TimelineView(),
-      _ => const DiagnosticsView(),
+      4 => const DiagnosticsView(),
+      5 => const DependencyBrowser(),
+      _ => const WatchHistory(),
     };
   }
 }

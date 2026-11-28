@@ -158,6 +158,14 @@ class _ReactiveDetailPane extends StatelessWidget {
         _MetaRow('Type', reactive.valueType ?? 'unknown'),
         _MetaRow('Owner', reactive.ownerId ?? 'unowned'),
         _MetaRow('Active Listeners', '${reactive.listenerCount}'),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () =>
+                controller.navigateDependencies('reactive:${reactive.id}'),
+            child: const Text('Inspect relationships'),
+          ),
+        ),
         if (reactive.scopeId != null &&
             controller.snapshot.scopes.containsKey(reactive.scopeId))
           Align(

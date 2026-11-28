@@ -31,6 +31,9 @@ class LevitMonitorMiddleware
   LevitTransport transport;
 
   final LevitStateSnapshot _stateSnapshot;
+  // Batch summaries can repeat writes already streamed individually, including
+  // in enclosing async batches. The weak keys expire with the runtime changes.
+  final _batchWriteSequences = Expando<int>();
 
   /// Maximum number of buffered outbound events before dropping oldest entries.
   final int maxPendingEvents;
@@ -311,14 +314,14 @@ class LevitMonitorMiddleware
     return (value) {
       final origin = includeStackTrace ? StackTrace.current : null;
       next(value);
-      _addToBuffer(
-        LevitReactiveChangeEvent(
-          sessionId: sessionId,
-          reactive: reactive,
-          change: change,
-          stackTrace: origin,
-        ),
+      final event = LevitReactiveChangeEvent(
+        sessionId: sessionId,
+        reactive: reactive,
+        change: change,
+        stackTrace: origin,
       );
+      if (Levit.isBatching) _batchWriteSequences[change] = event.seq;
+      _addToBuffer(event);
     };
   }
 
@@ -346,7 +349,9 @@ class LevitMonitorMiddleware
   }
 
   void _logBatch(LevitReactiveBatch change) {
-    _addToBuffer(LevitReactiveBatchEvent(sessionId: sessionId, change: change));
+    final event = LevitReactiveBatchEvent(sessionId: sessionId, change: change)
+      .._writeSequences = _batchWriteSequences;
+    _addToBuffer(event);
   }
 
   @override

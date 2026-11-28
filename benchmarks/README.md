@@ -262,3 +262,14 @@ its ten matched-frame warmups. Both revisions use this sustained warmup to avoid
 treating a millisecond-long cold burst as steady-state throughput. Body timings
 include microtasks that run before the operation's future resumes, so use the
 complete-delivery totals when comparing diagnostics pipelines.
+
+## Live inspector smoke test
+
+On macOS with Chrome, Node.js 22+, Playwright available to Node, and the workspace bootstrapped, run these commands from the repository root.
+
+```sh
+melos run build:devtools
+node benchmarks/tool/inspect_dashboard.cjs
+```
+
+The check opens the debug dashboard, a headless Chrome instance hosting Flutter DevTools, and a separate authenticated MCP process on an ephemeral loopback port. After both inspectors arm, the driver taps the normal dashboard controls, runs two Vanilla workloads and changes the framework selection during execution. The test checks the live progress subscription, matching and non-matching watches, and independent removal. It uses the SDK in `.fvm/flutter_sdk` or `FLUTTER_ROOT`.

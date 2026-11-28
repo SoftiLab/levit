@@ -183,7 +183,8 @@ class _LViewState<T> extends State<LView<T>> {
       );
     }
     if (widget.autoWatch) {
-      return LWatch(() => widget.buildView(context, c));
+      return LWatch._view(
+          () => widget.buildView(context, c), widget.runtimeType);
     }
     return LScope.runBridged(context, () => widget.buildView(context, c));
   }
@@ -354,7 +355,8 @@ class _LAsyncViewState<T> extends State<LAsyncView<T>> {
 
         final controller = snapshot.data as T;
         if (widget.autoWatch) {
-          return LWatch(() => widget.buildView(context, controller));
+          return LWatch._view(
+              () => widget.buildView(context, controller), widget.runtimeType);
         }
 
         return LScope.runBridged(

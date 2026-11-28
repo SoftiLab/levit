@@ -131,7 +131,8 @@ class _LScopedViewState<T> extends State<LScopedView<T>> {
             );
           }
           if (widget.autoWatch) {
-            return LWatch(() => widget.buildView(context, controller));
+            return LWatch._view(() => widget.buildView(context, controller),
+                widget.runtimeType);
           }
           return LScope.runBridged(
             context,

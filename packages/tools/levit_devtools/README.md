@@ -15,11 +15,13 @@ Levit runtime inspection. Requires Dart 3.4+.
   tokens, or CORS configuration.
 - **Strictly read-only & privacy-safe:** Respects `levit_monitor` redaction for
   `isSensitive: true` reactives and never mutates application state.
-- **Five focused DevTools tabs:**
+- **Inspector tabs:**
   - **Scopes** — Live DI scope hierarchy, registrations, aliases, and closing state.
   - **Reactives** — Filterable redacted reactive variables, listener counts, and computed dependency edges.
   - **Tasks** — Active task groups bridged via `levit.tasks/tree` custom events.
   - **Timeline** — Live searchable, pausable event stream with JSON detail view.
+  - **Dependencies** — Search for a scope, registration, reactive, or subscribed view. Select a row to see incoming and outgoing ownership, computed reads, and mounted view subscriptions. Follow any neighbor to inspect its relationships.
+  - **Watches** — Select a reactive in Dependencies, choose **Add watch**, and enter a JSON scalar such as `0.5` or `"ready"`. Each match retains the change and up to five preceding event summaries. The inspector keeps the latest 50 hits and counts evictions. Watches keep recording while the timeline is paused and end when the reactive is disposed. Each inspector owns its watches independently.
   - **Diagnostics** — Live deterministic anomaly checks shared with `levit_mcp` (`unowned_reactives`, `closing_scopes`, `pending_initializations`, `high_listener_count`, `recent_errors`, `dropped_telemetry`).
 
 ## Quick Start

@@ -5,6 +5,12 @@ part of 'monitor_library.dart';
 ///
 /// {@category SPI}
 class LevitStateSnapshot {
+  /// Whether this producer reports view subscriptions and typed changes.
+  bool supportsInspection = true;
+
+  /// Sequence of the latest applied delta.
+  int lastSeq = -1;
+
   /// Active scopes keyed by scope ID.
   final scopes = <int, LevitScopeModel>{};
 
@@ -46,6 +52,8 @@ class LevitStateSnapshot {
 
   /// Serializes the current shadow state into a JSON-compatible map.
   Map<String, dynamic> toJson() => {
+        'inspectionVersion': supportsInspection ? 1 : 0,
+        'lastSeq': lastSeq,
         'scopes': scopes.values.map((e) => e.toJson()).toList(),
         'dependencies': dependencies.values.map((e) => e.toJson()).toList(),
         'variables': variables.values.map((e) => e.toJson()).toList(),
@@ -81,8 +89,12 @@ class LevitStateSnapshot {
         throw const FormatException('Invalid snapshot state payload.');
       }
       _restore(Map<String, dynamic>.from(rawState));
+      if (rawState['snapshotKind'] == 'reconnect' && data['seq'] is int) {
+        lastSeq = max(lastSeq, envelope.seq);
+      }
       return;
     }
+    if (data['seq'] case final int seq) lastSeq = max(lastSeq, seq);
     final scopeId = data['scopeId'] as int?;
     final key = data['key'] as String?;
     late final depKey = '$scopeId:$key';
@@ -165,6 +177,11 @@ class LevitStateSnapshot {
       default:
         if (data['reactiveId'] != null) _applyVariable(data, envelope.type);
     }
+    retainHistory(envelope);
+  }
+
+  /// Adds a historical event already represented by the hydrated snapshot.
+  void retainHistory(LevitEventEnvelope envelope) {
     if (maxEvents > 0) {
       if (_eventCache.length == maxEvents) {
         _eventCache.removeFirst();
@@ -285,6 +302,8 @@ class LevitStateSnapshot {
     }
     model.isSensitive = data['isSensitive'] as bool? ?? model.isSensitive;
     if (type == 'reactive_metadata' && model.isSensitive) {
+      model.views.clear();
+      scrubSensitiveReactive(id.toString());
       if (model.value != null) {
         model.value = LevitMonitor.obfuscate(model.value);
       }
@@ -303,7 +322,24 @@ class LevitStateSnapshot {
           .toList();
     } else if (type == 'listener_add') {
       model.listenerCount++;
+      final context = data['context'];
+      if (!model.isSensitive &&
+          context is Map &&
+          context['data'] is Map &&
+          context['data']['kind'] == 'view' &&
+          context['id'] is int) {
+        final view = context['data'] as Map;
+        model.views[context['id'] as int] =
+            (view['label'] ?? view['runtimeType'] ?? context['type'])
+                .toString();
+      }
     } else if (type == 'listener_remove') {
+      final context = data['context'];
+      if (context is Map &&
+          context['data'] is Map &&
+          context['data']['kind'] == 'view') {
+        model.views.remove(context['id']);
+      }
       model.listenerCount = (model.listenerCount - 1).clamp(0, 999999);
     }
   }
@@ -354,6 +390,11 @@ class LevitStateSnapshot {
       model.value = v['value'];
       model.valueType = v['valueType'] as String?;
       model.listenerCount = v['listenerCount'] as int? ?? 0;
+      if (!model.isSensitive) {
+        for (final view in v['views'] as List? ?? []) {
+          model.views[view['id'] as int] = view['label'] as String;
+        }
+      }
       model.dependencies = List<int>.from(v['dependencies'] as List? ?? []);
       if (!nextVariables.containsKey(model.id) &&
           nextVariables.length >= maxVariables) {
@@ -362,6 +403,8 @@ class LevitStateSnapshot {
       }
       nextVariables[model.id] = model;
     }
+    supportsInspection = state['inspectionVersion'] == 1;
+    lastSeq = state['lastSeq'] as int? ?? -1;
     scopes
       ..clear()
       ..addAll(nextScopes);
@@ -557,6 +600,9 @@ class LevitReactiveModel {
   /// The IDs of upstream reactive dependencies for this reactive.
   List<int> dependencies = [];
 
+  /// Mounted Flutter view IDs and display labels observing this reactive.
+  final views = <int, String>{};
+
   /// The number of active listeners currently attached to this reactive.
   int listenerCount = 0;
 
@@ -578,6 +624,8 @@ class LevitReactiveModel {
   /// Parses [ownerId] into [scopeId] and [ownerKey] when possible.
   void parseOwnerId() {
     final current = ownerId;
+    scopeId = null;
+    ownerKey = null;
     if (current == null) return;
     final sep = current.indexOf(':');
     if (sep >= 0) {
@@ -601,6 +649,9 @@ class LevitReactiveModel {
         'ownerKey': ownerKey,
         'dependencies': dependencies,
         'listenerCount': listenerCount,
+        'views': [
+          for (final e in views.entries) {'id': e.key, 'label': e.value}
+        ],
       };
 }
 
@@ -617,6 +668,7 @@ LevitEventEnvelope _scrubEnvelopeForReactive(
       if (entry is Map && entry['reactiveId']?.toString() == reactiveId) {
         changed = true;
         final copy = Map<String, dynamic>.from(entry);
+        copy.remove('typedValue');
         copy['isSensitive'] = true;
         if (copy['oldValue'] != null) {
           copy['oldValue'] = LevitMonitor.obfuscate(copy['oldValue']);
@@ -637,6 +689,7 @@ LevitEventEnvelope _scrubEnvelopeForReactive(
 
   if (data['reactiveId']?.toString() != reactiveId) return envelope;
   final copy = Map<String, dynamic>.from(data);
+  copy.remove('typedValue');
   copy['isSensitive'] = true;
   for (final key in const [
     'initialValue',

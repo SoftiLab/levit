@@ -16,8 +16,8 @@
 /// - **Session Store & Diagnostics:** [LevitSessionStore], [LevitMcpSession],
 ///   [LevitRuntimeDiagnostics], [LevitDiagnosticFinding],
 ///   [LevitDiagnosticSeverity].
-/// - **MCP Protocol Layer:** [LevitMcpProtocolServer] (exposes 6 read-only
-///   tools and 2 `levit://` resources).
+/// - **MCP Protocol Layer:** [LevitMcpProtocolServer] (runtime queries, inspector-local
+///   conditional watches and two `levit://` resources).
 ///
 /// ## Programmatic Example
 ///

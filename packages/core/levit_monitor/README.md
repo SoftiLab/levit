@@ -117,3 +117,9 @@ in `package:levit_monitor/levit_monitor_protocol.dart` and
 - **Opt-in instrumentation:** explicit attach/detach with zero cost when unused.
 - **Privacy by default:** redaction runs before buffering, snapshots, or export.
 - **Transport-agnostic delivery:** bounded queues with explicit drop accounting.
+
+## Inspector data
+
+When monitoring starts before widgets mount, the snapshot retains their current subscriptions. Inspectors use `inspectDependencies` on `LevitStateSnapshot` to navigate ownership, computed reads and subscribed views in either direction. A versioned capability in the snapshot lets newer inspectors identify older producers.
+
+State changes and batch entries include `typedValue` for non-sensitive JSON scalars. A present null is a comparable value. Complex and sensitive values omit the field. `LevitWatchList` in the monitor SPI evaluates these events locally in the inspector. Its results cover delivered events during the lifetime of the inspector session.
