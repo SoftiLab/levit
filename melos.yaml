@@ -70,7 +70,7 @@ scripts:
     description: Verify native analyzer plugin in a real local consumer
 
   build:devtools:
-    run: cd packages/tools/levit_devtools_extension && dart run devtools_extensions build_and_copy --source=. --dest=../levit_devtools/extension/devtools
+    run: cd packages/tools/levit_devtools/levit_devtools_extension && dart run devtools_extensions build_and_copy --source=. --dest=../extension/devtools
     description: Build and copy the Flutter DevTools extension web bundle into levit_devtools
 
   coverage:

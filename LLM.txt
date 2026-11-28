@@ -24,7 +24,7 @@ Repo Map
 packages/core/       levit_scope, levit_reactive, levit_dart_core,
                      levit_flutter_core, levit_monitor
 packages/kits/       levit, levit_dart, levit_flutter
-packages/tools/      levit_devtools, levit_devtools_extension, levit_lints, levit_mcp
+packages/tools/      levit_devtools, levit_lints, levit_mcp
 examples/            runnable reference apps
 ```
 
@@ -548,7 +548,7 @@ Tooling packages live in packages/tools/:
 
 - levit_devtools (Dart 3.4+): read-only Flutter DevTools extension host and
   LevitVmServiceTransport over dart:developer (UI source in
-  packages/tools/levit_devtools_extension).
+  packages/tools/levit_devtools/levit_devtools_extension).
 - levit_lints (Dart 3.10+): native analyzer plugin checking
   await_levit_lifecycle, avoid_global_levit_in_widgets, discarded_levit_future,
   must_call_super_levit_lifecycle, unowned_levit_resource,

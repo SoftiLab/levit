@@ -19,7 +19,7 @@ jobs:
             flutter_packages: packages/core/levit_flutter_core packages/kits/levit_flutter
           - flutter: '3.22.0' # Dart 3.4.0
             dart_packages: packages/core/levit_monitor packages/tools/levit_devtools
-            flutter_packages: packages/tools/levit_devtools_extension
+            flutter_packages: packages/tools/levit_devtools/levit_devtools_extension
           - flutter: '3.29.0' # Dart 3.7.0
             dart_packages: packages/tools/levit_mcp
     steps:
@@ -42,7 +42,7 @@ jobs:
           done
       - name: Package the DevTools web extension at its minimum SDK
         if: matrix.flutter == '3.22.0'
-        working-directory: packages/tools/levit_devtools_extension
+        working-directory: packages/tools/levit_devtools/levit_devtools_extension
         run: |
           dart run devtools_extensions build_and_copy --source=. --dest="$RUNNER_TEMP/levit-devtools"
           test -s "$RUNNER_TEMP/levit-devtools/build/main.dart.js"

@@ -103,10 +103,11 @@ In VS Code, save the file and choose **Tasks: Run Task → Check source-only Dar
 lints in current file**. Each finding includes its rule, file, line and column.
 
 Missing types can produce misleading lints. For example, a cleanup method can
-return a future that the caller must receive. `scripts/reviewed_source_lints.txt`
-records independently verified cases by file, rule and source line, once per
-occurrence. Unexpected findings fail the check. A full scan also fails when a
-reviewed entry becomes obsolete. The type-aware pass checks every occurrence.
+return a future that the caller must receive. Record confirmed false positives
+in `scripts/reviewed_source_lints.txt` by file, rule and source line, once per
+occurrence. Without this file, every finding fails the check. A full scan also
+fails when a reviewed entry becomes obsolete. The type-aware pass checks every
+occurrence.
 
 ### Development tools and reports
 

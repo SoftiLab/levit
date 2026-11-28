@@ -59,7 +59,7 @@ dart pub add levit:^0.1.0
 | `levit_reactive`, `levit_dart_core`, `levit_dart`, `levit` | 3.2.0 | — | The reactive runtime uses type promotion of private final fields. The core and kits depend on it. |
 | `levit_flutter_core`, `levit_flutter` | 3.2.0 | 3.16.0 | Flutter 3.16 bundles Dart 3.2 and provides the bottom-sheet sizing API exposed by the Flutter kit. |
 | `levit_monitor`, `levit_devtools` | 3.4.0 | — | The monitor uses `JSAny.isA` in its browser WebSocket connector. The DevTools transport depends on the monitor. |
-| `levit_devtools_extension` (building the bundled UI) | 3.4.0 | 3.22.0 | The UI uses the monitor and Material surface-container colors. |
+| [`levit_devtools_extension`](./packages/tools/levit_devtools/levit_devtools_extension) (building the bundled UI) | 3.4.0 | 3.22.0 | The UI uses the monitor and Material surface-container colors. |
 | `levit_mcp` | 3.7.0 | — | Its `dart_mcp` dependency requires Dart 3.7. |
 | `levit_lints` | 3.10.0 | — | Native analyzer plugins require Dart 3.10. Flutter apps using the plugin need Flutter 3.38.1+. |
 

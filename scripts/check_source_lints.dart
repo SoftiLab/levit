@@ -81,8 +81,10 @@ Future<void> main(List<String> args) async {
   final baseline = File.fromUri(
     Platform.script.resolve('reviewed_source_lints.txt'),
   );
-  final remaining = baseline
-      .readAsLinesSync()
+  final reviewedLines = baseline.existsSync()
+      ? baseline.readAsLinesSync()
+      : <String>[];
+  final remaining = reviewedLines
       .where((line) => line.isNotEmpty && !line.startsWith('#'))
       .toList();
   final collection = AnalysisContextCollection(includedPaths: [target]);
