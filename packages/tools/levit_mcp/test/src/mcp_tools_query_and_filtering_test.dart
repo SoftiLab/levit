@@ -70,6 +70,8 @@ void main() {
         expect(emptySessions['total'], 0);
 
         for (final toolName in const [
+          'inspect_dependencies',
+          'list_watches',
           'inspect_scope_tree',
           'inspect_reactive_graph',
           'query_timeline',
@@ -81,6 +83,63 @@ void main() {
           );
           expect(res.isError, isTrue);
         }
+      },
+    );
+
+    test(
+      'invalid or disconnected watches return a reason and stay unarmed',
+      () async {
+        store.applyEnvelope(
+          'app',
+          LevitEventEnvelope({
+            'type': 'snapshot',
+            'sessionId': 'app',
+            'seq': 0,
+            'state': LevitStateSnapshot().toJson(),
+          }),
+        );
+        store.applyEnvelope(
+          'app',
+          LevitEventEnvelope({
+            'type': 'reactive_init',
+            'sessionId': 'app',
+            'seq': 1,
+            'reactiveId': '7',
+          }),
+        );
+        Future<CallToolResult> arm(Object value) => connection.callTool(
+          CallToolRequest(
+            name: 'create_watch',
+            arguments: {
+              'sessionId': 'app',
+              'reactiveId': 7,
+              'operator': '>',
+              'value': value,
+            },
+          ),
+        );
+        final invalid = await arm('5');
+        expect(invalid.isError, true);
+        expect(
+          (invalid.content.single as TextContent).text,
+          contains('number for ordering'),
+        );
+        store.markDisconnected('app');
+        final offline = await arm(5);
+        expect(offline.isError, true);
+        expect(
+          (offline.content.single as TextContent).text,
+          contains('Reconnect'),
+        );
+        final list = _decodeToolJson(
+          await connection.callTool(
+            CallToolRequest(
+              name: 'list_watches',
+              arguments: {'sessionId': 'app'},
+            ),
+          ),
+        );
+        expect(list['watches'], isEmpty);
       },
     );
 

@@ -1,8 +1,8 @@
-include: ../analysis_options.yaml
+include: ../../analysis_options.yaml
 
 plugins:
   levit_lints:
-    path: ../packages/tools/levit_lints
+    path: ../../packages/tools/levit_lints
     diagnostics:
       await_levit_lifecycle: true
       avoid_global_levit_in_widgets: true

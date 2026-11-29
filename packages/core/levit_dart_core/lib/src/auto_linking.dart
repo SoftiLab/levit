@@ -354,6 +354,10 @@ class _LiveCaptureList extends ListBase<LxReactive> {
 ///
 /// {@category SPI}
 abstract final class LevitAutoLinkSpi {
+  /// Whether [instance] holds a scoped sync or async store registration.
+  static bool isStoreInstance(Object? instance) =>
+      instance is _LevitStoreInstance;
+
   /// The [Zone] key used to store the active auto-link capture list.
   static Object get captureKey => _AutoLinkScope.captureKey;
 

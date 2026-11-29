@@ -204,7 +204,7 @@ void main() {
     );
 
     testWidgets(
-      'supports header actions, scope progress details, reactive graph jumps, '
+      'supports header actions, scope details, relationship navigation, '
       'timeline filters, and diagnostics threshold actions',
       (tester) async {
         String? copiedJson;
@@ -233,11 +233,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Scope #1 displays closing/pending chips and progress registrations.
         expect(find.text('Closing'), findsOneWidget);
-        expect(find.text('Pending Init: 2'), findsOneWidget);
-        expect(find.text('AuthService (singleton)'), findsOneWidget);
-        expect(find.text('TokenFactory (factory)'), findsOneWidget);
+        expect(find.text('AuthService'), findsWidgets);
+        expect(find.text('TokenFactory'), findsWidgets);
 
         // Header Pause -> queues incoming event -> Resume flushes.
         await tester.tap(find.text('Pause'));
@@ -271,117 +269,88 @@ void main() {
         expect(copiedJson, contains('CartController'));
         expect(find.text('Copied redacted snapshot JSON.'), findsOneWidget);
 
-        // Select checkout scope and jump to owned reactive via ListTile tap.
-        await tester.tap(find.text('checkout (#2)'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('subtotal'));
-        await tester.pumpAndSettle();
+        Future<void> tap(Finder finder) async {
+          await tester.ensureVisible(finder);
+          await tester.tap(finder);
+          await tester.pumpAndSettle();
+        }
 
-        // Now on Reactives tab with subtotal selected: inspect downstream -> upstream -> scope.
-        expect(find.text('subtotal (#10)'), findsOneWidget);
-        expect(find.text('Downstream Dependents (1)'), findsOneWidget);
-
-        // Tap downstream dependent 'total' in the detail pane.
-        await tester.tap(find.text('total').last);
-        await tester.pumpAndSettle();
-        expect(find.text('total (#11)'), findsOneWidget);
-        expect(find.text('Upstream Dependencies (1)'), findsOneWidget);
-
-        // Tap upstream dependency 'subtotal' in the detail pane.
-        await tester.tap(find.text('subtotal').last);
-        await tester.pumpAndSettle();
-        expect(find.text('subtotal (#10)'), findsOneWidget);
-
-        // Exercise reactive list tap, ChoiceChip filter, and search TextField.
-        await tester.tap(find.text('orphanFlag').first);
-        await tester.pumpAndSettle();
-        expect(find.text('orphanFlag (#12)'), findsOneWidget);
-
-        await tester.tap(find.widgetWithText(ChoiceChip, 'Computed'));
-        await tester.pumpAndSettle();
-        expect(find.text('total (#11)'), findsOneWidget);
-
-        await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
-        await tester.pumpAndSettle();
-
-        await tester.enterText(find.byType(TextField).first, 'subtotal');
-        await tester.pumpAndSettle();
-        expect(find.text('subtotal (#10)'), findsOneWidget);
-        await tester.enterText(find.byType(TextField).first, '');
-        await tester.pumpAndSettle();
-
-        // Select subtotal and jump back to scope #2 from the reactive detail pane.
-        await tester.tap(find.text('subtotal').first);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Inspect Scope #2'));
-        await tester.pumpAndSettle();
-        expect(find.text('checkout (scope #2)'), findsOneWidget);
-
-        // Switch to Timeline tab and verify all summary shapes, selection, search, and category chips.
-        await tester.tap(find.textContaining('Timeline ('));
-        await tester.pumpAndSettle();
-        expect(find.text('scope: checkout • CartController'), findsOneWidget);
-        expect(find.text('scope: checkout'), findsOneWidget);
-        expect(find.text('error: divide by zero'), findsOneWidget);
-        expect(find.text('checkout_started'), findsOneWidget);
-        expect(find.text('2026-11-26T00:00:06Z'), findsOneWidget);
-
-        await tester.tap(find.text('#2 • di_register'));
-        await tester.pumpAndSettle();
-        expect(find.text('Event #2 (di_register)'), findsOneWidget);
-
+        await tap(find.byKey(const ValueKey('reactive:10')));
+        expect(find.text('105'), findsOneWidget);
+        await tap(find.byKey(const ValueKey('Read by reactive:11')));
+        expect(find.text('109'), findsOneWidget);
+        await tap(find.byKey(const ValueKey('Reads reactive:10')));
+        expect(find.text('105'), findsOneWidget);
         await tester.enterText(
-            find.byType(TextField).first, 'checkout_started');
+            find.widgetWithText(TextField, 'Search objects'), 'orphan');
         await tester.pumpAndSettle();
-        expect(find.text('#5 • custom'), findsOneWidget);
-        await tester.enterText(find.byType(TextField).first, '');
+        expect(find.byKey(const ValueKey('reactive:12')), findsOneWidget);
+        expect(find.byKey(const ValueKey('reactive:10')), findsNothing);
+        await tap(find.text('Timeline'));
+        await tester.enterText(
+            find.widgetWithText(TextField, 'Search events'), 'heartbeat');
         await tester.pumpAndSettle();
-
-        await tester.tap(find.widgetWithText(ChoiceChip, 'di'));
-        await tester.pumpAndSettle();
-        expect(find.text('#2 • di_register'), findsOneWidget);
-        await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
-        await tester.pumpAndSettle();
-
-        // Jump to Diagnostics tab via the header findings ActionChip.
-        await tester.tap(find.textContaining('finding(s)'));
-        await tester.pumpAndSettle();
-        expect(find.text('unowned_reactives'), findsOneWidget);
-        expect(find.text('closing_scopes'), findsOneWidget);
-        expect(find.text('pending_initializations'), findsOneWidget);
-
-        // Lower high listener threshold to 10 so subtotal (15 listeners) triggers high_listener_count.
-        await tester.tap(find.text('50 (default)'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('10').last);
-        await tester.pumpAndSettle();
+        expect(find.text('#6'), findsOneWidget);
+        expect(find.text('#2'), findsNothing);
+        await tap(find.text('#6'));
+        expect(find.textContaining('"heartbeat"'), findsOneWidget);
+        await tap(find.text('Diagnostics'));
+        await tap(find.text('50'));
+        await tap(find.text('10').last);
+        await tap(find.text('High listener count'));
         expect(find.text('high_listener_count'), findsOneWidget);
-
-        // Exercise each finding action button.
-        await tester.tap(find.text('Show Unowned'));
-        await tester.pumpAndSettle();
-        expect(find.text('orphanFlag (#12)'), findsOneWidget);
-
-        await tester.tap(find.textContaining('finding(s)'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Show High Listeners'));
-        await tester.pumpAndSettle();
-        expect(find.text('subtotal (#10)'), findsOneWidget);
-
-        await tester.tap(find.textContaining('finding(s)'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Open Scopes').first);
-        await tester.pumpAndSettle();
-        expect(find.text('checkout (scope #2)'), findsOneWidget);
-
-        // Verify direct tab-bar navigation back to Scopes tab.
-        await tester.tap(find.textContaining('Tasks ('));
-        await tester.pumpAndSettle();
-        await tester.tap(find.textContaining('Scopes ('));
-        await tester.pumpAndSettle();
-        expect(find.text('checkout (scope #2)'), findsOneWidget);
+        await tap(find.text('Show all matching objects'));
+        expect(find.text('High listeners'), findsOneWidget);
+        expect(find.byKey(const ValueKey('reactive:10')), findsOneWidget);
+        expect(find.byKey(const ValueKey('reactive:12')), findsNothing);
       },
     );
+
+    testWidgets(
+        'narrow explorer preserves selection and filters across the Watches drawer',
+        (tester) async {
+      tester.view.physicalSize = const Size(475, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final client = _buildInteractiveClient();
+      addTearDown(client.dispose);
+      await tester
+          .pumpWidget(MaterialApp(home: LevitDevToolsScreen(client: client)));
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.slash);
+      await tester.pumpAndSettle();
+      expect(
+          tester
+              .widget<TextField>(
+                  find.widgetWithText(TextField, 'Search objects'))
+              .focusNode!
+              .hasFocus,
+          true);
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Search objects'), '#11');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('scope:1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('registration:2:CartController')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('reactive:10')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('reactive:11')));
+      await tester.pumpAndSettle();
+      expect(find.text('109'), findsOneWidget);
+      expect(
+          find.textContaining('unavailable from this monitor.'), findsWidgets);
+      await tester.tap(find.text('Watches'));
+      await tester.pumpAndSettle();
+      expect(find.text('Typed watches unavailable from this monitor.'),
+          findsOneWidget);
+      await tester.tap(find.byTooltip('Close watches'));
+      await tester.pumpAndSettle();
+      expect(find.text('109'), findsOneWidget);
+      await tester.tap(find.text('Ownership tree').first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('reactive:11')), findsOneWidget);
+      expect(find.byKey(const ValueKey('reactive:10')), findsNothing);
+    });
 
     testWidgets(
       'resolves client from enclosing LScope and disposes it when unmounted',

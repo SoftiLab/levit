@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Field Desk browser and inspector verification",
+  "dependencies": {
+    "playwright": "1.62.1"
+  }
+}

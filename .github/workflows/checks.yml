@@ -44,7 +44,7 @@ jobs:
         if: matrix.flutter == '3.22.0'
         working-directory: packages/tools/levit_devtools/levit_devtools_extension
         run: |
-          dart run devtools_extensions build_and_copy --source=. --dest="$RUNNER_TEMP/levit-devtools"
+          flutter build web --release --web-renderer canvaskit --no-tree-shake-icons --no-web-resources-cdn --output="$RUNNER_TEMP/levit-devtools/build"
           test -s "$RUNNER_TEMP/levit-devtools/build/main.dart.js"
 
   lint-plugin:

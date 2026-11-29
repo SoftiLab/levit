@@ -54,10 +54,13 @@ final class LevitMcpSession {
     this.maxRecentErrors = 50,
   }) : createdAt = now,
        lastActivityAt = now,
-       snapshot = LevitStateSnapshot(
-         maxEvents: historyCapacity,
-         maxVariables: maxVariables,
-       )..supportsInspection = false;
+       snapshot =
+           LevitStateSnapshot(
+               maxEvents: historyCapacity,
+               maxVariables: maxVariables,
+             )
+             ..supportsInspection = false
+             ..supportsReactiveDetails = false;
 
   /// Unmodifiable view of recent error summaries for this session.
   List<Map<String, dynamic>> get recentErrors =>

@@ -14,6 +14,7 @@ Examples are not API specifications. Inline DartDoc and package READMEs remain a
 
 ## Available Examples
 
+- [Field Desk](./field_desk): offline work orders, inspection drafts, portable reports, and a live DevTools/MCP walkthrough.
 - [`task_board`](./task_board): CRUD plus save/upload task groups, cancellation and awaited repository cleanup.
 - [`async_catalog`](./async_catalog): searchable pagination, stable query refresh, retained data and optimistic rollback.
 - [`route_scopes`](./route_scopes): route-owned scope lifetime, covered/current visibility, and async route initialization.

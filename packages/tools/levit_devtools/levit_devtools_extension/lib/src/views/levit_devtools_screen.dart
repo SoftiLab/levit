@@ -6,8 +6,7 @@ import '../client/devtools_client.dart';
 import '../controller/inspector_controller.dart';
 import 'diagnostics_view.dart';
 import 'inspection_view.dart';
-import 'reactive_graph_view.dart';
-import 'scope_tree_view.dart';
+import 'explorer_view.dart';
 import 'task_tree_view.dart';
 import 'timeline_view.dart';
 
@@ -42,258 +41,220 @@ class LevitDevToolsScreen extends LScopedView<LevitInspectorController> {
     BuildContext context,
     LevitInspectorController controller,
   ) {
-    return Scaffold(
-      body: Column(
-        children: [
-          const _HeaderToolbar(),
-          const Divider(height: 1),
-          Expanded(
-            child: LWatch(() {
-              if (!controller.attached()) {
-                return const _UnattachedEmptyState();
-              }
-              return const Column(
-                children: [
-                  _InspectorTabBar(),
-                  Divider(height: 1),
-                  Expanded(child: _ActiveInspectorTab()),
-                ],
-              );
-            }),
-          ),
-        ],
-      ),
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final palette = ColorScheme.fromSeed(
+            seedColor: const Color(0xff499b77),
+            brightness: dark ? Brightness.dark : Brightness.light)
+        .copyWith(
+      primary: dark ? const Color(0xff89e6bc) : const Color(0xff186546),
+      surface: dark ? const Color(0xff121519) : const Color(0xfffafbfc),
+      surfaceContainerLow:
+          dark ? const Color(0xff191d21) : const Color(0xfff1f4f5),
     );
+    return Theme(
+        data: Theme.of(context).copyWith(
+            colorScheme: palette,
+            scaffoldBackgroundColor: palette.surface,
+            dividerColor:
+                dark ? const Color(0xff343b42) : const Color(0xffd5dce0),
+            visualDensity: VisualDensity.compact),
+        child: Scaffold(
+            endDrawer: Drawer(
+                width: 420,
+                child: SafeArea(
+                    child: Column(children: [
+                  Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(children: [
+                        const Expanded(
+                            child: Text('Watches',
+                                style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.bold))),
+                        Builder(
+                            builder: (context) => IconButton(
+                                tooltip: 'Close watches',
+                                onPressed: Scaffold.of(context).closeEndDrawer,
+                                icon: const Icon(Icons.close)))
+                      ])),
+                  const Divider(height: 1),
+                  const Expanded(child: WatchHistory())
+                ]))),
+            body: Builder(
+                builder: (bodyContext) => Focus(
+                    includeSemantics: false,
+                    autofocus: true,
+                    onKeyEvent: (_, event) {
+                      if (event is! KeyDownEvent ||
+                          event.logicalKey != LogicalKeyboardKey.slash ||
+                          !controller.attached.value ||
+                          Scaffold.of(bodyContext).isEndDrawerOpen) {
+                        return KeyEventResult.ignored;
+                      }
+                      final focus = FocusManager.instance.primaryFocus?.context;
+                      if (focus
+                              ?.findAncestorWidgetOfExactType<EditableText>() !=
+                          null) {
+                        return KeyEventResult.ignored;
+                      }
+                      final timeline = controller.activeTabIndex.value == 3;
+                      if (!timeline) {
+                        controller.activeTabIndex.value = 0;
+                        controller.detailOnMobile.value = false;
+                      }
+                      final target = timeline
+                          ? controller.timelineFocus
+                          : controller.explorerFocus;
+                      target.requestFocus();
+                      return KeyEventResult.handled;
+                    },
+                    child: Column(children: [
+                      const _HeaderToolbar(),
+                      const Divider(height: 1),
+                      Expanded(
+                          child: LWatch(() => !controller.attached()
+                              ? const _UnattachedEmptyState()
+                              : Column(children: [
+                                  const _InspectorTabBar(),
+                                  const Divider(height: 1),
+                                  Expanded(
+                                      child: LWatch(() =>
+                                          switch (controller.activeTabIndex()) {
+                                            1 => const TaskTreeView(),
+                                            2 => const DiagnosticsView(),
+                                            3 => const TimelineView(),
+                                            _ => const ExplorerView()
+                                          }))
+                                ])))
+                    ])))));
   }
 }
 
 class _InspectorTabBar extends LView<LevitInspectorController> {
   const _InspectorTabBar();
+  static const tabs = ['Scope explorer', 'Tasks', 'Diagnostics', 'Timeline'];
 
   @override
-  Widget buildView(
-    BuildContext context,
-    LevitInspectorController controller,
-  ) {
-    controller.revision();
-    final activeIndex = controller.activeTabIndex();
-    final findings = controller.findings;
-    final colorScheme = Theme.of(context).colorScheme;
-    final tabs = [
-      ('Scopes (${controller.snapshot.scopes.length})', null),
-      ('Reactives (${controller.snapshot.variables.length})', null),
-      ('Tasks (${controller.snapshot.taskTrees.length})', null),
-      ('Timeline (${controller.snapshot.events.length})', null),
-      (
-        'Diagnostics',
-        findings.isEmpty
-            ? null
-            : _CountBadge(
-                count: findings.length,
-                hasError: controller.hasErrorFindings,
-              ),
-      ),
-      ('Dependencies', null),
-      ('Watches', null),
-    ];
-
-    return Material(
-      color: colorScheme.surfaceContainerLow,
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (var i = 0; i < tabs.length; i++)
-                InkWell(
-                  onTap: () => controller.activeTabIndex.value = i,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: activeIndex == i
-                              ? colorScheme.primary
-                              : Colors.transparent,
-                          width: 2,
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          tabs[i].$1,
-                          style: TextStyle(
-                            color: activeIndex == i
-                                ? colorScheme.primary
-                                : colorScheme.onSurfaceVariant,
-                            fontWeight: activeIndex == i
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                          ),
-                        ),
-                        if (tabs[i].$2 case final badge?) ...[
-                          const SizedBox(width: 6),
-                          badge,
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ActiveInspectorTab extends LView<LevitInspectorController> {
-  const _ActiveInspectorTab();
-
-  @override
-  Widget buildView(
-    BuildContext context,
-    LevitInspectorController controller,
-  ) {
-    return switch (controller.activeTabIndex()) {
-      0 => const ScopeTreeView(),
-      1 => const ReactiveGraphView(),
-      2 => const TaskTreeView(),
-      3 => const TimelineView(),
-      4 => const DiagnosticsView(),
-      5 => const DependencyBrowser(),
-      _ => const WatchHistory(),
-    };
+  Widget buildView(BuildContext context, LevitInspectorController c) {
+    final colors = Theme.of(context).colorScheme;
+    final index = c.activeTabIndex();
+    return ColoredBox(
+        color: colors.surfaceContainerLow,
+        child: Align(
+            alignment: Alignment.centerLeft,
+            child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (var i = 0; i < tabs.length; i++)
+                    Semantics(
+                        selected: index == i,
+                        button: true,
+                        child: InkWell(
+                            onTap: () {
+                              c.explorerReturnTab.value = null;
+                              c.activeTabIndex.value = i;
+                            },
+                            child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 16, vertical: 12),
+                                decoration: BoxDecoration(
+                                    border: Border(
+                                        bottom: BorderSide(
+                                            width: 2,
+                                            color: index == i
+                                                ? colors.primary
+                                                : Colors.transparent))),
+                                child: Text(tabs[i],
+                                    style: TextStyle(
+                                        color: index == i
+                                            ? colors.primary
+                                            : colors.onSurfaceVariant,
+                                        fontWeight: FontWeight.w600)))))
+                ]))));
   }
 }
 
 class _HeaderToolbar extends LView<LevitInspectorController> {
   const _HeaderToolbar();
-
   @override
-  Widget buildView(
-    BuildContext context,
-    LevitInspectorController controller,
-  ) {
-    final isAttached = controller.attached();
-    final isPaused = controller.paused();
-    final queued = controller.pausedCount();
-    final findings = isAttached ? controller.findings : const [];
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.hub_outlined,
-                size: 18,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Levit Inspector',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-            ],
-          ),
-          Chip(
-            avatar: Icon(
-              isAttached ? Icons.check_circle : Icons.link_off,
-              size: 16,
-              color: isAttached ? Colors.green : Colors.orange,
-            ),
-            label: Text(
-              isAttached ? 'Connected (Read-Only)' : 'Not Attached',
-            ),
-            visualDensity: VisualDensity.compact,
-          ),
-          if (isAttached) ...[
-            OutlinedButton.icon(
-              onPressed: controller.togglePause,
-              icon: Icon(
-                isPaused ? Icons.play_arrow : Icons.pause,
-                size: 16,
-              ),
-              label: Text(
-                isPaused ? 'Resume${queued > 0 ? ' (+$queued)' : ''}' : 'Pause',
-              ),
-            ),
-            OutlinedButton.icon(
-              onPressed: controller.loading() ? null : controller.refresh,
-              icon: const Icon(Icons.refresh, size: 16),
-              label: const Text('Refresh'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () async {
-                final json = controller.exportRedactedJson();
-                await Clipboard.setData(ClipboardData(text: json));
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Copied redacted snapshot JSON.'),
-                      duration: Duration(seconds: 2),
-                    ),
-                  );
-                }
-              },
-              icon: const Icon(Icons.copy_all, size: 16),
-              label: const Text('Copy JSON'),
-            ),
-            if (findings.isNotEmpty)
-              ActionChip(
-                avatar: Icon(
-                  Icons.warning_amber_rounded,
-                  size: 16,
-                  color: controller.hasErrorFindings
-                      ? Colors.red
-                      : Colors.amber.shade700,
-                ),
-                label: Text('${findings.length} finding(s)'),
-                onPressed: () => controller.activeTabIndex.value = 4,
-                visualDensity: VisualDensity.compact,
-              ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _CountBadge extends StatelessWidget {
-  final int count;
-  final bool hasError;
-
-  const _CountBadge({required this.count, required this.hasError});
-
-  @override
-  Widget build(BuildContext context) {
+  Widget buildView(BuildContext context, LevitInspectorController c) {
+    final connected = c.attached();
+    final paused = c.paused();
+    final pending = c.pausedCount();
+    c.revision();
+    final session = c.watchList?.sessionId;
+    final count = c.watchList?.watches.length ?? 0;
+    final colors = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
-        color: hasError ? Colors.red.shade700 : Colors.amber.shade800,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(
-        '$count',
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
+        width: double.infinity,
+        color: colors.surfaceContainerLow,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 12,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.hub_outlined, color: colors.primary, size: 20),
+                const SizedBox(width: 8),
+                const Text('Levit',
+                    style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.7)),
+                const SizedBox(width: 8),
+                Text('DevTools',
+                    style: TextStyle(color: colors.onSurfaceVariant)),
+              ]),
+              Wrap(
+                  spacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Tooltip(
+                        message: session ?? 'No connected session',
+                        child: Text(
+                            connected
+                                ? (paused ? 'Paused' : 'Connected (Read-Only)')
+                                : 'Not Attached',
+                            style: TextStyle(
+                                color: connected
+                                    ? colors.primary
+                                    : colors.error))),
+                    if (connected) ...[
+                      OutlinedButton.icon(
+                          onPressed: Scaffold.of(context).openEndDrawer,
+                          icon: const Icon(Icons.visibility_outlined, size: 16),
+                          label: Text(
+                              count == 0 ? 'Watches' : 'Watches ($count)')),
+                      TextButton(
+                          onPressed: c.togglePause,
+                          child: Text(paused
+                              ? 'Resume${pending > 0 ? ' (+$pending)' : ''}'
+                              : 'Pause')),
+                      TextButton(
+                          onPressed: c.loading() ? null : c.refresh,
+                          child: const Text('Refresh')),
+                      TextButton(
+                          onPressed: () async {
+                            await Clipboard.setData(
+                                ClipboardData(text: c.exportRedactedJson()));
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                      content: Text(
+                                          'Copied redacted snapshot JSON.'),
+                                      duration: Duration(seconds: 2)));
+                            }
+                          },
+                          child: const Text('Copy JSON')),
+                      if (c.findings.isNotEmpty)
+                        TextButton(
+                            onPressed: () => c.activeTabIndex.value = 2,
+                            child: Text('Findings (${c.findings.length})'))
+                    ]
+                  ])
+            ]));
   }
 }
 

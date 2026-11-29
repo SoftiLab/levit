@@ -33,7 +33,9 @@ class LevitMonitorMiddleware
   final LevitStateSnapshot _stateSnapshot;
   // Batch summaries can repeat writes already streamed individually, including
   // in enclosing async batches. The weak keys expire with the runtime changes.
-  final _batchWriteSequences = Expando<int>();
+  final _batchWrites = Expando<LevitEventEnvelope>();
+  final _redactedThrough = Expando<int>();
+  final _redactPrevious = Expando<bool>();
 
   /// Maximum number of buffered outbound events before dropping oldest entries.
   final int maxPendingEvents;
@@ -119,6 +121,8 @@ class LevitMonitorMiddleware
           ..._stateSnapshot.toJson(),
           'droppedEvents': droppedEvents,
           'snapshotKind': 'reconnect',
+          'recentTaskTransitions':
+              history.where(_isTaskTransition).map((e) => e.data).toList(),
           'historyComplete': false,
         },
       ).freeze(),
@@ -205,15 +209,22 @@ class LevitMonitorMiddleware
     if (_failures.length < 32) _failures.add(AsyncError(error, stack));
   }
 
-  void _addToBuffer(LevitMonitorEvent event) {
-    if (_closed || !_enabled || !LevitMonitor.shouldProcess(event)) return;
+  LevitEventEnvelope? _addToBuffer(LevitMonitorEvent event,
+      {bool captureForBatch = false}) {
+    if (_closed || !_enabled) return null;
+    final publish = LevitMonitor.shouldProcess(event);
+    if (!publish && !captureForBatch) return null;
     try {
       final frozen = event.freeze();
-      _stateSnapshot.applyEnvelope(frozen.envelope);
-      _enqueue(frozen);
+      if (publish) {
+        _stateSnapshot.applyEnvelope(frozen.envelope);
+        _enqueue(frozen);
+      }
+      return frozen.envelope;
     } catch (error, stack) {
       _droppedEvents++;
       _recordFailure(error, stack);
+      return null;
     }
   }
 
@@ -275,6 +286,8 @@ class LevitMonitorMiddleware
   @override
   void onReactiveMetadata(LxReactive reactive) {
     if (reactive.isSensitive) {
+      _redactPrevious[reactive] = true;
+      _redactedThrough[reactive] = LevitMonitorEvent._nextSeq - 1;
       final reactiveId = reactive.id.toString();
       _stateSnapshot.scrubSensitiveReactive(reactiveId);
       if (_pending.isNotEmpty) {
@@ -319,9 +332,13 @@ class LevitMonitorMiddleware
         reactive: reactive,
         change: change,
         stackTrace: origin,
-      );
-      if (Levit.isBatching) _batchWriteSequences[change] = event.seq;
-      _addToBuffer(event);
+      ).._redactOldValue = _redactPrevious[reactive] == true;
+      if (event._redactOldValue && !reactive.isSensitive) {
+        _redactPrevious[reactive] = null;
+      }
+      final batching = Levit.isBatching;
+      final write = _addToBuffer(event, captureForBatch: batching);
+      if (batching) _batchWrites[change] = write;
     };
   }
 
@@ -350,7 +367,8 @@ class LevitMonitorMiddleware
 
   void _logBatch(LevitReactiveBatch change) {
     final event = LevitReactiveBatchEvent(sessionId: sessionId, change: change)
-      .._writeSequences = _batchWriteSequences;
+      .._writes = _batchWrites
+      .._redactedThrough = _redactedThrough;
     _addToBuffer(event);
   }
 
@@ -358,6 +376,7 @@ class LevitMonitorMiddleware
   late final void Function(LxReactive reactive) onInit = _onInit;
 
   void _onInit(LxReactive reactive) {
+    if (reactive.isSensitive) _redactPrevious[reactive] = true;
     _addToBuffer(
       LevitReactiveInitEvent(sessionId: sessionId, reactive: reactive),
     );

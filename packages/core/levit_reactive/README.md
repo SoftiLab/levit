@@ -155,3 +155,7 @@ void teardown() {
 - **Ordered propagation:** deterministic notification and batch semantics.
 - **Fine-grained tracking:** recompute only what actually read a changed source.
 - **Explicit awaited lifetimes:** clean teardown with aggregated errors.
+
+Runtime tooling can read the cached slot of a built-in reactive with
+`LxSpi.cachedValue` from `package:levit_reactive/spi.dart`. Reading this slot
+leaves dependency tracking, subscription counts and deferred sources alone.

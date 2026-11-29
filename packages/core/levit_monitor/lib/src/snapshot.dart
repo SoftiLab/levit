@@ -8,6 +8,9 @@ class LevitStateSnapshot {
   /// Whether this producer reports view subscriptions and typed changes.
   bool supportsInspection = true;
 
+  /// Whether the producer supports reactive kinds, previews and worker inspection.
+  bool supportsReactiveDetails = true;
+
   /// Sequence of the latest applied delta.
   int lastSeq = -1;
 
@@ -53,6 +56,7 @@ class LevitStateSnapshot {
   /// Serializes the current shadow state into a JSON-compatible map.
   Map<String, dynamic> toJson() => {
         'inspectionVersion': supportsInspection ? 1 : 0,
+        if (supportsReactiveDetails) 'reactiveDetailsVersion': 1,
         'lastSeq': lastSeq,
         'scopes': scopes.values.map((e) => e.toJson()).toList(),
         'dependencies': dependencies.values.map((e) => e.toJson()).toList(),
@@ -70,6 +74,7 @@ class LevitStateSnapshot {
 
   /// Redacts retained history entries for [reactiveId] after sensitivity is enabled.
   void scrubSensitiveReactive(String reactiveId) {
+    variables[int.tryParse(reactiveId)]?.structuredValue = null;
     if (_eventCache.isEmpty) return;
     final updated = ListQueue<LevitEventEnvelope>(_eventCache.length);
     for (final envelope in _eventCache) {
@@ -301,6 +306,11 @@ class LevitStateSnapshot {
       }
     }
     model.isSensitive = data['isSensitive'] as bool? ?? model.isSensitive;
+    model.reactiveKind = data['reactiveKind'] as String? ?? model.reactiveKind;
+    model.workerSourceId =
+        data['workerSourceId'] as int? ?? model.workerSourceId;
+    model.workerStatisticsEnabled = data['workerStatisticsEnabled'] as bool? ??
+        model.workerStatisticsEnabled;
     if (type == 'reactive_metadata' && model.isSensitive) {
       model.views.clear();
       scrubSensitiveReactive(id.toString());
@@ -316,6 +326,13 @@ class LevitStateSnapshot {
               ? LevitMonitor.obfuscate(incoming)
               : incoming;
       model.valueType = data['valueType'] as String?;
+      model.structuredValue = model.isSensitive
+          ? null
+          : data['structuredValue'] as Map? ??
+              (supportsReactiveDetails && data.containsKey('typedValue')
+                  ? Map<String, Object?>.unmodifiable(
+                      {'value': data['typedValue']})
+                  : null);
     } else if (type == 'graph_change') {
       model.dependencies = (data['dependencies'] as List)
           .map((d) => int.parse(d['id'].toString()))
@@ -389,6 +406,12 @@ class LevitStateSnapshot {
       );
       model.value = v['value'];
       model.valueType = v['valueType'] as String?;
+      model.reactiveKind = v['reactiveKind'] as String?;
+      model.workerSourceId = v['workerSourceId'] as int?;
+      model.workerStatisticsEnabled = v['workerStatisticsEnabled'] as bool?;
+      if (!model.isSensitive) {
+        model.structuredValue = v['structuredValue'] as Map?;
+      }
       model.listenerCount = v['listenerCount'] as int? ?? 0;
       if (!model.isSensitive) {
         for (final view in v['views'] as List? ?? []) {
@@ -403,6 +426,11 @@ class LevitStateSnapshot {
       }
       nextVariables[model.id] = model;
     }
+    final transitions = (state['recentTaskTransitions'] as List? ?? const [])
+        .map((e) => LevitEventEnvelope(Map<String, dynamic>.from(e as Map)))
+        .where(_isTaskTransition)
+        .toList();
+    supportsReactiveDetails = state['reactiveDetailsVersion'] == 1;
     supportsInspection = state['inspectionVersion'] == 1;
     lastSeq = state['lastSeq'] as int? ?? -1;
     scopes
@@ -420,6 +448,9 @@ class LevitStateSnapshot {
     _eventCache.clear();
     droppedHistoryEvents = nextDroppedHistory;
     droppedVariables = nextDroppedVariables;
+    for (final transition in transitions) {
+      retainHistory(transition);
+    }
   }
 }
 
@@ -587,6 +618,18 @@ class LevitReactiveModel {
   /// The runtime type name of [value], if known.
   String? valueType;
 
+  /// Stable producer-supplied family, independent of the current value type.
+  String? reactiveKind;
+
+  /// Bounded JSON preview. A present map can represent an explicit null value.
+  Map<dynamic, dynamic>? structuredValue;
+
+  /// Session-local reactive ID of the source borrowed by this worker.
+  int? workerSourceId;
+
+  /// Distinguishes disabled statistics from a worker that has never executed.
+  bool? workerStatisticsEnabled;
+
   // Parsed owner metadata for monitor queries.
 
   /// The parsed scope identifier from [ownerId], if present.
@@ -645,6 +688,12 @@ class LevitReactiveModel {
         'isSensitive': isSensitive,
         'value': value,
         'valueType': valueType,
+        if (reactiveKind != null) 'reactiveKind': reactiveKind,
+        if (structuredValue != null && !isSensitive)
+          'structuredValue': structuredValue,
+        if (workerSourceId != null) 'workerSourceId': workerSourceId,
+        if (workerStatisticsEnabled != null)
+          'workerStatisticsEnabled': workerStatisticsEnabled,
         'scopeId': scopeId,
         'ownerKey': ownerKey,
         'dependencies': dependencies,
@@ -660,6 +709,26 @@ LevitEventEnvelope _scrubEnvelopeForReactive(
   String reactiveId,
 ) {
   final data = envelope.data;
+  if (envelope.type == 'snapshot') {
+    final state = data['state'] as Map;
+    final variables = state['variables'] as List? ?? const [];
+    final index = variables.indexWhere((v) => v['id'].toString() == reactiveId);
+    if (index < 0) return envelope;
+    final model = Map<String, dynamic>.from(variables[index] as Map)
+      ..remove('structuredValue')
+      ..['isSensitive'] = true
+      ..['views'] = const [];
+    if (model['value'] != null) {
+      model['value'] = LevitMonitor.obfuscate(model['value']);
+    }
+    return LevitEventEnvelope({
+      ...data,
+      'state': {
+        ...state,
+        'variables': [...variables]..[index] = model
+      },
+    });
+  }
   if (envelope.type == 'batch') {
     final entries = data['entries'] as List;
     var changed = false;
@@ -669,6 +738,7 @@ LevitEventEnvelope _scrubEnvelopeForReactive(
         changed = true;
         final copy = Map<String, dynamic>.from(entry);
         copy.remove('typedValue');
+        copy.remove('structuredValue');
         copy['isSensitive'] = true;
         if (copy['oldValue'] != null) {
           copy['oldValue'] = LevitMonitor.obfuscate(copy['oldValue']);
@@ -690,6 +760,7 @@ LevitEventEnvelope _scrubEnvelopeForReactive(
   if (data['reactiveId']?.toString() != reactiveId) return envelope;
   final copy = Map<String, dynamic>.from(data);
   copy.remove('typedValue');
+  copy.remove('structuredValue');
   copy['isSensitive'] = true;
   for (final key in const [
     'initialValue',
@@ -706,3 +777,8 @@ LevitEventEnvelope _scrubEnvelopeForReactive(
   }
   return LevitEventEnvelope(copy);
 }
+
+bool _isTaskTransition(LevitEventEnvelope e) =>
+    e.type == 'custom' &&
+    e.data['namespace'] == 'levit.tasks' &&
+    e.data['name'] == 'transition';

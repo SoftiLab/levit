@@ -123,3 +123,30 @@ in `package:levit_monitor/levit_monitor_protocol.dart` and
 When monitoring starts before widgets mount, the snapshot retains their current subscriptions. Inspectors use `inspectDependencies` on `LevitStateSnapshot` to navigate ownership, computed reads and subscribed views in either direction. A versioned capability in the snapshot lets newer inspectors identify older producers.
 
 State changes and batch entries include `typedValue` for non-sensitive JSON scalars. A present null is a comparable value. Complex and sensitive values omit the field. `LevitWatchList` in the monitor SPI evaluates these events locally in the inspector. Its results cover delivered events during the lifetime of the inspector session.
+
+Snapshots continue to report `inspectionVersion: 1`. A producer with
+`reactiveDetailsVersion: 1` also identifies `var`, `list`, `map`, `set`,
+`stream`, `future`, `computed`, `asyncComputed` and `worker` instances.
+Missing capability metadata means these details are unavailable. Store
+registrations retain their scope and registration key for ownership queries.
+
+`structuredValue.value` is a JSON preview captured at initialization or write
+time, including writes inside a batch. It supports scalars, collections and
+`LxStatus`. For async state, `hasLastValue` distinguishes a retained null from
+no previous value. Previews share a budget of eight levels, 64 visited items
+and 1,024 string code units. A cycle or exhausted budget sets
+`structuredValue.truncated`. Application objects keep their display text.
+Sensitive reactives omit previews and typed values. Enabling sensitivity also
+scrubs retained events and queued snapshots for that reactive.
+
+A worker reports its source ID and an outgoing `observes` relationship.
+`workerStatisticsEnabled` reflects the worker's monitoring setting. When
+enabled, its preview includes run count, last and total duration in
+microseconds, last run time, async and processing flags, and a redacted error.
+Inspection reads cached state without subscribing or forcing computation.
+
+Apps using the task kit can forward `levit.tasks/transition` with
+`LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent)`. Configure
+`historyCapacity` to retain transitions for late inspectors. Reconnect
+snapshots carry transitions still in the bounded history. Consumers can use
+`executionId` to group attempts and `droppedHistoryEvents` to detect eviction.

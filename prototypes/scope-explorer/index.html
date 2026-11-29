@@ -1,0 +1,3673 @@
+<!doctype html>
+<!-- cspell:enableCompoundWords -->
+<!-- cspell:words evdetail unsub -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Scope explorer · Levit DevTools prototype</title>
+    <style>
+      :root {
+        --bg: #14171b;
+        --panel: #191d22;
+        --surface: #20252b;
+        --border: #343a42;
+        --quiet: #a3adb6;
+        --fg: #e8edf1;
+        --mint: #89e6bc;
+        --scope: #86b6ef;
+        --controller: #b7a4f1;
+        --store: #e8b679;
+        --view: #8fd1d9;
+        --sans: Inter, "Helvetica Neue", Arial, sans-serif;
+        --mono: "IBM Plex Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: 14px/1.45 var(--sans);
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid var(--mint);
+        outline-offset: 2px;
+      }
+      button:disabled {
+        cursor: default;
+      }
+      .mono,
+      code,
+      time,
+      pre {
+        font-family: var(--mono);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      header {
+        min-height: 60px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        border-bottom: 1px solid var(--border);
+        padding: 0 24px;
+        background: #191d21;
+      }
+      .logo {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 21px;
+        font-weight: 750;
+        letter-spacing: -0.9px;
+      }
+      .mark {
+        position: relative;
+        display: inline-block;
+        width: 22px;
+        height: 23px;
+        transform: skew(-14deg);
+      }
+      .mark:before,
+      .mark:after {
+        content: "";
+        position: absolute;
+        height: 6px;
+        background: var(--mint);
+        left: 3px;
+      }
+      .mark:before {
+        top: 1px;
+        width: 7px;
+        height: 19px;
+      }
+      .mark:after {
+        top: 15px;
+        width: 19px;
+      }
+      .brand-sub {
+        border-left: 1px solid var(--border);
+        padding-left: 14px;
+        color: #bdc6cf;
+      }
+      .session {
+        margin-left: auto;
+        color: var(--quiet);
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 12px;
+      }
+      .session strong {
+        font-weight: 550;
+        color: var(--fg);
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        background: var(--mint);
+        border-radius: 50%;
+        display: inline-block;
+      }
+      .topnav {
+        display: flex;
+        align-items: stretch;
+        padding: 0 24px;
+        gap: 24px;
+        height: 45px;
+        background: #191d21;
+        border-bottom: 1px solid var(--border);
+      }
+      .tab {
+        border: 0;
+        border-bottom: 2px solid transparent;
+        background: none;
+        padding: 0 1px;
+        color: var(--quiet);
+        font-weight: 550;
+      }
+      .tab[aria-pressed="true"] {
+        border-color: var(--mint);
+        color: var(--mint);
+      }
+      .workspace {
+        display: grid;
+        grid-template-columns: clamp(275px, 26vw, 350px) minmax(0, 1fr);
+        height: calc(100dvh - 105px);
+        min-height: 430px;
+      }
+      .workspace.wide {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      aside {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        background: #191c21;
+        border-right: 1px solid var(--border);
+      }
+      .aside-head {
+        padding: 22px 18px 14px;
+      }
+      .row,
+      .heading,
+      .entryhead,
+      .valuehead,
+      .toolbar,
+      .actions,
+      .crumbs {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .heading {
+        justify-content: space-between;
+      }
+      .heading h2,
+      .entryhead h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 620;
+        letter-spacing: -0.3px;
+      }
+      .search {
+        position: relative;
+        margin-top: 15px;
+      }
+      .search:before {
+        content: "";
+        width: 9px;
+        height: 9px;
+        border: 1.5px solid var(--quiet);
+        position: absolute;
+        left: 12px;
+        top: 12px;
+        border-radius: 50%;
+        pointer-events: none;
+      }
+      .search:after {
+        content: "";
+        width: 6px;
+        height: 1.5px;
+        background: var(--quiet);
+        position: absolute;
+        left: 21px;
+        top: 23px;
+        transform: rotate(45deg);
+        pointer-events: none;
+      }
+      .search input {
+        width: 100%;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: #13161a;
+        padding: 8px 32px;
+        color: var(--fg);
+      }
+      input::placeholder {
+        color: #9da6af;
+      }
+      .search kbd {
+        position: absolute;
+        right: 10px;
+        top: 8px;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        padding: 0 4px;
+        color: var(--quiet);
+        pointer-events: none;
+      }
+      .tree {
+        flex: 1;
+        overflow: auto;
+        scrollbar-color: #414954 transparent;
+        padding: 0 9px 16px;
+      }
+      .branch {
+        display: flex;
+        align-items: center;
+        min-height: 32px;
+        border-radius: 5px;
+        position: relative;
+        padding-left: calc(var(--depth) * 15px + 3px);
+        margin: 1px 0;
+      }
+      .branch.selected {
+        background: #253a33;
+        box-shadow: inset 2px 0 var(--mint);
+      }
+      .branch:hover:not(.selected) {
+        background: #20262b;
+      }
+      .toggle,
+      .space {
+        width: 20px;
+        height: 27px;
+        flex: none;
+      }
+      .toggle {
+        border: 0;
+        background: none;
+        color: var(--quiet);
+        padding: 0;
+      }
+      .treepick {
+        border: 0;
+        background: none;
+        display: flex;
+        align-items: center;
+        text-align: left;
+        gap: 8px;
+        min-width: 0;
+        padding: 5px 6px 5px 0;
+        flex: 1;
+      }
+      .name {
+        font: 12px var(--mono);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .branch.selected .name {
+        color: var(--mint);
+      }
+      .treecount {
+        color: var(--quiet);
+        font: 10px var(--mono);
+        margin-left: auto;
+      }
+      .badge {
+        --color: var(--mint);
+        width: 17px;
+        height: 17px;
+        display: inline-grid;
+        place-items: center;
+        background: color-mix(in srgb, var(--color) 10%, transparent);
+        border: 1px solid color-mix(in srgb, var(--color) 52%, transparent);
+        color: var(--color);
+        border-radius: 4px;
+        font: 600 10px var(--mono);
+        flex: none;
+      }
+      .scope {
+        --color: var(--scope);
+      }
+      .badge.typed {
+        width: auto;
+        min-width: 29px;
+        padding: 0 4px;
+      }
+      .treepick .badge.typed {
+        width: 45px;
+      }
+      .worker-metrics {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 28px;
+        margin: 12px 0 4px;
+      }
+      .worker-metrics dd {
+        margin: 3px 0 0;
+        font: 13px var(--mono);
+      }
+      .worker-error {
+        color: #ffae9e;
+      }
+      .controller {
+        --color: var(--controller);
+      }
+      .store {
+        --color: var(--store);
+      }
+      .view {
+        --color: var(--view);
+      }
+      .group {
+        --color: var(--quiet);
+      }
+      .legend {
+        padding: 12px 16px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        gap: 8px 12px;
+        flex-wrap: wrap;
+        color: var(--quiet);
+        font-size: 11px;
+      }
+      .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .legend .badge {
+        width: 14px;
+        height: 14px;
+        font-size: 9px;
+      }
+      .legend .families {
+        flex-basis: 100%;
+        gap: 6px;
+      }
+      .legend .badge.typed {
+        width: auto;
+        height: 16px;
+      }
+      main {
+        overflow: auto;
+        background: var(--bg);
+        min-width: 0;
+      }
+      .detail,
+      .timeline {
+        padding: 22px clamp(18px, 3vw, 48px) 40px;
+        max-width: 1450px;
+        margin: auto;
+      }
+      .crumbs {
+        min-height: 22px;
+        color: var(--quiet);
+        font: 11px var(--mono);
+        gap: 7px;
+        flex-wrap: wrap;
+      }
+      .crumbs button {
+        border: 0;
+        background: none;
+        padding: 2px 0;
+        color: var(--quiet);
+        font: inherit;
+      }
+      .crumbs button:hover,
+      .link:hover {
+        text-decoration: underline;
+      }
+      .crumbs .here {
+        color: #d8e0e6;
+      }
+      .sep {
+        color: #67727b;
+      }
+      .hero {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 15px;
+        margin: 20px 0 18px;
+      }
+      .kind {
+        font-size: 12px;
+        color: var(--quiet);
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .title {
+        margin: 4px 0 0;
+        font-family: var(--mono);
+        font-size: clamp(22px, 3vw, 34px);
+        font-weight: 550;
+        letter-spacing: -1.6px;
+        line-height: 1.25;
+        overflow-wrap: anywhere;
+      }
+      .btn,
+      .select {
+        border: 1px solid #424a54;
+        background: #23292f;
+        border-radius: 6px;
+        padding: 6px 10px;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .btn:hover,
+      .select:hover {
+        background: #303840;
+      }
+      .btn.primary {
+        background: #244336;
+        color: #baf4d7;
+        border-color: #3d775c;
+      }
+      .btn.primary:hover {
+        background: #2c5141;
+      }
+      .small {
+        font-size: 11px;
+        padding: 4px 7px;
+      }
+      .valuebox {
+        background: linear-gradient(105deg, #20282a, #1d2228 72%);
+        border: 1px solid #3a4448;
+        border-radius: 9px;
+        padding: 16px 18px;
+      }
+      .valuehead {
+        justify-content: space-between;
+        align-items: flex-start;
+      }
+      .label {
+        font-size: 12px;
+        color: var(--quiet);
+        font-weight: 550;
+      }
+      .typename {
+        font-size: 11px;
+        color: #afb9c1;
+        font-family: var(--mono);
+        overflow-wrap: anywhere;
+      }
+      .valuenum {
+        font: 500 clamp(25px, 3vw, 38px) / 1.18 var(--mono);
+        letter-spacing: -1.7px;
+        color: var(--mint);
+        margin: 7px 0;
+      }
+      .valueflex {
+        display: flex;
+        align-items: center;
+        gap: 28px;
+        min-height: 60px;
+      }
+      .valueflex > div {
+        min-width: 0;
+      }
+      .value-text {
+        font-family: var(--mono);
+        font-size: 18px;
+        color: var(--mint);
+        margin: 7px 0;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+      .chart {
+        width: 100%;
+        height: 66px;
+        min-width: 100px;
+        flex: 1;
+        display: block;
+      }
+      .chartfoot {
+        font: 10px var(--mono);
+        color: var(--quiet);
+        margin-top: 2px;
+        display: flex;
+        justify-content: space-between;
+      }
+      .payload {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        color: #cad8dd;
+        font-size: 12px;
+        margin: 8px 0 0;
+        max-height: 185px;
+        overflow: auto;
+      }
+      .payloadbox {
+        margin-top: 7px;
+      }
+      .payloadbox summary,
+      .event summary {
+        cursor: pointer;
+      }
+      .payloadbox summary {
+        font-size: 12px;
+        color: #b3c2ca;
+      }
+      .relations {
+        margin: 16px 0 21px;
+        display: grid;
+        gap: 8px;
+      }
+      .relation {
+        display: grid;
+        grid-template-columns: 95px minmax(0, 1fr);
+        align-items: start;
+        gap: 6px;
+        font-size: 12px;
+      }
+      .links {
+        display: flex;
+        gap: 6px 12px;
+        flex-wrap: wrap;
+      }
+      .link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border: 0;
+        background: transparent;
+        color: #d8e3e8;
+        padding: 0;
+        text-align: left;
+        font: 12px var(--mono);
+      }
+      .link:after {
+        content: "↗";
+        color: var(--quiet);
+      }
+      .muted {
+        color: var(--quiet);
+      }
+      .entryhead {
+        border-top: 1px solid var(--border);
+        padding-top: 20px;
+        flex-wrap: wrap;
+      }
+      .count {
+        font: 11px var(--mono);
+        color: var(--quiet);
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 1px 6px;
+      }
+      .entryhead .actions {
+        margin-left: auto;
+        flex-wrap: wrap;
+      }
+      .check {
+        font-size: 12px;
+        color: #b8c2c9;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .check input {
+        accent-color: var(--mint);
+      }
+      .events {
+        margin-top: 14px;
+      }
+      .tablehead,
+      .event summary {
+        display: grid;
+        grid-template-columns:
+          98px minmax(132px, 0.9fr) minmax(110px, 1.4fr)
+          14px;
+        gap: 10px;
+        align-items: center;
+      }
+      .tablehead {
+        padding: 7px 6px;
+        color: #98a4af;
+        font-size: 11px;
+        border-top: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+      }
+      .event {
+        border-bottom: 1px solid #2b3138;
+      }
+      .event summary {
+        list-style: none;
+        padding: 11px 6px;
+        font-size: 12px;
+      }
+      .event summary::-webkit-details-marker {
+        display: none;
+      }
+      .event summary:hover {
+        background: #1c2126;
+      }
+      .event time {
+        font-size: 11px;
+        color: var(--quiet);
+      }
+      .eventtype {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .bullet {
+        width: 6px;
+        height: 6px;
+        border-radius: 2px;
+        background: var(--shade);
+        flex: none;
+      }
+      .evdetail {
+        font: 12px var(--mono);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .event .payload {
+        margin: 0 12px 12px;
+        padding: 12px;
+        background: #101317;
+        border-radius: 5px;
+      }
+      .event[open] .carat {
+        transform: rotate(90deg);
+      }
+      .empty {
+        padding: 12px 0;
+        color: var(--quiet);
+        font-size: 12px;
+      }
+      .note {
+        color: #b6c0c9;
+        font-size: 12px;
+        margin: 9px 0 0;
+      }
+      .watchrow {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 10px 0;
+        color: var(--mint);
+        font: 12px var(--mono);
+      }
+      .demo {
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        background: #23282e;
+        color: #cbd4db;
+        padding: 5px 9px;
+        font-size: 12px;
+      }
+      .demo:hover {
+        background: #303840;
+      }
+      dialog {
+        background: #21272d;
+        color: var(--fg);
+        border: 1px solid #4b555e;
+        border-radius: 10px;
+        padding: 22px;
+        width: min(340px, 90vw);
+      }
+      dialog::backdrop {
+        background: #080b0ed0;
+      }
+      dialog h2 {
+        margin: 0 0 10px;
+        font-size: 18px;
+      }
+      dialog label {
+        display: block;
+        margin: 12px 0;
+        font-size: 12px;
+        color: var(--quiet);
+      }
+      dialog input,
+      dialog select {
+        display: block;
+        margin-top: 3px;
+        width: 100%;
+        background: #15191d;
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 8px;
+      }
+      dialog .actions {
+        justify-content: flex-end;
+      }
+      .mobiletoggle {
+        display: none;
+      }
+      .timeline .hero {
+        margin-top: 3px;
+      }
+      .timeline .title {
+        font-family: var(--sans);
+      }
+      @media (max-width: 820px) {
+        .workspace {
+          grid-template-columns: 240px minmax(0, 1fr);
+        }
+        .detail,
+        .timeline {
+          padding: 16px;
+        }
+        .tablehead,
+        .event summary {
+          grid-template-columns: 76px minmax(106px, 0.9fr) minmax(66px, 1fr) 8px;
+          gap: 5px;
+        }
+        .name {
+          font-size: 11px;
+        }
+        .tree {
+          padding-inline: 5px;
+        }
+        .branch {
+          padding-left: calc(var(--depth) * 10px);
+        }
+        .session {
+          gap: 5px;
+        }
+        .valueflex {
+          gap: 12px;
+        }
+      }
+      @media (max-width: 650px) {
+        header {
+          padding: 0 12px;
+          gap: 8px;
+          min-height: 52px;
+        }
+        .brand-sub {
+          display: none;
+        }
+        .session {
+          font-size: 11px;
+        }
+        .topnav {
+          padding: 0 12px;
+          height: 42px;
+        }
+        .workspace {
+          display: block;
+          height: calc(100dvh - 94px);
+          min-height: 0;
+        }
+        .workspace aside {
+          display: none;
+          height: 100%;
+        }
+        .workspace.showtree aside {
+          display: flex;
+        }
+        .workspace.showtree main {
+          display: none;
+        }
+        main {
+          height: 100%;
+        }
+        .mobiletoggle {
+          display: inline-block;
+        }
+        .toolbar {
+          justify-content: space-between;
+          flex-wrap: wrap;
+        }
+        .hero {
+          margin: 16px 0;
+        }
+        .tablehead,
+        .event summary {
+          grid-template-columns: 69px minmax(96px, 0.9fr) minmax(65px, 1fr) 8px;
+        }
+        .legend {
+          margin-top: auto;
+        }
+        .actionlabel {
+          display: none;
+        }
+        .session strong {
+          display: none;
+        }
+      }
+
+      .gallery {
+        margin: 15px 0 20px;
+      }
+      .gallery .heading {
+        margin: 0 0 10px;
+      }
+      .gallery-list {
+        max-height: 235px;
+        overflow: auto;
+        scrollbar-color: #46515a transparent;
+        border-block: 1px solid var(--border);
+      }
+      .gallery-item {
+        display: grid;
+        grid-template-columns: minmax(100px, 1fr) minmax(125px, 1.35fr) minmax(
+            66px,
+            0.8fr
+          );
+        gap: 10px;
+        align-items: center;
+        border: 0;
+        border-bottom: 1px solid #2b3138;
+        text-align: left;
+        width: 100%;
+        background: transparent;
+        padding: 7px 5px;
+        font-size: 12px;
+      }
+      .gallery-item:hover {
+        background: #21292b;
+      }
+      .gallery-item > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .gallery-item > span:last-child {
+        color: var(--mint);
+      }
+      .gallery .search {
+        margin: 0;
+      }
+      .gallery select {
+        max-width: 140px;
+      }
+      @media (max-width: 650px) {
+        .gallery-item {
+          grid-template-columns: minmax(84px, 1fr) minmax(80px, 1.1fr) minmax(
+              60px,
+              0.8fr
+            );
+          gap: 4px;
+        }
+      }
+      .review-shell {
+        max-width: 1440px;
+        margin: 0 auto;
+        padding: 24px clamp(16px, 3vw, 46px) 40px;
+      }
+      .review-header,
+      .review-heading {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .review-header {
+        justify-content: space-between;
+        margin-bottom: 20px;
+      }
+      .review-header h1 {
+        margin: 0;
+        font-size: 25px;
+        letter-spacing: -0.8px;
+      }
+      .review-header .actions {
+        flex-wrap: wrap;
+      }
+      .review-body {
+        display: grid;
+        grid-template-columns: minmax(250px, 0.8fr) minmax(0, 1.6fr);
+        gap: 24px;
+        align-items: start;
+      }
+      .review-list,
+      .review-pane {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        min-width: 0;
+      }
+      .review-list {
+        padding: 4px 8px 8px;
+      }
+      .review-pane {
+        padding: 20px;
+      }
+      .review-pane h2 {
+        margin: 0;
+        font-size: 22px;
+        letter-spacing: -0.5px;
+      }
+      .review-pane h3,
+      .list-group {
+        font-size: 13px;
+        margin: 16px 0 8px;
+        font-weight: 600;
+      }
+      .list-group {
+        margin: 12px 9px 5px;
+        color: var(--quiet);
+      }
+      .list-choice {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        text-align: left;
+        padding: 10px;
+        background: transparent;
+        border: 0;
+        border-radius: 5px;
+      }
+      .list-choice:hover {
+        background: var(--surface);
+      }
+      .list-choice[aria-pressed="true"] {
+        background: #263a33;
+        box-shadow: inset 2px 0 var(--mint);
+      }
+      .state-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font: 11px var(--mono);
+        white-space: nowrap;
+        color: var(--quiet);
+      }
+      .state-pill:before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .state-pill[data-tone="mint"] {
+        color: var(--mint);
+      }
+      .state-pill[data-tone="blue"] {
+        color: var(--scope);
+      }
+      .state-pill[data-tone="amber"] {
+        color: var(--store);
+      }
+      .state-pill[data-tone="red"] {
+        color: #ffa797;
+      }
+      .review-facts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 26px;
+        margin: 16px 0;
+        padding: 12px 0;
+        border-block: 1px solid var(--border);
+      }
+      .review-facts dt {
+        font-size: 11px;
+        color: var(--quiet);
+      }
+      .review-facts dd {
+        font: 13px var(--mono);
+        margin: 4px 0 0;
+        overflow-wrap: anywhere;
+      }
+      .history-step {
+        display: grid;
+        grid-template-columns: 95px minmax(100px, 0.7fr) minmax(0, 1.3fr);
+        gap: 9px;
+        align-items: baseline;
+        padding: 9px 0;
+        border-top: 1px solid var(--border);
+        font-size: 12px;
+      }
+      .history-step time {
+        font-size: 11px;
+        color: var(--quiet);
+      }
+      .review-empty {
+        padding: 14px;
+        color: var(--quiet);
+      }
+      @media (max-width: 740px) {
+        .review-body {
+          grid-template-columns: 1fr;
+          gap: 12px;
+        }
+        .review-list {
+          max-height: 245px;
+          overflow: auto;
+        }
+        .review-pane {
+          padding: 14px;
+        }
+        .history-step {
+          grid-template-columns: 84px minmax(0, 1fr);
+        }
+        .history-step .step-detail {
+          grid-column: 2;
+        }
+        .topnav {
+          gap: 16px;
+          overflow-x: auto;
+        }
+        .tab {
+          white-space: nowrap;
+        }
+      }
+      body {
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+      }
+      header,
+      .navigation {
+        flex: none;
+      }
+      header {
+        flex-wrap: wrap;
+        padding-block: 8px;
+      }
+      .navigation {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        background: #191d21;
+        border-bottom: 1px solid var(--border);
+      }
+      .topnav {
+        border: 0;
+      }
+      .commandbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 16px;
+      }
+      .workspace {
+        flex: 1;
+        min-height: 0;
+        height: auto;
+      }
+      .session {
+        flex-wrap: wrap;
+      }
+      #connection {
+        color: var(--mint);
+        font: 11px var(--mono);
+      }
+      #connection[data-muted="true"] {
+        color: var(--store);
+      }
+      .quiet-field {
+        padding: 6px 9px;
+        border-radius: 5px;
+        border: 1px solid var(--border);
+        background: #14181c;
+        font-size: 12px;
+        min-width: 0;
+      }
+      .aside-head select {
+        margin-top: 8px;
+        width: 100%;
+        text-align: left;
+      }
+      .notice {
+        margin: 12px 0;
+        padding: 10px 13px;
+        border-left: 2px solid var(--store);
+        color: #d9c3a5;
+        background: #28251f;
+        font-size: 13px;
+      }
+      .notice h2 {
+        margin: 0 0 6px;
+        font-size: 16px;
+      }
+      .notice p {
+        margin: 4px 0;
+      }
+      .notice .payload {
+        margin-bottom: 12px;
+      }
+      .relations .quiet-field {
+        max-width: 250px;
+      }
+      .btn:disabled {
+        opacity: 0.55;
+      }
+      .drawer {
+        position: fixed;
+        inset: 0 0 0 auto;
+        margin: 0;
+        height: 100dvh;
+        max-height: 100dvh;
+        width: min(440px, 100vw);
+        max-width: 100vw;
+        border-radius: 0;
+        background: var(--panel);
+        padding: 22px;
+      }
+      .drawer .heading h2 {
+        margin: 0;
+      }
+      .drawer article {
+        padding: 16px 0;
+        border-bottom: 1px solid var(--border);
+      }
+      .drawer article .heading {
+        align-items: flex-start;
+        flex-wrap: wrap;
+      }
+      .drawer article details {
+        margin-top: 8px;
+      }
+      .drawer summary {
+        cursor: pointer;
+        color: var(--mint);
+        font: 12px var(--mono);
+      }
+      .drawer .history-step {
+        display: block;
+      }
+      .drawer ol {
+        padding-left: 20px;
+        color: var(--quiet);
+        font: 11px/1.6 var(--mono);
+      }
+      .drawer .actions {
+        justify-content: flex-start;
+        margin-top: 10px;
+      }
+      #feedback:not(:empty) {
+        position: fixed;
+        bottom: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 3;
+        padding: 8px 15px;
+        background: #23352d;
+        border: 1px solid #536f60;
+        border-radius: 6px;
+        font-size: 12px;
+      }
+      #offline {
+        margin: clamp(18px, 7vw, 80px) auto;
+        max-width: 620px;
+        padding: 0 18px;
+      }
+      .event time small {
+        display: block;
+        color: #92a8a0;
+      }
+      @media (max-width: 760px) {
+        .commandbar {
+          width: 100%;
+          padding: 4px 12px 8px;
+        }
+        .session {
+          margin-left: 0;
+        }
+        #connection {
+          font-size: 10px;
+        }
+        header {
+          gap: 6px 10px;
+        }
+        .topnav {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="logo"><span class="mark" aria-hidden="true"></span>Levit</div>
+      <span class="brand-sub">DevTools</span>
+      <div class="session">
+        <strong>Benchmark dashboard</strong>
+        <span id="connection"></span>
+        <select
+          id="profile"
+          class="select"
+          aria-label="Sample telemetry profile"
+          title="Switch sample session"
+        >
+          <option value="full">Full sample</option>
+          <option value="limited">Limited telemetry</option>
+          <option value="tree">Task tree only</option>
+          <option value="detached">Detached sample</option>
+        </select>
+        <button id="advance" class="demo">Finish sample run →</button>
+      </div>
+    </header>
+    <div class="navigation">
+      <nav class="topnav" aria-label="Inspector">
+        <button id="explorerTab" class="tab" aria-pressed="true">
+          Scope explorer
+        </button>
+        <button id="tasksTab" class="tab" aria-pressed="false">Tasks</button>
+        <button id="diagnosticsTab" class="tab" aria-pressed="false">
+          Diagnostics
+        </button>
+        <button id="timelineTab" class="tab" aria-pressed="false">
+          Timeline
+        </button>
+      </nav>
+      <div
+        class="commandbar"
+        id="commands"
+        role="group"
+        aria-label="Session controls"
+      >
+        <button id="drawerButton" class="btn primary" aria-haspopup="dialog">
+          Watches
+        </button>
+        <button id="pause" class="btn">Pause</button>
+        <button id="refresh" class="btn">Refresh</button>
+        <button id="copySnapshot" class="btn">Copy JSON</button>
+        <button id="findingsButton" class="btn">Findings</button>
+      </div>
+    </div>
+    <section id="offline" hidden>
+      <h1>Inspector detached</h1>
+      <p>
+        Attach Levit DevTools before starting the app, then retry the
+        connection.
+      </p>
+      <pre class="payload" id="snippet">
+import 'package:levit_devtools/levit_devtools.dart';
+
+Future&lt;void&gt; main() async {
+  Levit.enableAutoLinking();
+  await LevitDevTools.attach();
+  runApp(const MyApp());
+}</pre
+      >
+      <div class="actions">
+        <button class="btn primary" id="retry">Retry sample connection</button
+        ><button class="btn" id="copySnippet">Copy snippet</button>
+      </div>
+    </section>
+    <div id="workspace" class="workspace">
+      <aside id="sidebar" aria-label="Ownership tree">
+        <div class="aside-head">
+          <div class="heading">
+            <h2>Ownership tree</h2>
+            <button id="collapse" class="btn small">Collapse all</button>
+          </div>
+          <div class="search">
+            <input
+              id="search"
+              aria-label="Search names or types"
+              placeholder="Name, type, owner or #ID"
+              autocomplete="off"
+            /><kbd>/</kbd>
+          </div>
+          <select id="treeFilter" class="select" aria-label="Filter explorer">
+            <option value="all">All objects</option>
+            <option value="sensitive">Sensitive reactives</option>
+            <option value="unowned">Unowned reactives</option>
+            <option value="computed">Computed reactives</option>
+            <option value="high">High listeners</option>
+            <option value="closing">Closing scopes</option>
+            <option value="pending">Pending initializations</option>
+          </select>
+        </div>
+        <div id="tree" class="tree"></div>
+        <div class="legend" id="legend"></div>
+      </aside>
+      <main id="main">
+        <section
+          id="detail"
+          class="detail"
+          aria-label="Selected object"
+        ></section>
+        <section id="timeline" class="timeline" hidden></section>
+        <section
+          id="tasks"
+          class="review-shell"
+          aria-label="Tasks"
+          hidden
+        ></section>
+        <section
+          id="diagnostics"
+          class="review-shell"
+          aria-label="Diagnostics"
+          hidden
+        ></section>
+      </main>
+    </div>
+    <div id="feedback" role="status"></div>
+    <dialog id="watchDrawer" class="drawer" aria-labelledby="drawerTitle">
+      <div class="heading">
+        <h2 id="drawerTitle">Watches</h2>
+        <button id="closeDrawer" class="btn small" autofocus>Close</button>
+      </div>
+      <div id="watchList"></div>
+    </dialog>
+    <dialog id="watchDialog" aria-labelledby="watchTitle">
+      <form id="watchForm">
+        <h2 id="watchTitle">Add conditional watch</h2>
+        <p class="typename" id="watchTarget"></p>
+        <label>Operator<select id="op"></select></label
+        ><label>Value<input id="operand" required /></label>
+        <p id="watchError" class="note" role="alert"></p>
+        <div class="actions">
+          <button type="button" id="cancel" class="btn">Cancel</button
+          ><button type="submit" class="btn primary">Arm watch</button>
+        </div>
+      </form>
+    </dialog>
+    <script>
+      "use strict";
+      const by = (id) => document.getElementById(id);
+      const params = new URLSearchParams(location.search);
+      const profile = ["limited", "tree", "detached"].includes(
+        params.get("mode"),
+      )
+        ? params.get("mode")
+        : "full";
+      const limited = profile === "limited";
+      function el(tag, cls, text) {
+        const node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      }
+      function button(text, cls, fn) {
+        const b = el("button", cls, text);
+        b.type = "button";
+        b.onclick = fn;
+        return b;
+      }
+      const marks = {
+        scope: "S",
+        controller: "C",
+        store: "St",
+        view: "V",
+        service: "DI",
+        reactive: "rx",
+        group: "·",
+      };
+      const reactiveLabels = {
+        LxVar: "var",
+        LxStream: "stream",
+        LxFuture: "future",
+        LxComputed: "comp",
+        LxAsyncComputed: "comp",
+        LxWorker: "worker",
+      };
+      function family(type) {
+        return reactiveLabels[type.split("<")[0]] ?? "var";
+      }
+      function badge(kind, type) {
+        const typed = kind === "reactive" && type && !limited;
+        const b = el(
+          "i",
+          "badge " + kind + (typed ? " typed" : ""),
+          typed ? family(type) : marks[kind],
+        );
+        if (type && (kind !== "reactive" || !limited)) b.title = type;
+        b.setAttribute("aria-hidden", "true");
+        return b;
+      }
+      const nodes = new Map(),
+        events = [],
+        watches = [];
+      function add(id, name, kind, parent, type, initial, options = {}) {
+        if (limited && id === "samples") {
+          kind = "service";
+          name = "_LevitStoreInstance_store#318:default";
+          type = "_LevitStoreInstance";
+          options = {
+            note: "Store classification and display name unavailable.",
+          };
+        }
+        const n = {
+          id,
+          numberId: 100 + nodes.size,
+          name,
+          kind,
+          parent,
+          type,
+          initial,
+          value: initial,
+          ...options,
+        };
+        nodes.set(id, n);
+        return n;
+      }
+      add("root", "Root", "scope", null, "LevitScope");
+      add("dashboard", "BenchmarkDashboard", "scope", "root", "LevitScope");
+      add(
+        "run",
+        "AppBenchmarkController",
+        "controller",
+        "dashboard",
+        "LevitController",
+      );
+      add(
+        "settings",
+        "BenchmarkSettingsController",
+        "controller",
+        "dashboard",
+        "LevitController",
+      );
+      add(
+        "samples",
+        "SampleValuesStore",
+        "store",
+        "dashboard",
+        "LevitStore",
+        {},
+        {
+          note: "Sample fixtures for reviewing how different Dart and Levit values appear.",
+        },
+      );
+      add("unowned", "Unowned", "group", null, "No registered owner");
+      add(
+        "exporter",
+        "ReportExporter",
+        "service",
+        "dashboard",
+        "FileReportExporter",
+        null,
+        { flags: ["lazy", "async"], registration: "creating" },
+      );
+      add("alias", "ReportSink", "service", "dashboard", "ReportSink", null, {
+        alias: "exporter",
+        flags: ["alias", "permanent"],
+      });
+      add(
+        "jobFactory",
+        "RunContext",
+        "service",
+        "dashboard",
+        "RunContext",
+        null,
+        { flags: ["factory"], registration: "registered" },
+      );
+      add(
+        "button",
+        "_RunButton",
+        "view",
+        null,
+        "LView<AppBenchmarkController>",
+      );
+      function reactive(id, name, parent, type, value, options = {}) {
+        add(id, name, "reactive", parent, type, value, options);
+      }
+      reactive("step", "workloadStep", "run", "LxVar<int>", 0);
+      reactive("progress", "progress", "run", "LxVar<double>", 0.0, {
+        numberId: 42,
+      });
+      reactive("percent", "progressPercent", "run", "LxComputed<int>", 0, {
+        reads: ["progress"],
+        expression: "(progress() * 100).round()",
+      });
+      function initialWorkerStats(isAsync) {
+        return {
+          runCount: 0,
+          lastDurationMs: 0,
+          totalDurationMs: 0,
+          lastRun: null,
+          isAsync,
+          isProcessing: false,
+          error: null,
+        };
+      }
+      reactive(
+        "milestone",
+        "recordMilestone",
+        "run",
+        "LxWorker<int>",
+        initialWorkerStats(false),
+        {
+          observes: "percent",
+          effect: "Append the percentage to the sample run log.",
+        },
+      );
+      reactive("running", "isRunning", "run", "LxVar<bool>", false);
+      reactive("status", "status", "run", "LxVar<String>", "Ready");
+      reactive(
+        "results",
+        "results",
+        "run",
+        "LxMap<String, List<BenchmarkResult>>",
+        {},
+      );
+      reactive(
+        "env",
+        "environment",
+        "run",
+        "LxVar<BenchmarkEnvironment?>",
+        null,
+      );
+      reactive(
+        "workload",
+        "activeWorkload",
+        "run",
+        "LxVar<WidgetBuilder?>",
+        null,
+      );
+      reactive(
+        "frameworks",
+        "selectedFrameworks",
+        "settings",
+        "LxSet<Framework>",
+        ["Vanilla", "Levit"],
+        { shape: "Set" },
+      );
+      reactive(
+        "benchmarks",
+        "selectedBenchmarks",
+        "settings",
+        "LxSet<Benchmark>",
+        ["Fan Out Update", "Fan In Update"],
+        { shape: "Set" },
+      );
+      const samples = [
+        ["iterations", "LxVar<int>", 500],
+        ["ratio", "LxVar<num>", 1.25],
+        ["frameTimeMs", "LxVar<double>", 16.7],
+        ["emptyLabel", "LxVar<String>", ""],
+        ["isCached", "LxVar<bool>", true],
+        [
+          "description",
+          "LxVar<String>",
+          "Warmup complete.\nMeasuring dispatch latency.",
+        ],
+        ["optionalResult", "LxVar<int?>", null],
+        ["durations", "LxList<double>", [3.8, 4.1, 3.9], { shape: "List" }],
+        ["tags", "LxSet<String>", ["baseline", "local"], { shape: "Set" }],
+        [
+          "metrics",
+          "LxMap<String, double>",
+          { p50: 3.9, p95: 4.1 },
+          { shape: "Map" },
+        ],
+        [
+          "nestedResults",
+          "LxVar<Map<String, Object?>>",
+          { run: { samples: [3.8, null, 3.9], stable: true } },
+          { shape: "Map" },
+        ],
+        ["emptySamples", "LxList<int>", [], { shape: "List" }],
+        ["framework", "LxVar<Framework>", "Framework.levit", { shape: "Enum" }],
+        [
+          "startedAt",
+          "LxVar<DateTime>",
+          "2026-11-28T10:24:18.000Z",
+          { shape: "DateTime" },
+        ],
+        ["elapsed", "LxVar<Duration>", "0:00:01.264000", { shape: "Duration" }],
+        [
+          "reportUri",
+          "LxVar<Uri>",
+          "file:///benchmark/report.json",
+          { shape: "Uri" },
+        ],
+        [
+          "totalTicks",
+          "LxVar<BigInt>",
+          "9007199254740993",
+          { shape: "BigInt" },
+        ],
+        [
+          "summary",
+          "LxVar<(int, String)>",
+          [2, "complete"],
+          { shape: "Record" },
+        ],
+        [
+          "frameBytes",
+          "LxVar<Uint8List>",
+          [12, 38, 127, 255],
+          { shape: "Uint8List" },
+        ],
+        [
+          "options",
+          "LxVar<RunOptions>",
+          { warmup: 3, iterations: 500, profile: "local" },
+          { shape: "RunOptions" },
+        ],
+        ["frameSymbol", "LxVar<Symbol>", "#frame", { shape: "Symbol" }],
+        [
+          "callback",
+          "LxVar<VoidCallback>",
+          "Closure: () => void",
+          { shape: "Function" },
+        ],
+        ["median", "LxComputed<double>", 3.9, { reads: ["sample-durations"] }],
+        [
+          "score",
+          "LxAsyncComputed<double>",
+          { state: "success", value: 98.5 },
+          { shape: "Async computed", reads: ["sample-median"] },
+        ],
+        ["idleRun", "LxFuture<int>", { state: "idle" }, { shape: "Future" }],
+        [
+          "nextRun",
+          "LxFuture<BenchmarkResult>",
+          { state: "waiting" },
+          { shape: "Future" },
+        ],
+        [
+          "refreshing",
+          "LxAsyncComputed<int>",
+          { state: "waiting", hasLastValue: true, lastValue: 41 },
+          { shape: "Async computed" },
+        ],
+        [
+          "workerStats",
+          "LxWorker<int>",
+          initialWorkerStats(true),
+          {
+            observes: "sample-iterations",
+            effect: "Save the iteration count to the sample settings file.",
+          },
+        ],
+        [
+          "loadedRun",
+          "LxFuture<int>",
+          { state: "success", value: 42 },
+          { shape: "Future" },
+        ],
+        [
+          "failedRun",
+          "LxFuture<int>",
+          { state: "error", error: "Sample result unavailable" },
+          { shape: "Future" },
+        ],
+        [
+          "frames",
+          "LxStream<double>",
+          { state: "success", value: 16.7 },
+          { shape: "Stream" },
+        ],
+        ["token", "LxVar<String>", null, { redacted: true }],
+      ];
+      for (const [name, type, value, options] of samples)
+        reactive("sample-" + name, name, "samples", type, value, options);
+      reactive("clock", "frameClock", "unowned", "LxVar<int>", 16);
+      add("previous-run", "PreviousRun", "scope", "root", "LevitScope", null, {
+        note: "Closing while the previous run’s asynchronous cleanup completes.",
+      });
+      const droppedHistoryEvents = 8;
+      const jobs = [
+        {
+          id: "fan-out",
+          name: "Fan Out Update",
+          owner: "run",
+          group: "Benchmark workloads",
+          maxRetries: 0,
+          steps: [
+            [810, "queued"],
+            [870, "running"],
+            [2090, "succeeded", "Result recorded for Vanilla"],
+          ],
+        },
+        {
+          id: "fan-in",
+          name: "Fan In Update",
+          owner: "run",
+          group: "Benchmark workloads",
+          maxRetries: 0,
+          steps: [
+            [812, "queued"],
+            [2150, "running"],
+            [4040, "succeeded", "Result recorded for Vanilla"],
+          ],
+        },
+        {
+          id: "baseline",
+          name: "Load baseline",
+          owner: "samples",
+          group: "Report export",
+          maxRetries: 1,
+          steps: [
+            [900, "queued"],
+            [950, "running"],
+            [1770, "retryWaiting", "Temporary read error · retry in 1 s"],
+            [2770, "running"],
+            [2900, "succeeded", "Loaded the cached baseline"],
+          ],
+        },
+        {
+          id: "save",
+          name: "Save draft report",
+          owner: "samples",
+          group: "Report export",
+          maxRetries: 0,
+          steps: [
+            [940, "queued"],
+            [1100, "running"],
+            [1900, "failed", "Output directory is read-only"],
+          ],
+        },
+        {
+          id: "archive",
+          name: "Archive previous run",
+          owner: "samples",
+          group: "Report export",
+          maxRetries: 0,
+          steps: [
+            [2450, "queued"],
+            [3520, "cancelled", "Cancelled while queued"],
+          ],
+        },
+      ];
+      const taskStates = {
+        queued: ["Queued", "neutral"],
+        running: ["Running", "blue"],
+        retryWaiting: ["Retry waiting", "amber"],
+        succeeded: ["Succeeded", "mint"],
+        failed: ["Failed", "red"],
+        cancelled: ["Cancelled", "neutral"],
+      };
+      const terminal = (state) =>
+        ["succeeded", "failed", "cancelled"].includes(state);
+      const midpoint = 2600,
+        endOfRun = 4300;
+      function appendTaskEvents(after, through) {
+        for (const job of jobs)
+          for (const [ms, status, note] of job.steps) {
+            if (ms <= after || ms > through) continue;
+            event(
+              ms,
+              job.owner,
+              "task",
+              job.name + " · " + taskStates[status][0],
+              { taskId: job.id, status, note },
+            );
+          }
+      }
+      const kinds = {
+        dispose: ["Disposed", "#e8b679"],
+        init: ["Created", "#8291a1"],
+        set: ["Value changed", "#89e6bc"],
+        computed: ["Recomputed", "#89e6bc"],
+        worker: ["Worker completed", "#8fd1d9"],
+        workerError: ["Worker failed", "#ffae9e"],
+        sub: ["Subscribed", "#85c9df"],
+        unsub: ["Unsubscribed", "#e8b679"],
+        own: ["Registered", "#b7a4f1"],
+        task: ["Task transition", "#86b6ef"],
+        log: ["Log", "#86b6ef"],
+        runtimeError: ["Runtime error", "#ffa797"],
+        listeners: ["Listener count", "#85c9df"],
+        pending: ["Scope initialization", "#b7a4f1"],
+        closing: ["Scope closing", "#e8b679"],
+      };
+      function event(ms, id, kind, detail, extra = {}) {
+        if (profile === "tree" && kind === "task") return;
+        if (
+          limited &&
+          ["task", "sub", "unsub", "worker", "workerError"].includes(kind)
+        )
+          return;
+        events.push({ ms, id, kind, detail, ...extra });
+      }
+      const logColors = {
+        trace: "#a3adb6",
+        debug: "#8fd1d9",
+        info: "#86b6ef",
+        warning: "#e8b679",
+        error: "#ffa797",
+        fatal: "#d3a4ec",
+      };
+      // LevitMonitor.log emits session events without an object or scope ID.
+      function sampleLog(
+        ms,
+        level,
+        data,
+        { error, stackTrace, sensitive = false } = {},
+      ) {
+        const redact = (value) => (sensitive && value != null ? "***" : value);
+        const log = {
+          category: "log",
+          type: "log",
+          level,
+          isSensitive: sensitive,
+          data: redact(data),
+          ...(error != null && { error: redact(error) }),
+          ...(stackTrace != null && { stackTrace: redact(stackTrace) }),
+        };
+        const summary = sensitive
+          ? "Redacted log"
+          : (log.data?.message ?? short(log.data));
+        event(ms, null, "log", summary, { log });
+      }
+      function short(v) {
+        if (v === null) return "null";
+        if (v === "") return '""';
+        if (typeof v === "object" && v.state) return v.state;
+        if (typeof v === "object") {
+          const array = Array.isArray(v);
+          const count = array ? v.length : Object.keys(v).length;
+          return (
+            count + " " + (array ? "item" : "field") + (count === 1 ? "" : "s")
+          );
+        }
+        return String(v);
+      }
+      let index = 0;
+      for (const n of nodes.values()) {
+        if (n.kind === "group" || n.kind === "view") continue;
+        const isValue = n.kind === "reactive";
+        event(
+          index++ * 7,
+          n.id,
+          isValue ? "init" : "own",
+          isValue ? (n.redacted ? "Redacted" : short(n.initial)) : n.type,
+        );
+      }
+      const base = 800;
+      function change(ms, id, v, kind = "set") {
+        const n = nodes.get(id);
+        event(ms, id, kind, short(n.value) + " → " + short(v), {
+          previous: n.value,
+          value: v,
+        });
+        n.value = v;
+      }
+      const fmt = (ms) =>
+        "10:24:" +
+        String(18 + Math.floor(ms / 1000)).padStart(2, "0") +
+        "." +
+        String(ms % 1000).padStart(3, "0");
+      function finishWorker(ms, id, duration, outcome, error = null) {
+        const worker = nodes.get(id),
+          stats = worker.value;
+        const source = nodes.get(worker.observes);
+        worker.value = {
+          ...stats,
+          runCount: stats.runCount + 1,
+          lastDurationMs: duration,
+          totalDurationMs: stats.totalDurationMs + duration,
+          lastRun: fmt(ms),
+          error,
+        };
+        event(ms, id, error ? "workerError" : "worker", outcome, {
+          input: source.value,
+          trigger: source.name,
+          durationMs: duration,
+          error,
+        });
+      }
+      function reportProgress(ms, value, duration) {
+        change(ms, "progress", value);
+        const percent = Math.round(value * 100);
+        if (percent === nodes.get("percent").value) return;
+        change(ms + 1, "percent", percent, "computed");
+        finishWorker(
+          ms + 1 + duration,
+          "milestone",
+          duration,
+          "Logged " + percent + "%",
+        );
+        sampleLog(ms + 2 + duration, "info", {
+          message: "Benchmark milestone",
+          percent,
+          framework: "Vanilla",
+        });
+      }
+      change(410, "sample-nextRun", {
+        state: "waiting",
+        hasLastValue: true,
+        lastValue: { durationMs: 4.2 },
+      });
+      change(460, "sample-frames", { state: "success", value: 16.6 });
+      change(520, "sample-emptySamples", [3.9]);
+      change(590, "sample-emptySamples", []);
+      change(630, "sample-iterations", 600);
+      finishWorker(
+        642,
+        "sample-workerStats",
+        12,
+        "Could not save settings",
+        "Sample file is read-only",
+      );
+      change(base, "running", true);
+      event(780, "running", "sub", "_RunButton", { view: "button" });
+      event(881, "status", "sub", "_RunButton", { view: "button" });
+      change(2138, "step", 1);
+      change(854, "status", "Running Fan Out Update on Vanilla…");
+      event(882, "progress", "sub", "_RunButton", { view: "button" });
+      change(2100, "results", {
+        "Fan Out Update": [{ framework: "Vanilla", durationMs: 3.9 }],
+      });
+      reportProgress(2140, 0.5, 2);
+      change(2150, "status", "Running Fan In Update on Vanilla…");
+      event(
+        644,
+        "sample-workerStats",
+        "runtimeError",
+        nodes.get("sample-workerStats").value.error,
+      );
+      event(720, "dashboard", "pending", "1 pending initialization", {
+        count: 1,
+      });
+      event(750, "previous-run", "closing", "Waiting for asynchronous cleanup");
+      event(2200, "sample-frames", "listeners", "64 listeners", { count: 64 });
+      sampleLog(450, "trace", "Dashboard mounted");
+      sampleLog(680, "debug", "Sample private settings", { sensitive: true });
+      sampleLog(805, "debug", {
+        message: "Selected workloads",
+        workloads: ["Fan Out Update", "Fan In Update"],
+      });
+      sampleLog(1770, "warning", {
+        message: "Baseline read will retry",
+        retryInMs: 1000,
+      });
+      sampleLog(1901, "error", "Draft report could not be saved", {
+        error: "Output directory is read-only",
+        stackTrace: "#0  saveDraft (sample_report.dart:18)",
+      });
+      appendTaskEvents(0, midpoint);
+      function sequenceEvents(start) {
+        const pending = events.splice(start).sort((a, b) => a.ms - b.ms);
+        for (const e of pending) {
+          e.seq = droppedHistoryEvents + events.length + 1;
+          events.push(e);
+        }
+      }
+      sequenceEvents(0);
+      const initialLength = events.length,
+        initialValues = new Map([...nodes].map(([k, n]) => [k, n.value]));
+      let done = false,
+        selected = "progress",
+        tab = "explorer",
+        filter = "all",
+        includeChildren = true;
+      const expanded = new Set(["root", "dashboard", "run"]);
+      let paused = false,
+        queued = null,
+        clearedThrough = 0;
+      let eventQuery = "",
+        relationQuery = "",
+        feedbackTimer;
+      const initialSelection = params.get("node");
+      const tabs = ["explorer", "tasks", "diagnostics", "timeline"];
+      if (tabs.includes(params.get("tab"))) tab = params.get("tab");
+      if (tab === "timeline" && params.get("filter") === "logs")
+        filter = "logs";
+      let selectedJob = params.get("task") || "fan-in",
+        taskFilter = "all";
+      let selectedFinding = params.get("finding") || "recent_errors",
+        severityFilter = "all",
+        listenerThreshold = 50;
+      let returnTab = null;
+      if (nodes.has(initialSelection)) {
+        selected = initialSelection;
+        ancestors(selected)
+          .slice(0, -1)
+          .forEach((n) => expanded.add(n.id));
+        if (selected === "samples") expanded.add("samples");
+      }
+      let sampleCategory = "All types";
+      function category(n) {
+        if (n.redacted) return "Sensitive";
+        if (/Lx(Future|Stream|AsyncComputed)/.test(n.type)) return "Async";
+        if (n.observes) return "Workers";
+        if (n.type.startsWith("LxComputed<")) return "Derived";
+        if (["Set", "List", "Map", "Uint8List"].includes(n.shape))
+          return "Collections";
+        return n.shape ? "Dart objects" : "Scalars";
+      }
+      function gallery(panel) {
+        const section = el("section", "gallery"),
+          head = el("div", "heading"),
+          list = el("div", "gallery-list"),
+          f = el("select", "select");
+        f.setAttribute("aria-label", "Sample type family");
+        for (const choice of [
+          "All types",
+          "Scalars",
+          "Collections",
+          "Dart objects",
+          "Async",
+          "Derived",
+          "Workers",
+          "Sensitive",
+        ])
+          f.add(new Option(choice, choice));
+        f.value = sampleCategory;
+        function fill() {
+          list.replaceChildren();
+          for (const n of direct("samples").filter(
+            (n) =>
+              sampleCategory === "All types" || category(n) === sampleCategory,
+          )) {
+            const b = button("", "gallery-item", () => select(n.id));
+            b.append(
+              el("span", "mono", n.name),
+              el("span", "typename", n.type),
+              el("span", "mono", display(n)),
+            );
+            list.append(b);
+          }
+        }
+        f.onchange = () => {
+          sampleCategory = f.value;
+          fill();
+        };
+        head.append(el("h2", "", "Sample values"), f);
+        section.append(head, list);
+        panel.append(section);
+        fill();
+      }
+      function direct(id) {
+        return [...nodes.values()].filter((n) => n.parent === id && present(n));
+      }
+      function present(n) {
+        return !(n.id === "step" && done) && !(limited && n.kind === "view");
+      }
+      function typeLabel(n) {
+        if (!limited || n.kind !== "reactive") return n.type;
+        if (n.observes) return "LxWorkerStat";
+        if (n.redacted || n.value === null) return "unknown";
+        if (n.value?.state) return "LxStatus";
+        if (/^Lx(List|Map|Set)</.test(n.type)) return n.type.slice(2);
+        return n.type.slice(n.type.indexOf("<") + 1, -1);
+      }
+      function valuePreview(n) {
+        if (n.redacted) return "***";
+        if (limited && n.observes)
+          return "LxWorkerStat(runCount: " + n.value.runCount + ")";
+        if (limited && n.value !== null && typeof n.value === "object")
+          return JSON.stringify(n.value);
+        return n.value;
+      }
+      function listenerCount(n) {
+        if (n.id === "sample-frames") return done ? 8 : 64;
+        return (
+          Number(
+            n.id === "running" ||
+              (!done && ["progress", "status"].includes(n.id)),
+          ) +
+          [...nodes.values()].filter(
+            (x) => x.observes === n.id || x.reads?.includes(n.id),
+          ).length
+        );
+      }
+      function treeMatches(n, mode) {
+        switch (mode) {
+          case "sensitive":
+            return n.redacted;
+          case "unowned":
+            return n.parent === "unowned";
+          case "computed":
+            return !!n.reads;
+          case "high":
+            return (
+              n.kind === "reactive" && listenerCount(n) >= listenerThreshold
+            );
+          case "closing":
+            return n.id === "previous-run";
+          case "pending":
+            return n.id === "dashboard" && !done;
+          default:
+            return true;
+        }
+      }
+      function ancestors(id) {
+        const chain = [];
+        for (let n = nodes.get(id); n; n = nodes.get(n.parent))
+          chain.unshift(n);
+        return chain;
+      }
+      function display(n) {
+        if (n.redacted) return "••••  Redacted";
+        if (limited && n.value !== null && typeof n.value === "object")
+          return valuePreview(n);
+        if (n.observes)
+          return n.value.runCount + (n.value.runCount === 1 ? " run" : " runs");
+        if (n.value !== null && typeof n.value === "object") {
+          if (n.value.state) return n.value.state;
+          return short(n.value);
+        }
+        return short(n.value);
+      }
+      function isScalar(n) {
+        return (
+          n.kind === "reactive" &&
+          !n.shape &&
+          !n.redacted &&
+          /^Lx(?:Var|Computed)<(?:String|bool|double|int|num)\??>$/.test(n.type)
+        );
+      }
+      function setTab(next, eventFilter = "all") {
+        returnTab = null;
+        tab = next;
+        filter = eventFilter;
+        eventQuery = "";
+        by("workspace").classList.remove("showtree");
+        render();
+        by("main").scrollTop = 0;
+      }
+      function select(id) {
+        if (tab === "tasks" || tab === "diagnostics") returnTab = tab;
+        selected = id;
+        tab = "explorer";
+        filter = "all";
+        eventQuery = relationQuery = "";
+        ancestors(id)
+          .slice(0, -1)
+          .forEach((n) => expanded.add(n.id));
+        by("workspace").classList.remove("showtree");
+        render();
+        by("main").scrollTop = 0;
+      }
+      function objectLink(n) {
+        const b = button("", "link", () => select(n.id));
+        b.setAttribute("aria-label", n.name);
+        b.setAttribute("aria-description", typeLabel(n));
+        b.title = typeLabel(n) + " · #" + n.numberId;
+        b.append(badge(n.kind, n.type), document.createTextNode(n.name));
+        return b;
+      }
+      function drawTree() {
+        const tree = by("tree"),
+          q = by("search").value.trim().toLowerCase();
+        const mode = by("treeFilter").value;
+        const filtering = !!q || mode !== "all";
+        tree.replaceChildren();
+        const visible = new Set();
+        if (filtering)
+          for (const n of nodes.values())
+            if (
+              present(n) &&
+              treeMatches(n, mode) &&
+              [
+                n.name,
+                typeLabel(n),
+                "#" + n.numberId,
+                n.kind + ":" + n.numberId,
+                n.kind,
+                nodes.get(n.parent)?.name,
+                !limited && n.shape,
+                !limited && n.kind === "reactive" && family(n.type),
+                n.redacted && "sensitive redacted",
+              ]
+                .filter(Boolean)
+                .join(" ")
+                .toLowerCase()
+                .includes(q)
+            )
+              for (const a of ancestors(n.id)) visible.add(a.id);
+        function branch(n, depth) {
+          if (!present(n) || (filtering && !visible.has(n.id))) return;
+          const children = direct(n.id),
+            open = filtering || expanded.has(n.id);
+          const row = el(
+            "div",
+            "branch" + (n.id === selected ? " selected" : ""),
+          );
+          row.style.setProperty("--depth", depth);
+          if (children.length) {
+            const t = button(open ? "▾" : "▸", "toggle", () => {
+              if (filtering) {
+                by("search").value = "";
+                by("treeFilter").value = "all";
+                ancestors(n.id).forEach((a) => expanded.add(a.id));
+              }
+              if (open) expanded.delete(n.id);
+              else expanded.add(n.id);
+              drawTree();
+            });
+            t.setAttribute(
+              "aria-label",
+              (open ? "Collapse " : "Expand ") + n.name,
+            );
+            t.setAttribute("aria-expanded", String(!!open));
+            row.append(t);
+          } else row.append(el("span", "space"));
+          const b = button("", "treepick", () => select(n.id));
+          b.title = n.name + " · " + typeLabel(n) + " · #" + n.numberId;
+          b.setAttribute("aria-current", String(n.id === selected));
+          b.setAttribute("aria-description", typeLabel(n));
+          b.append(badge(n.kind, n.type), el("span", "name", n.name));
+          if (children.length)
+            b.append(el("span", "treecount", String(children.length)));
+          row.append(b);
+          tree.append(row);
+          if (open) children.forEach((c) => branch(c, depth + 1));
+        }
+        for (const n of nodes.values())
+          if (!n.parent && n.kind !== "view") branch(n, 0);
+        if (q)
+          for (const n of nodes.values()) if (n.kind === "view") branch(n, 0);
+        if (!tree.childElementCount)
+          tree.append(el("div", "empty", "No matching objects."));
+        by("collapse").textContent = expanded.size
+          ? "Collapse all"
+          : "Expand all";
+      }
+      function rel(panel, title, items, empty) {
+        const row = el("div", "relation"),
+          links = el("div", "links");
+        for (const n of items) links.append(objectLink(n));
+        if (!items.length) links.append(el("span", "muted", empty || "None"));
+        row.append(el("span", "label", title), links);
+        panel.append(row);
+      }
+      function trace(parent) {
+        const box = el("div");
+        box.style.flex = "1";
+        const canvas = el("canvas", "chart");
+        canvas.setAttribute(
+          "aria-label",
+          "Progress history, from zero to " + nodes.get("progress").value,
+        );
+        canvas.setAttribute("role", "img");
+        box.append(canvas);
+        const foot = el("div", "chartfoot");
+        foot.append(
+          el("span", "", "0 s"),
+          el("span", "", done ? "4.3 s" : "2.6 s"),
+        );
+        box.append(foot);
+        parent.append(box);
+        requestAnimationFrame(() => {
+          if (!canvas.isConnected) return;
+          const w = canvas.clientWidth,
+            h = canvas.clientHeight;
+          if (!w) return;
+          const d = window.devicePixelRatio || 1;
+          canvas.width = w * d;
+          canvas.height = h * d;
+          const c = canvas.getContext("2d");
+          c.scale(d, d);
+          const x = (v) => 5 + ((w - 10) * v) / (done ? 4300 : 2600),
+            y = (v) => h - 7 - (h - 15) * v;
+          for (const level of [0, 0.5, 1]) {
+            c.beginPath();
+            c.strokeStyle = "#3b454b";
+            c.setLineDash([2, 5]);
+            c.moveTo(3, y(level));
+            c.lineTo(w - 4, y(level));
+            c.stroke();
+          }
+          const points = [
+            [0, 0],
+            [2140, 0],
+            [2140, 0.5],
+            ...(done
+              ? [
+                  [4080, 0.5],
+                  [4080, 1],
+                  [4300, 1],
+                ]
+              : [[2600, 0.5]]),
+          ];
+          const line = () => {
+            c.beginPath();
+            points.forEach(([ms, v], i) =>
+              i ? c.lineTo(x(ms), y(v)) : c.moveTo(x(ms), y(v)),
+            );
+          };
+          line();
+          c.lineTo(w - 5, h - 6);
+          c.lineTo(5, h - 6);
+          c.closePath();
+          const g = c.createLinearGradient(0, 0, 0, h);
+          g.addColorStop(0, "#95f5c742");
+          g.addColorStop(1, "#95f5c705");
+          c.fillStyle = g;
+          c.fill();
+          line();
+          c.setLineDash([]);
+          c.strokeStyle = "#88e6b9";
+          c.lineWidth = 2;
+          c.stroke();
+          const last = points.at(-1);
+          c.beginPath();
+          c.arc(x(last[0]), y(last[1]), 3.3, 0, Math.PI * 2);
+          c.fillStyle = "#b6fbd8";
+          c.fill();
+        });
+      }
+      function jsonBox(value) {
+        const p = el("pre", "payload");
+        p.textContent = JSON.stringify(value, null, 2);
+        return p;
+      }
+      function workerMetrics(stats) {
+        const metrics = el("dl", "worker-metrics");
+        for (const [label, value] of [
+          ["Last run", stats.lastRun ?? "Never"],
+          ["Last duration", stats.lastDurationMs + " ms"],
+          ["Total duration", stats.totalDurationMs + " ms"],
+          ["Execution", stats.isAsync ? "Async" : "Sync"],
+          ["Status", stats.isProcessing ? "Running" : "Idle"],
+          ["Last error", stats.error ?? "None"],
+        ]) {
+          const item = el("div");
+          item.append(
+            el("dt", "label", label),
+            el(
+              "dd",
+              label === "Last error" && stats.error ? "worker-error" : "",
+              value,
+            ),
+          );
+          metrics.append(item);
+        }
+        return metrics;
+      }
+      function addValue(panel, n) {
+        const box = el("div", "valuebox"),
+          head = el("div", "valuehead");
+        const owned = direct(n.id);
+        head.append(
+          el(
+            "span",
+            "label",
+            n.observes && !limited
+              ? "Worker executions"
+              : n.type.includes("Computed<")
+                ? "Computed result"
+                : n.kind === "reactive"
+                  ? "Current value"
+                  : n.kind === "view"
+                    ? "Mount state"
+                    : "Owned objects",
+          ),
+          el("span", "typename", typeLabel(n)),
+        );
+        box.append(head);
+        const val = el(
+          "div",
+          n.id === "progress" || (n.kind !== "reactive" && n.kind !== "view")
+            ? "valuenum"
+            : "value-text",
+          n.kind === "view"
+            ? "Mounted"
+            : n.kind === "reactive"
+              ? display(n)
+              : String(owned.length),
+        );
+        const flex = el("div", "valueflex");
+        flex.append(val);
+        if (n.id === "progress") trace(flex);
+        box.append(flex);
+        if (limited && n.kind === "reactive") {
+          box.append(
+            el(
+              "p",
+              "note",
+              n.observes
+                ? "Worker source and execution metrics unavailable. Showing the monitor’s value preview."
+                : "Reactive kind and structured values unavailable from this monitor.",
+            ),
+          );
+        } else if (n.observes) {
+          box.append(workerMetrics(n.value), el("p", "note", n.effect));
+        } else if (
+          n.kind === "reactive" &&
+          n.value !== null &&
+          typeof n.value === "object"
+        ) {
+          const d = el("details", "payloadbox");
+          d.open = true;
+          d.append(el("summary", "", n.shape || "Contents"), jsonBox(n.value));
+          box.append(d);
+        }
+        if (n.expression && !limited)
+          box.append(el("code", "typename", n.expression));
+        if (n.redacted)
+          box.append(
+            el("p", "note", "Sensitive value hidden from the inspector."),
+          );
+        if (n.note) box.append(el("p", "note", n.note));
+        panel.append(box);
+      }
+      function subscribers(id) {
+        return !limited &&
+          (id === "running" || (!done && ["progress", "status"].includes(id)))
+          ? [nodes.get("button")]
+          : [];
+      }
+      const eventFilters = {
+        logs: ["log"],
+        tasks: ["task"],
+        diagnostics: ["runtimeError", "listeners", "pending", "closing"],
+        updates: ["set", "computed"],
+        workers: ["worker", "workerError"],
+        subscriptions: ["sub", "unsub"],
+        created: ["own", "init"],
+      };
+      function isErrorLog(e) {
+        return e.log?.level === "error" || e.log?.level === "fatal";
+      }
+      function categoryOf(e) {
+        if (e.log) return "log";
+        if (["own", "pending", "closing"].includes(e.kind)) return "di";
+        if (["task", "worker", "workerError"].includes(e.kind)) return "custom";
+        if (e.kind === "runtimeError") return "error";
+        return "state";
+      }
+      function envelope(e) {
+        const n = nodes.get(e.id);
+        const type = {
+          own: n?.kind === "scope" ? "scope_create" : "di_register",
+          init: "reactive_init",
+          set: "state_change",
+          computed: "state_change",
+          sub: "listener_add",
+          unsub: "listener_remove",
+          dispose: "reactive_dispose",
+          pending: "scope_progress",
+          closing: "scope_progress",
+          listeners: "listener_count",
+          runtimeError: "reactive_error",
+          task: "custom",
+          worker: "custom",
+          workerError: "custom",
+        }[e.kind];
+        const data = {
+          sessionId: "benchmark-sample",
+          seq: e.seq,
+          timestamp: "2026-11-28T" + fmt(e.ms) + "Z",
+          category: categoryOf(e),
+          type: type ?? "log",
+        };
+        if (e.log) return { ...data, ...e.log };
+        data.name = n.name;
+        if (n.kind === "reactive") {
+          data.reactiveId = String(n.numberId);
+          data.isSensitive = !!n.redacted;
+        } else
+          data.scopeId = (
+            n.kind === "scope" ? n : nodes.get(n.parent)
+          )?.numberId;
+        if (n.redacted) return { ...data, detail: "***" };
+        if (e.kind === "own" && n.kind !== "scope") data.key = n.name;
+        if (e.kind === "init") data.initialValue = e.detail;
+        if (Object.hasOwn(e, "value")) {
+          const encode = (v) =>
+            v === null
+              ? null
+              : typeof v === "object"
+                ? JSON.stringify(v)
+                : String(v);
+          data.oldValue = encode(e.previous);
+          data.newValue = encode(e.value);
+          if (
+            !limited &&
+            (e.value === null ||
+              ["number", "string", "boolean"].includes(typeof e.value))
+          )
+            data.typedValue = e.value;
+        }
+        if (e.view)
+          data.context = {
+            id: nodes.get(e.view).numberId,
+            data: { kind: "view", label: nodes.get(e.view).name },
+          };
+        if (e.count !== undefined) data.count = e.count;
+        if (e.taskId)
+          Object.assign(data, {
+            namespace: "levit.tasks",
+            name: "transition",
+            attributes: { taskId: e.taskId, status: e.status, note: e.note },
+          });
+        if (e.trigger)
+          Object.assign(data, {
+            namespace: "sample.workers",
+            name: "run",
+            attributes: {
+              trigger: e.trigger,
+              input: e.input,
+              durationMs: e.durationMs,
+              error: e.error,
+            },
+          });
+        if (e.kind === "runtimeError") data.error = e.detail;
+        data.detail = e.detail;
+        return data;
+      }
+      function searchField(label, value, update) {
+        const input = el("input", "quiet-field");
+        input.type = "search";
+        input.placeholder = label;
+        input.setAttribute("aria-label", label);
+        input.value = value;
+        input.oninput = () => update(input.value);
+        return input;
+      }
+      function showEvents(panel, n) {
+        let list = n
+          ? events.filter(
+              (e) =>
+                e.id === n.id ||
+                e.view === n.id ||
+                (includeChildren && ancestors(e.id).some((a) => a.id === n.id)),
+            )
+          : [...events];
+        list = list.filter((e) => e.seq > clearedThrough);
+        if (filter !== "all")
+          list = list.filter(
+            (e) =>
+              (filter.startsWith("category-")
+                ? categoryOf(e) === filter.slice(9)
+                : eventFilters[filter]?.includes(e.kind)) ||
+              (filter === "diagnostics" && isErrorLog(e)),
+          );
+        list.sort((a, b) => b.ms - a.ms);
+        const head = el("div", "entryhead");
+        head.append(
+          el("h2", "", n ? "Related events" : "All events"),
+          el("span", "count", String(list.length)),
+        );
+        const actions = el("div", "actions");
+        if (n && direct(n.id).length) {
+          const label = el("label", "check"),
+            cb = el("input");
+          cb.type = "checkbox";
+          cb.checked = includeChildren;
+          cb.onchange = () => {
+            includeChildren = cb.checked;
+            render();
+          };
+          label.append(cb, "Include children");
+          actions.append(label);
+        }
+        const f = el("select", "select");
+        f.setAttribute("aria-label", "Filter events");
+        for (const [v, s] of [
+          ["all", "All events"],
+          ...(!n ? [["logs", "Logs"]] : []),
+          ["updates", "Value changes"],
+          ["workers", "Worker runs"],
+          ["tasks", "Task transitions"],
+          ["diagnostics", "Diagnostic evidence"],
+          ["subscriptions", "Subscriptions"],
+          ["created", "Creation"],
+          ...["state", "di", "custom", "error"].map((c) => [
+            "category-" + c,
+            "Category · " + (c === "di" ? "DI" : c),
+          ]),
+        ]) {
+          f.add(new Option(s, v));
+        }
+        f.value = filter;
+        f.onchange = () => {
+          filter = f.value;
+          render();
+        };
+        const search = searchField("Search events", eventQuery, (value) => {
+          eventQuery = value;
+          applySearch();
+        });
+        actions.append(search, f);
+        if (!n)
+          actions.append(
+            button("Clear local history", "btn small", () => {
+              clearedThrough = events.at(-1)?.seq ?? 0;
+              render();
+              announce("Timeline cleared locally. Watch history retained.");
+            }),
+          );
+        head.append(actions);
+        panel.append(head);
+        const table = el("div", "events");
+        const th = el("div", "tablehead");
+        th.append(
+          el("span", "", "Time / seq"),
+          el("span", "", "Event"),
+          el("span", "", "Change / source"),
+        );
+        table.append(th);
+        for (const e of list) {
+          const d = el("details", "event"),
+            summary = el("summary"),
+            type = el("span", "eventtype"),
+            bullet = el("i", "bullet");
+          bullet.style.setProperty(
+            "--shade",
+            e.log ? logColors[e.log.level] : kinds[e.kind][1],
+          );
+          type.append(
+            bullet,
+            e.log ? "Log · " + e.log.level.toUpperCase() : kinds[e.kind][0],
+          );
+          const source = nodes.get(e.id);
+          let text = e.detail;
+          if (source && (!n || e.id !== n.id))
+            text = source.name + " · " + text;
+          summary.append(
+            el("time", "", fmt(e.ms)),
+            type,
+            el("span", "evdetail", text),
+            el("span", "carat muted", "›"),
+          );
+          summary.querySelector("time").append(el("small", "", "#" + e.seq));
+          const wire = envelope(e);
+          d.append(summary, jsonBox(wire));
+          d.dataset.search = [
+            e.seq,
+            "#" + e.seq,
+            text,
+            kinds[e.kind][0],
+            JSON.stringify(wire),
+          ]
+            .join(" ")
+            .toLowerCase();
+          table.append(d);
+        }
+        const empty = el("p", "empty", "No events match this selection.");
+        table.append(empty);
+        function applySearch() {
+          const q = eventQuery.trim().toLowerCase();
+          let count = 0;
+          for (const row of table.querySelectorAll(".event")) {
+            row.hidden = !row.dataset.search.includes(q);
+            if (!row.hidden) count++;
+          }
+          head.querySelector(".count").textContent = count;
+          empty.hidden = count > 0;
+        }
+        applySearch();
+        panel.append(table);
+      }
+      function showDetail() {
+        const panel = by("detail"),
+          n = nodes.get(selected);
+        panel.replaceChildren();
+        const toolbar = el("div", "toolbar");
+        const back = button("‹ Ownership tree", "btn small mobiletoggle", () =>
+          by("workspace").classList.add("showtree"),
+        );
+        toolbar.append(back);
+        if (returnTab)
+          toolbar.append(
+            button(
+              returnTab === "tasks"
+                ? "‹ Back to Tasks"
+                : "‹ Back to Diagnostics",
+              "btn small",
+              () => setTab(returnTab),
+            ),
+          );
+        const crumbs = el("div", "crumbs");
+        const path = ancestors(n.id);
+        path.forEach((a, i) => {
+          if (i) crumbs.append(el("span", "sep", "/"));
+          crumbs.append(
+            i === path.length - 1
+              ? el("span", "here", a.name)
+              : button(a.name, "", () => select(a.id)),
+          );
+        });
+        toolbar.append(crumbs);
+        panel.append(toolbar);
+        const hero = el("div", "hero"),
+          titles = el("div"),
+          kind = el("div", "kind");
+        kind.append(
+          badge(n.kind, n.type),
+          n.kind[0].toUpperCase() + n.kind.slice(1),
+          el("span", "sep", "/"),
+          el(
+            "span",
+            "typename",
+            "#" + String(n.numberId || 100 + [...nodes.keys()].indexOf(n.id)),
+          ),
+        );
+        titles.append(kind, el("h1", "title", n.name));
+        hero.append(titles);
+        if (isScalar(n) && !limited)
+          hero.append(button("+ Add watch", "btn primary", () => openWatch(n)));
+        panel.append(hero);
+        addValue(panel, n);
+        if (n.kind === "scope")
+          panel.append(
+            facts([
+              ["Lifecycle", n.id === "previous-run" ? "Closing" : "Active"],
+              [
+                "Pending initializations",
+                Number(n.id === "dashboard" && !done),
+              ],
+              [
+                "Registrations",
+                direct(n.id).filter((x) =>
+                  ["service", "controller", "store"].includes(x.kind),
+                ).length,
+              ],
+            ]),
+          );
+        if (["service", "controller", "store"].includes(n.kind))
+          panel.append(
+            facts([
+              [
+                "Registration",
+                n.id === "exporter" && done
+                  ? "active"
+                  : (n.registration ?? "active"),
+              ],
+              ["Flags", n.flags?.join(" · ") || "singleton"],
+            ]),
+          );
+        if (n.kind === "reactive")
+          panel.append(facts([["Active listeners", listenerCount(n)]]));
+        const relations = el("div", "relations");
+        if (n.parent) rel(relations, "Owner", [nodes.get(n.parent)]);
+        if (n.alias) rel(relations, "Alias of", [nodes.get(n.alias)]);
+        if (n.kind === "reactive") {
+          if (limited)
+            panel.append(
+              el(
+                "p",
+                "notice",
+                "View subscriptions and typed watches unavailable from this monitor.",
+              ),
+            );
+          else
+            rel(
+              relations,
+              "Observed by",
+              subscribers(n.id),
+              n.redacted ? "Subscription details redacted" : "No mounted views",
+            );
+          if (n.reads)
+            rel(
+              relations,
+              "Reads",
+              n.reads.map((id) => nodes.get(id)),
+            );
+          const consumers = [...nodes.values()].filter((a) =>
+            a.reads?.includes(n.id),
+          );
+          if (consumers.length) rel(relations, "Read by", consumers);
+          if (n.observes && !limited)
+            rel(relations, "Triggered by", [nodes.get(n.observes)]);
+          const workers = [...nodes.values()].filter(
+            (a) => a.observes === n.id,
+          );
+          if (workers.length && !limited) rel(relations, "Triggers", workers);
+        }
+        if (n.kind === "view")
+          rel(
+            relations,
+            "Observes",
+            [...nodes.values()].filter((x) => subscribers(x.id).includes(n)),
+          );
+        if ((n.id !== "samples" || limited) && direct(n.id).length)
+          rel(relations, "Contains", direct(n.id));
+        if (relations.childElementCount) {
+          const unmatched = el("span", "muted", "No matching relationships.");
+          relations.append(unmatched);
+          const apply = () => {
+            let matches = 0;
+            for (const row of relations.querySelectorAll(".relation")) {
+              const links = [...row.querySelectorAll(".link")];
+              const q = relationQuery.trim().toLowerCase();
+              for (const link of links)
+                link.hidden = ![
+                  link.textContent,
+                  link.title,
+                  row.firstChild.textContent,
+                ]
+                  .join(" ")
+                  .toLowerCase()
+                  .includes(q);
+              row.hidden = !!q && !links.some((link) => !link.hidden);
+              if (!row.hidden) matches++;
+            }
+            unmatched.hidden = matches > 0;
+          };
+          relations.prepend(
+            searchField("Search relationships", relationQuery, (value) => {
+              relationQuery = value;
+              apply();
+            }),
+          );
+          apply();
+        }
+        panel.append(relations);
+        if (n.id === "samples" && !limited) gallery(panel);
+        for (const watch of watches.filter((w) => w.target === selected)) {
+          const w = el("div", "watchrow");
+          w.append(
+            el(
+              "span",
+              "",
+              n.name +
+                " " +
+                watch.op +
+                " " +
+                JSON.stringify(watch.value) +
+                " · " +
+                watch.hits.length +
+                (watch.hits.length === 1 ? " hit" : " hits"),
+            ),
+            button("History", "btn small", () => openDrawer(watch)),
+            button("Remove", "btn small", () => {
+              watches.splice(watches.indexOf(watch), 1);
+              render();
+            }),
+          );
+          panel.append(w);
+        }
+        showEvents(panel, n);
+      }
+      function selector(label, options, value, update) {
+        const field = el("label", "check", label),
+          input = el("select", "select");
+        input.setAttribute("aria-label", label);
+        for (const [key, name] of options) input.add(new Option(name, key));
+        input.value = String(value);
+        input.onchange = () => {
+          update(input.value);
+          render();
+        };
+        field.append(input);
+        return field;
+      }
+      function reviewPage(id, title, controls) {
+        const panel = by(id),
+          heading = el("div", "review-header"),
+          actions = el("div", "actions");
+        actions.append(...controls);
+        heading.append(el("h1", "", title), actions);
+        const grid = el("div", "review-body"),
+          list = el("div", "review-list"),
+          pane = el("section", "review-pane");
+        grid.append(list, pane);
+        panel.replaceChildren(heading, grid);
+        return { list, pane };
+      }
+      function pill(label, tone) {
+        const state = el("span", "state-pill", label);
+        state.dataset.tone = tone;
+        return state;
+      }
+      function choice(list, name, indicator, active, onChoose) {
+        const b = button("", "list-choice", () => {
+          onChoose();
+          render();
+          if (matchMedia("(max-width:740px)").matches)
+            by(tab)
+              .querySelector(".review-pane")
+              .scrollIntoView({ block: "start" });
+        });
+        b.setAttribute("aria-pressed", String(active));
+        b.append(el("span", "", name), indicator);
+        list.append(b);
+      }
+      function facts(entries) {
+        const dl = el("dl", "review-facts");
+        for (const [k, v] of entries) {
+          const item = el("div");
+          item.append(el("dt", "", k), el("dd", "", v));
+          dl.append(item);
+        }
+        return dl;
+      }
+      function reviewEmpty(list, pane, text) {
+        list.append(el("p", "review-empty", text));
+        pane.hidden = true;
+      }
+      function taskHistory(job) {
+        return events.filter((e) => e.taskId === job.id);
+      }
+      function taskTree(group) {
+        const members = jobs.filter((j) => j.group === group);
+        const phase = (job) =>
+          job.steps
+            .filter(([ms]) => ms <= (done ? endOfRun : midpoint))
+            .at(-1)[1];
+        return {
+          name: group,
+          ownerPath: nodes.get(members[0].owner).name,
+          pendingCount: members.filter((j) =>
+            ["queued", "retryWaiting"].includes(phase(j)),
+          ).length,
+          runningCount: members.filter((j) => phase(j) === "running").length,
+          executionIds: members
+            .filter((j) => !terminal(phase(j)))
+            .map((j) => j.id),
+          children: [],
+        };
+      }
+      function rawDisclosure(label, data) {
+        const d = el("details", "payloadbox");
+        d.append(el("summary", "", label), jsonBox(data));
+        return d;
+      }
+      function showTasks() {
+        if (limited) {
+          const p = by("tasks");
+          p.replaceChildren(
+            el("h1", "", "Tasks"),
+            el("h2", "", "Task telemetry unavailable"),
+            el(
+              "p",
+              "notice",
+              "This sample has no task bridge. Publish levit.tasks/tree events from the app’s task engine to inspect active groups.",
+            ),
+          );
+          return;
+        }
+        if (profile === "tree") {
+          const p = by("tasks");
+          p.replaceChildren(
+            el("h1", "", "Tasks"),
+            el(
+              "p",
+              "notice",
+              "Task transitions unavailable. The bridge supplies group snapshots only.",
+            ),
+          );
+          for (const group of new Set(jobs.map((j) => j.group))) {
+            const tree = taskTree(group),
+              card = el("section", "valuebox");
+            card.append(
+              el("h2", "", group),
+              facts([
+                ["Running", tree.runningCount],
+                ["Pending", tree.pendingCount],
+              ]),
+              rawDisclosure("Raw task tree", tree),
+            );
+            p.append(card);
+          }
+          return;
+        }
+        const options = [
+          ["all", "All statuses"],
+          ...Object.entries(taskStates).map(([key, [label]]) => [key, label]),
+        ];
+        const { list, pane } = reviewPage("tasks", "Tasks", [
+          selector("Status", options, taskFilter, (v) => (taskFilter = v)),
+        ]);
+        const visible = jobs.filter(
+          (job) =>
+            taskFilter === "all" ||
+            taskHistory(job).at(-1).status === taskFilter,
+        );
+        if (!visible.length) {
+          reviewEmpty(list, pane, "No tasks with this status.");
+          return;
+        }
+        const job = visible.find((j) => j.id === selectedJob) ?? visible[0];
+        selectedJob = job.id;
+        for (const group of new Set(visible.map((j) => j.group))) {
+          list.append(el("h3", "list-group", group));
+          for (const j of visible.filter((j) => j.group === group))
+            choice(
+              list,
+              j.name,
+              pill(...taskStates[taskHistory(j).at(-1).status]),
+              j.id === job.id,
+              () => (selectedJob = j.id),
+            );
+        }
+        const history = taskHistory(job),
+          last = history.at(-1),
+          attempts = history.filter((e) => e.status === "running").length;
+        const header = el("div", "review-heading");
+        header.append(el("h2", "", job.name), pill(...taskStates[last.status]));
+        pane.append(header);
+        const until = terminal(last.status)
+          ? last.ms
+          : done
+            ? endOfRun
+            : midpoint;
+        pane.append(
+          facts([
+            ["Task ID", job.id],
+            ["Group", job.group],
+            ["Attempts started", attempts + " / " + (job.maxRetries + 1)],
+            ["Elapsed", ((until - history[0].ms) / 1000).toFixed(3) + " s"],
+          ]),
+        );
+        const relations = el("div", "relations");
+        rel(relations, "Owner", [nodes.get(job.owner)]);
+        pane.append(relations);
+        pane.append(rawDisclosure("Raw task tree", taskTree(job.group)));
+        pane.append(el("h3", "", "Task history"));
+        for (const e of [...history].reverse()) {
+          const row = el("div", "history-step");
+          const attempt = history.filter(
+            (step) => step.status === "running" && step.ms <= e.ms,
+          ).length;
+          row.append(
+            el("time", "", fmt(e.ms)),
+            pill(...taskStates[e.status]),
+            el(
+              "span",
+              "step-detail",
+              e.note ??
+                (e.status === "running"
+                  ? "Attempt " + attempt
+                  : "Waiting for a worker slot"),
+            ),
+          );
+          pane.append(row);
+        }
+      }
+
+      const severities = {
+        error: ["Error", "red"],
+        warning: ["Warning", "amber"],
+        info: ["Info", "blue"],
+      };
+      function findings() {
+        const result = [],
+          errors = events
+            .filter((e) => e.kind === "runtimeError" || isErrorLog(e))
+            .sort((a, b) => a.ms - b.ms);
+        if (errors.length)
+          result.push({
+            code: "recent_errors",
+            level: "error",
+            title: "Recent runtime errors",
+            target: errors.at(-1).id,
+            message: errors.at(-1).detail,
+            evidence: [
+              ["Captured errors", errors.length],
+              ["Last seen", fmt(errors.at(-1).ms)],
+            ],
+          });
+        const high = events.filter((e) => e.kind === "listeners").at(-1);
+        if (high && high.count >= listenerThreshold)
+          result.push({
+            code: "high_listener_count",
+            level: "warning",
+            title: "High listener count",
+            target: high.id,
+            message:
+              nodes.get(high.id).name + " has reached the listener threshold.",
+            evidence: [
+              ["Listeners", high.count],
+              ["Threshold", listenerThreshold],
+              ["Observed", fmt(high.ms)],
+            ],
+          });
+        const unowned = direct("unowned");
+        if (unowned.length)
+          result.push({
+            code: "unowned_reactives",
+            level: "warning",
+            title: "Unowned reactives",
+            target: unowned[0].id,
+            message:
+              "This reactive has no registered owner. Check which object manages its lifetime.",
+            evidence: [
+              ["Unowned reactives", unowned.length],
+              ["Reactive", unowned[0].name],
+            ],
+          });
+        const pending = events.filter((e) => e.kind === "pending").at(-1);
+        const closing = events.find((e) => e.kind === "closing");
+        if (closing)
+          result.push({
+            code: "closing_scopes",
+            level: "warning",
+            title: "Scope closing",
+            target: closing.id,
+            message:
+              "The previous run’s scope is closing. Inspect it if cleanup takes longer than expected.",
+            evidence: [
+              ["Scope", nodes.get(closing.id).name],
+              ["Closing since", fmt(closing.ms)],
+            ],
+          });
+        if (pending?.count)
+          result.push({
+            code: "pending_initializations",
+            level: "info",
+            title: "Pending initialization",
+            target: pending.id,
+            message:
+              "The scope is waiting for an asynchronous registration to finish.",
+            evidence: [
+              ["Pending registrations", pending.count],
+              ["Observed", fmt(pending.ms)],
+            ],
+          });
+        result.push({
+          code: "dropped_telemetry",
+          level: "info",
+          title: "Incomplete event history",
+          message:
+            "Older events have fallen outside the session’s retention window.",
+          evidence: [
+            ["Dropped history events", droppedHistoryEvents],
+            ["Dropped variables", 0],
+          ],
+        });
+        return result;
+      }
+      function showDiagnostics() {
+        const all = findings(),
+          visible = all.filter(
+            (f) => severityFilter === "all" || f.level === severityFilter,
+          );
+        const { list, pane } = reviewPage("diagnostics", "Diagnostics", [
+          selector(
+            "Severity",
+            [
+              ["all", "All severities"],
+              ...Object.entries(severities).map(([k, [label]]) => [k, label]),
+            ],
+            severityFilter,
+            (v) => (severityFilter = v),
+          ),
+          selector(
+            "Listener threshold",
+            [10, 25, 50, 100].map((n) => [n, n]),
+            listenerThreshold,
+            (v) => (listenerThreshold = Number(v)),
+          ),
+        ]);
+        if (!visible.length) {
+          reviewEmpty(list, pane, "No findings match this selection.");
+          return;
+        }
+        const current =
+          visible.find((f) => f.code === selectedFinding) ?? visible[0];
+        selectedFinding = current.code;
+        list.append(
+          el("h3", "list-group", "Findings (" + visible.length + ")"),
+        );
+        for (const f of visible)
+          choice(
+            list,
+            f.title,
+            pill(...severities[f.level]),
+            f.code === current.code,
+            () => (selectedFinding = f.code),
+          );
+        const header = el("div", "review-heading");
+        header.append(
+          el("h2", "", current.title),
+          pill(...severities[current.level]),
+        );
+        pane.append(
+          header,
+          el("code", "typename", current.code),
+          el("p", "", current.message),
+        );
+        pane.append(el("h3", "", "Evidence"), facts(current.evidence));
+        if (current.target) {
+          const relations = el("div", "relations");
+          rel(relations, "Inspect object", [nodes.get(current.target)]);
+          pane.append(relations);
+          const mode = {
+            high_listener_count: "high",
+            unowned_reactives: "unowned",
+            closing_scopes: "closing",
+            pending_initializations: "pending",
+          }[current.code];
+          if (mode)
+            pane.append(
+              button("Show all matching objects", "btn", () => {
+                by("treeFilter").value = mode;
+                by("search").value = "";
+                select(current.target);
+                if (innerWidth <= 650)
+                  by("workspace").classList.add("showtree");
+              }),
+            );
+        } else
+          pane.append(
+            button("Open session timeline", "btn", () =>
+              setTab(
+                "timeline",
+                current.code === "recent_errors" ? "logs" : "all",
+              ),
+            ),
+          );
+      }
+      function render() {
+        const offline = profile === "detached";
+        by("workspace").hidden = offline;
+        document.querySelector(".navigation").hidden = offline;
+        by("offline").hidden = !offline;
+        by("advance").hidden = offline;
+        by("profile").value = profile;
+        by("connection").textContent = offline
+          ? "Detached"
+          : paused
+            ? "Paused · read-only"
+            : "Connected · read-only";
+        by("connection").dataset.muted = String(offline || paused);
+        if (offline) return;
+        if (!present(nodes.get(selected))) selected = "run";
+        by("drawerButton").textContent =
+          "Watches" + (watches.length ? " · " + watches.length : "");
+        by("pause").textContent = paused
+          ? "Resume" + (queued ? " (+" + queued.events.length + ")" : "")
+          : "Pause";
+        by("findingsButton").textContent = findings().length + " findings";
+        if (by("watchDrawer").open) showWatches();
+        by("workspace").classList.toggle("wide", tab !== "explorer");
+        by("sidebar").hidden = tab !== "explorer";
+        for (const name of tabs) {
+          by(name === "explorer" ? "detail" : name).hidden = name !== tab;
+          by(name + "Tab").setAttribute("aria-pressed", String(name === tab));
+        }
+        by("advance").disabled = !!queued;
+        by("advance").textContent = queued
+          ? "Sample run finished"
+          : done
+            ? "↺ Replay sample"
+            : "Finish sample run →";
+        if (tab === "tasks") showTasks();
+        else if (tab === "diagnostics") showDiagnostics();
+        else if (tab === "timeline") {
+          const p = by("timeline");
+          p.replaceChildren();
+          const h = el("div", "hero");
+          h.append(el("h1", "title", "Session timeline"));
+          p.append(h);
+          p.append(
+            el(
+              "p",
+              "note",
+              droppedHistoryEvents +
+                " earlier events are outside the retention window.",
+            ),
+          );
+          showEvents(p, null);
+        } else {
+          drawTree();
+          showDetail();
+        }
+      }
+      function openWatch(n) {
+        by("watchTarget").textContent = n.name + " · " + n.type;
+        by("watchError").textContent = "";
+        const op = by("op");
+        op.replaceChildren();
+        for (const o of typeof n.value === "number"
+          ? ["==", "!=", ">", ">=", "<", "<="]
+          : ["==", "!="])
+          op.add(new Option(o, o));
+        by("operand").value =
+          n.id === "progress" ? "1" : JSON.stringify(n.value);
+        by("watchDialog").showModal();
+        by("operand").focus();
+      }
+      by("watchForm").onsubmit = (e) => {
+        e.preventDefault();
+        const n = nodes.get(selected),
+          raw = by("operand").value;
+        let value;
+        try {
+          value = JSON.parse(raw);
+          if (
+            value !== null &&
+            !["boolean", "string", "number"].includes(typeof value)
+          )
+            throw Error();
+          if (
+            !["==", "!="].includes(by("op").value) &&
+            typeof value !== "number"
+          )
+            throw Error();
+        } catch {
+          by("watchError").textContent =
+            'Enter a JSON scalar, such as 1, true, null, or "text".';
+          return;
+        }
+        if (queued && selected === "step") {
+          by("watchError").textContent =
+            "This instance has been disposed. Resume to see the latest snapshot.";
+          return;
+        }
+        armWatch(selected, by("op").value, value);
+        by("watchDialog").close();
+        render();
+      };
+      by("cancel").onclick = () => by("watchDialog").close();
+      function matches(w, v) {
+        if (!["==", "!="].includes(w.op) && typeof v !== "number") return false;
+        switch (w.op) {
+          case "==":
+            return v === w.value;
+          case "!=":
+            return v !== w.value;
+          case ">":
+            return v > w.value;
+          case ">=":
+            return v >= w.value;
+          case "<":
+            return v < w.value;
+          case "<=":
+            return v <= w.value;
+        }
+      }
+      function armWatch(target, op, value) {
+        const watch = { target, op, value, hits: [], dropped: 0, ended: false };
+        watches.push(watch);
+        return watch;
+      }
+      function observeChanges(start) {
+        for (let i = start; i < events.length; i++) {
+          const e = events[i];
+          for (const w of watches) {
+            if (w.ended || w.target !== e.id) continue;
+            if (e.kind === "dispose") w.ended = true;
+            if (
+              !eventFilters.updates.includes(e.kind) ||
+              nodes.get(e.id).redacted ||
+              !matches(w, e.value)
+            )
+              continue;
+            if (w.hits.length === 50) {
+              w.hits.shift();
+              w.dropped++;
+            }
+            w.hits.push({
+              change: envelope(e),
+              context: events.slice(Math.max(0, i - 5), i).map(envelope),
+            });
+          }
+        }
+      }
+      function seedWatches() {
+        if (limited || profile === "detached") return;
+        armWatch("step", ">=", 1);
+        observeChanges(0);
+      }
+      function openDrawer(watch) {
+        showWatches(watch);
+        by("watchDrawer").showModal();
+      }
+      function showWatches(focusWatch) {
+        const list = by("watchList");
+        list.replaceChildren();
+        if (limited) {
+          list.append(
+            el(
+              "p",
+              "notice",
+              "Typed watches unavailable. This monitor sends display values only.",
+            ),
+          );
+          return;
+        }
+        if (!watches.length) {
+          list.append(
+            el(
+              "p",
+              "note",
+              "Select a scalar reactive in the explorer and choose Add watch.",
+            ),
+          );
+          return;
+        }
+        for (const w of watches) {
+          const n = nodes.get(w.target),
+            card = el("article"),
+            heading = el("div", "heading");
+          heading.append(
+            el(
+              "strong",
+              "mono",
+              n.name + " " + w.op + " " + JSON.stringify(w.value),
+            ),
+            pill(w.ended ? "Ended" : "Active", w.ended ? "neutral" : "mint"),
+          );
+          card.append(
+            heading,
+            el(
+              "p",
+              "note",
+              "#" +
+                n.numberId +
+                " · " +
+                w.hits.length +
+                " retained · " +
+                w.dropped +
+                " dropped",
+            ),
+          );
+          const history = el("details", "payloadbox");
+          history.open = w === focusWatch;
+          history.append(
+            el("summary", "", "Hit history (" + w.hits.length + ")"),
+          );
+          if (!w.hits.length)
+            history.append(
+              el(
+                "p",
+                "note",
+                "No matching changes since this watch was armed.",
+              ),
+            );
+          for (const hit of [...w.hits].reverse()) {
+            const row = el("div", "history-step"),
+              context = el("ol");
+            row.append(
+              el(
+                "strong",
+                "mono",
+                "#" +
+                  hit.change.seq +
+                  " · " +
+                  JSON.stringify(hit.change.typedValue),
+              ),
+              el("p", "note", "Preceding events (" + hit.context.length + ")"),
+            );
+            for (const e of hit.context)
+              context.append(
+                el(
+                  "li",
+                  "",
+                  "#" +
+                    e.seq +
+                    " · " +
+                    e.type +
+                    " · " +
+                    (e.detail ?? e.data?.message ?? short(e.data)),
+                ),
+              );
+            row.append(context, rawDisclosure("Matching change", hit.change));
+            history.append(row);
+          }
+          const actions = el("div", "actions");
+          if (!w.ended)
+            actions.append(
+              button("Inspect reactive", "btn small", () => {
+                by("watchDrawer").close();
+                select(n.id);
+              }),
+            );
+          actions.append(
+            button("Remove watch", "btn small", () => {
+              watches.splice(watches.indexOf(w), 1);
+              render();
+              by("closeDrawer").focus();
+            }),
+          );
+          card.append(history, actions);
+          list.append(card);
+        }
+      }
+      function announce(message) {
+        by("feedback").textContent = message;
+        clearTimeout(feedbackTimer);
+        feedbackTimer = setTimeout(
+          () => (by("feedback").textContent = ""),
+          3000,
+        );
+      }
+      async function copyText(text, message) {
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch {
+          const field = el("textarea");
+          field.value = text;
+          document.body.append(field);
+          field.select();
+          const copied = document.execCommand("copy");
+          field.remove();
+          if (!copied) {
+            announce("Clipboard unavailable in this browser.");
+            return;
+          }
+        }
+        announce(message);
+      }
+      function snapshotExport() {
+        return {
+          sessionId: "benchmark-sample",
+          supportsInspection: !limited,
+          objects: [...nodes.values()]
+            .filter((n) => present(n) && n.kind !== "group")
+            .map((n) => ({
+              id: n.numberId,
+              name: n.name,
+              kind: n.kind,
+              type: typeLabel(n),
+              owner: nodes.get(n.parent)?.numberId,
+              ...(n.kind === "reactive" && {
+                value: valuePreview(n),
+                isSensitive: !!n.redacted,
+                listenerCount: listenerCount(n),
+                reads: n.reads?.map((id) => nodes.get(id).numberId),
+                ...(!limited && {
+                  views: subscribers(n.id).map((v) => v.numberId),
+                }),
+              }),
+            })),
+          taskTrees: limited
+            ? []
+            : [...new Set(jobs.map((j) => j.group))].map(taskTree),
+          events: events.filter((e) => e.seq > clearedThrough).map(envelope),
+          findings: findings(),
+          droppedHistoryEvents,
+        };
+      }
+      function switchProfile(next) {
+        const url = new URL(location.href);
+        url.searchParams.set("mode", next);
+        url.searchParams.set("tab", tab);
+        url.searchParams.set("node", selected);
+        url.searchParams.delete("drawer");
+        location.assign(url);
+      }
+      function applyQueued() {
+        if (!queued) return;
+        events.push(...queued.events);
+        for (const [id, value] of queued.values) nodes.get(id).value = value;
+        done = true;
+        queued = null;
+      }
+      by("profile").onchange = () => switchProfile(by("profile").value);
+      by("drawerButton").onclick = () => openDrawer();
+      by("closeDrawer").onclick = () => by("watchDrawer").close();
+      by("retry").onclick = () => switchProfile("full");
+      by("copySnippet").onclick = () =>
+        copyText(by("snippet").textContent, "Attach snippet copied.");
+      by("copySnapshot").onclick = () =>
+        copyText(
+          JSON.stringify(snapshotExport(), null, 2),
+          "Redacted snapshot copied.",
+        );
+      by("pause").onclick = () => {
+        paused = !paused;
+        if (!paused) applyQueued();
+        render();
+      };
+      by("refresh").onclick = () => {
+        applyQueued();
+        clearedThrough = 0;
+        render();
+        announce("Sample snapshot refreshed.");
+      };
+      by("findingsButton").onclick = () => {
+        severityFilter = "all";
+        setTab("diagnostics");
+      };
+      by("advance").onclick = () => {
+        if (done) {
+          events.length = initialLength;
+          for (const [k, v] of initialValues) nodes.get(k).value = v;
+          watches.length = 0;
+          clearedThrough = 0;
+          paused = false;
+          done = false;
+          seedWatches();
+        } else {
+          const before = events.length;
+          change(4050, "results", {
+            "Fan Out Update": [{ framework: "Vanilla", durationMs: 3.9 }],
+            "Fan In Update": [{ framework: "Vanilla", durationMs: 4.1 }],
+          });
+          reportProgress(4080, 1, 3);
+          change(4100, "running", false);
+          change(4110, "status", "Done!");
+          event(4160, "progress", "unsub", "_RunButton", { view: "button" });
+          event(4160, "status", "unsub", "_RunButton", { view: "button" });
+          change(4120, "step", 2);
+          event(4165, "step", "dispose", "Workload completed");
+          event(4170, "sample-frames", "listeners", "8 listeners", {
+            count: 8,
+          });
+          event(4190, "dashboard", "pending", "Initialization completed", {
+            count: 0,
+          });
+          sampleLog(4200, "fatal", "Sample report export aborted", {
+            error: "No writable export destination",
+          });
+          sampleLog(4250, "info", "Benchmark run finished");
+          appendTaskEvents(midpoint, endOfRun);
+          sequenceEvents(before);
+          observeChanges(before);
+          if (paused) {
+            queued = {
+              events: events.splice(before),
+              values: new Map([...nodes].map(([id, n]) => [id, n.value])),
+            };
+            for (const [id, value] of initialValues)
+              nodes.get(id).value = value;
+          } else done = true;
+        }
+        render();
+      };
+      by("search").oninput = drawTree;
+      by("treeFilter").onchange = drawTree;
+      by("collapse").onclick = () => {
+        by("search").value = "";
+        by("treeFilter").value = "all";
+        if (expanded.size) expanded.clear();
+        else
+          for (const n of nodes.values())
+            if (direct(n.id).length) expanded.add(n.id);
+        drawTree();
+      };
+      for (const name of tabs) by(name + "Tab").onclick = () => setTab(name);
+      document.addEventListener("keydown", (e) => {
+        if (
+          e.key === "/" &&
+          !["INPUT", "SELECT", "TEXTAREA"].includes(
+            document.activeElement.tagName,
+          ) &&
+          !document.querySelector("dialog[open]") &&
+          profile !== "detached"
+        ) {
+          e.preventDefault();
+          if (tab === "timeline") {
+            by("timeline").querySelector('input[type="search"]').focus();
+            return;
+          }
+          setTab("explorer");
+          if (innerWidth <= 650) by("workspace").classList.add("showtree");
+          by("search").focus();
+        }
+      });
+      for (const k of limited
+        ? ["scope", "controller", "service"]
+        : ["scope", "controller", "store"]) {
+        const s = el("span");
+        s.append(badge(k), k[0].toUpperCase() + k.slice(1));
+        by("legend").append(s);
+      }
+      const families = el("span", "families", "Reactive");
+      for (const t of limited
+        ? ["Reactive"]
+        : ["LxVar", "LxStream", "LxFuture", "LxComputed", "LxWorker"])
+        families.append(badge("reactive", t));
+      by("legend").append(families);
+      let resize;
+      window.addEventListener("resize", () => {
+        clearTimeout(resize);
+        resize = setTimeout(() => {
+          if (tab === "explorer" && selected === "progress") showDetail();
+        }, 100);
+      });
+      seedWatches();
+      render();
+      if (params.get("drawer") === "watches" && profile !== "detached")
+        openDrawer(watches[0]);
+    </script>
+  </body>
+</html>

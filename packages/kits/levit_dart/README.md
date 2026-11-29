@@ -141,6 +141,23 @@ Key scheduling and lifecycle guarantees:
   composition layer to bridge events to `LevitMonitor.emitCustomEvent` without
   coupling domain code to `levit_monitor`.
 
+### Inspecting task transitions
+
+At bootstrap, after attaching your monitor, install the task bridge once per
+isolate. Import the task entry point from your kit and the monitor from
+`package:levit_monitor/levit_monitor.dart`.
+
+```dart
+LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);
+```
+
+Every engine, including engines created later, sends `levit.tasks/transition`.
+Group events by `executionId` to follow queueing, attempts, retries, progress
+and outcome. The retry-scheduled event carries the upcoming attempt number.
+Events carry timing and owner/group metadata and omit arguments and results.
+Use `LevitTaskTelemetry.detach()` to stop forwarding. Existing group tree
+publishers can continue sending `levit.tasks/tree`.
+
 ## Queries
 
 Own a `LevitAsyncMap<K, T>` at the feature boundary for keyed, task-backed

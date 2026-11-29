@@ -547,6 +547,7 @@ final class LevitMcpProtocolServer extends MCPServer
       'totalMatched': matched.length,
       'truncated': matched.length > sliced.length,
       'droppedVariables': snapshot.droppedVariables,
+      'reactiveDetailsAvailable': snapshot.supportsReactiveDetails,
       'variables': sliced.map((v) => v.toJson()).toList(),
       'edges': edges,
     });
@@ -591,6 +592,7 @@ final class LevitMcpProtocolServer extends MCPServer
       'sessionId': session.sessionId,
       'totalMatched': filtered.length,
       'returned': slice.length,
+      'historyComplete': false,
       'droppedHistoryEvents': snapshot.droppedHistoryEvents,
       'events': slice,
     });

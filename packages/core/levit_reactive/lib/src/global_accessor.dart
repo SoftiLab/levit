@@ -122,6 +122,11 @@ class Lx {
 ///
 /// {@category SPI}
 abstract final class LxSpi {
+  /// Cached initial value for telemetry, without tracking a read, recomputing
+  /// or activating a source. External implementations have no cached slot.
+  static Object? cachedValue(LxReactive reactive) =>
+      reactive is LxBase ? reactive._value : null;
+
   static List<(LxReactive, void Function())>? _construction;
 
   /// Runs a synchronous factory whose returned object has an explicit owner.

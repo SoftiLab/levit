@@ -64,6 +64,9 @@ extension LevitDependencyInspection on LevitStateSnapshot {
       for (final v in variables.values) {
         final id = 'reactive:${v.id}';
         edge('registration:${v.ownerId}', id, 'owns');
+        if (v.workerSourceId case final int source) {
+          edge(id, 'reactive:$source', 'observes');
+        }
         for (final upstream in v.dependencies) {
           edge(id, 'reactive:$upstream', 'reads');
         }
@@ -83,6 +86,7 @@ extension LevitDependencyInspection on LevitStateSnapshot {
     return {
       if (anchor != null) 'anchor': nodes[anchor],
       'viewSubscriptionsAvailable': supportsInspection,
+      'reactiveDetailsAvailable': supportsReactiveDetails,
       'total': matches.length,
       'nodes': matches.take(limit).toList(),
     };

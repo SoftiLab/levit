@@ -596,6 +596,65 @@ abstract class LevitTaskMiddleware {
   }
 }
 
+/// Bridges task transitions from every engine in this isolate to a monitor.
+///
+/// At application bootstrap call
+/// `LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent)`.
+/// Only execution metadata is published; arguments and results stay local.
+/// {@category Tasks & Concurrency}
+final class LevitTaskTelemetry extends LevitTaskMiddleware {
+  final void Function(
+      {required String namespace,
+      required String name,
+      required Map<String, Object?> attributes}) _emit;
+  const LevitTaskTelemetry._(this._emit);
+
+  /// Installs one bridge. Reattaching replaces its destination.
+  static void attach(
+      {required void Function(
+              {required String namespace,
+              required String name,
+              required Map<String, Object?> attributes})
+          emit}) {
+    LevitTaskMiddleware.add(LevitTaskTelemetry._(emit),
+        token: LevitTaskTelemetry);
+  }
+
+  /// Stops forwarding transitions while leaving other task middleware active.
+  static void detach() => LevitTaskMiddleware.removeByToken(LevitTaskTelemetry);
+
+  @override
+  void onTaskEvent(LevitTaskEvent event) {
+    _emit(namespace: 'levit.tasks', name: 'transition', attributes: {
+      'transition': event.type.name,
+      'taskId': event.taskId,
+      'executionId': event.executionId,
+      'ownerPath': event.ownerPath,
+      if (event.groupId != null) 'groupId': event.groupId,
+      if (event.parentGroupId != null) 'parentGroupId': event.parentGroupId,
+      'phase': event.phase.name,
+      'attempt': event.attempt,
+      'maxRetries': event.maxRetries,
+      'timestamp': event.timestamp.toUtc().toIso8601String(),
+      'queuedAt': event.queuedAt.toUtc().toIso8601String(),
+      if (event.startedAt != null)
+        'startedAt': event.startedAt!.toUtc().toIso8601String(),
+      if (event.finishedAt != null)
+        'finishedAt': event.finishedAt!.toUtc().toIso8601String(),
+      if (event.runDuration != null)
+        'runDurationUs': event.runDuration!.inMicroseconds,
+      if (event.queueDuration != null)
+        'queueDurationUs': event.queueDuration!.inMicroseconds,
+      if (event.retryIn != null) 'retryInUs': event.retryIn!.inMicroseconds,
+      if (event.progress != null) 'progress': event.progress,
+      if (event.outcome != null) 'outcome': event.outcome!.name,
+      if (event.skipReason != null) 'skipReason': event.skipReason!.name,
+      if (event.cancellationReason != null)
+        'cancellationReason': event.cancellationReason!.kind.name,
+    });
+  }
+}
+
 /// How a submitted task related to existing work for the same logical task ID.
 ///
 /// {@category Tasks & Concurrency}

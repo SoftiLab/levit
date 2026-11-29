@@ -65,6 +65,27 @@ void main() {
     }
   });
 
+  test('long scalar changes keep the typed string and bound its preview', () {
+    final value = 'x' * 2000;
+    final event = LevitEventEnvelope.stateChange(
+        sessionId: 'test',
+        seq: 1,
+        timestamp: '2026-01-01',
+        reactiveId: '1',
+        name: 'message',
+        ownerId: null,
+        isSensitive: false,
+        oldValue: null,
+        newValue: value,
+        valueType: 'String',
+        typedValue: value);
+    expect(event.data['typedValue'], value);
+    expect(event.data['structuredValue'], {
+      'value': '${'x' * LevitEventEnvelope.maxPreviewStringLength}<truncated>',
+      'truncated': true,
+    });
+  });
+
   test('capture builder seals retained fields and freezes at assignment', () {
     late Map<String, dynamic> retained;
     final nested = <int>[1];

@@ -8,20 +8,7 @@ import 'package:levit_monitor/spi.dart';
 
 import '../client/devtools_client.dart';
 
-/// Filter pills available in the Reactives tab.
-enum ReactiveFilterMode { all, sensitive, unowned, computed, highListeners }
-
-/// Flattened scope hierarchy entry rendered by `ScopeTreeView`.
-final class ScopeTreeNode {
-  /// Scope model from the current redacted runtime snapshot.
-  final LevitScopeModel scope;
-
-  /// Nesting depth in the active scope hierarchy (`0` for root scopes).
-  final int depth;
-
-  /// Creates a flattened scope tree node.
-  const ScopeTreeNode(this.scope, this.depth);
-}
+import 'explorer_model.dart';
 
 /// Owns the client-side [LevitStateSnapshot], live stream buffering, filters,
 /// navigation state, and deterministic anomaly diagnostics for the DevTools UI.
@@ -38,7 +25,9 @@ class LevitInspectorController extends LevitController {
   LevitStateSnapshot _snapshot = LevitStateSnapshot(
     maxEvents: maxTimelineEvents,
     maxVariables: 4096,
-  )..supportsInspection = false;
+  )
+    ..supportsInspection = false
+    ..supportsReactiveDetails = false;
   final ListQueue<Map<String, dynamic>> _recentErrors = ListQueue();
   // Freeze the visible timeline while continuing to track the live graph.
   LevitStateSnapshot? _liveWhilePaused;
@@ -48,18 +37,92 @@ class LevitInspectorController extends LevitController {
   LevitWatchList? watchList;
   ListQueue<LevitEventEnvelope>? _duringRefresh;
 
-  /// Selected node and search input in the dependency browser.
-  final dependencyAnchor = LxVar<String?>(null);
-  final dependencySearch = ''.lx;
-  late final dependencyInput =
+  final selection = LxVar<String?>(null);
+  final explorerFilter = ExplorerFilter.all.lxVar();
+  final explorerSearch = ''.lx;
+  late final explorerInput =
       own(TextEditingController(), dispose: (c) => c.dispose());
+  late final explorerFocus = own(FocusNode(), dispose: (n) => n.dispose());
+  late final timelineFocus = own(FocusNode(), dispose: (n) => n.dispose());
+  final collapsed = <String>{}.lx;
+  final explorerReturnTab = LxVar<int?>(null);
+  final detailOnMobile = false.lx;
+  final relationSearch = ''.lx;
+  final relatedSearch = ''.lx;
+  late final relationInput =
+      own(TextEditingController(), dispose: (c) => c.dispose());
+  late final relatedInput =
+      own(TextEditingController(), dispose: (c) => c.dispose());
+  final relatedFilter = LxVar<String?>(null);
+  final includeChildren = true.lx;
+  final taskSelection = LxVar<String?>(null);
+  final taskStatus = LxVar<String?>(null);
+  final findingSelection = LxVar<String?>(null);
+  final severity = LxVar<LevitDiagnosticSeverity?>(null);
+  late final _explorer = computed(() {
+    revision();
+    return ExplorerModel(_snapshot);
+  });
+  ExplorerModel get explorer => _explorer();
+  ExplorerObject? get selectedObject {
+    final model = explorer;
+    final id = selection();
+    return id == null ? model.children[null]?.firstOrNull : model.objects[id];
+  }
 
-  /// Selects a node, clearing the previous node's search.
-  void navigateDependencies(String? anchor) {
-    dependencyAnchor.value = anchor;
-    dependencyInput.clear();
-    dependencySearch.value = '';
-    activeTabIndex.value = 5;
+  List<(ExplorerObject, int)> get visibleObjects => explorer
+      .rows(explorerSearch(), explorerFilter(), highListenerThreshold(),
+          collapsed.value)
+      .toList();
+
+  void openObject(String id, {bool reveal = true}) {
+    Levit.batch(() {
+      if (reveal) {
+        explorerInput.clear();
+        explorerSearch.value = '';
+        explorerFilter.value = ExplorerFilter.all;
+      }
+      final target = explorer.objects[id];
+      if (target != null) {
+        for (final parent in explorer.path(target)) {
+          collapsed.remove(parent.id);
+        }
+      }
+      if (selection.value != id) {
+        _clearDetailSearch();
+      }
+      selection.value = id;
+      if (activeTabIndex.value == 1 || activeTabIndex.value == 2) {
+        explorerReturnTab.value = activeTabIndex.value;
+      }
+      activeTabIndex.value = 0;
+      detailOnMobile.value = true;
+    });
+  }
+
+  void _clearDetailSearch() {
+    relationInput.clear();
+    relationSearch.value = '';
+    relatedInput.clear();
+    relatedSearch.value = '';
+    relatedFilter.value = null;
+  }
+
+  void filterObjects(ExplorerFilter filter) {
+    explorerInput.clear();
+    explorerSearch.value = '';
+    explorerFilter.value = filter;
+    if (filter != ExplorerFilter.all) {
+      final model = explorer;
+      final first = model.objects.values
+          .where(
+            (n) => model.matches(n, filter, highListenerThreshold()),
+          )
+          .firstOrNull;
+      if (first != null) openObject(first.id, reveal: false);
+    }
+    activeTabIndex.value = 0;
+    detailOnMobile.value = false;
   }
 
   /// Arms a watch from user-entered JSON (strings use double quotes).
@@ -81,8 +144,14 @@ class LevitInspectorController extends LevitController {
   void _selectSession(String? sessionId) {
     if (sessionId == null || watchList?.sessionId == sessionId) return;
     watchList = LevitWatchList(sessionId);
-    dependencyAnchor.value = null;
-    selectedReactiveId.value = null;
+    selection.value = null;
+    _clearDetailSearch();
+    detailOnMobile.value = false;
+    collapsed.clear();
+    explorerReturnTab.value = null;
+    taskSelection.value = null;
+    taskStatus.value = null;
+    findingSelection.value = null;
     _liveWhilePaused = null;
     _pausedErrors.clear();
     pausedCount.value = 0;
@@ -109,24 +178,8 @@ class LevitInspectorController extends LevitController {
   /// Total dropped events reported by the target isolate.
   final droppedEvents = 0.lx.named('droppedEvents');
 
-  /// Active tab index (`0=Scopes`, `1=Reactives`, `2=Tasks`, `3=Timeline`, `4=Diagnostics`).
+  /// Active tab index for Scope explorer, Tasks, Diagnostics and Timeline.
   final activeTabIndex = 0.lx.named('activeTabIndex');
-
-  /// Currently selected scope ID in the Scopes tab.
-  final selectedScopeId = LxVar<int?>(null).named('selectedScopeId');
-
-  /// Currently selected reactive ID in the Reactives tab.
-  final selectedReactiveId = LxVar<int?>(null).named('selectedReactiveId');
-
-  /// Currently selected timeline event sequence number.
-  final selectedEventSeq = LxVar<int?>(null).named('selectedEventSeq');
-
-  /// Search query for the Reactives tab.
-  final reactiveSearch = ''.lx.named('reactiveSearch');
-
-  /// Quick filter mode for the Reactives tab.
-  final reactiveFilter =
-      LxVar<ReactiveFilterMode>(ReactiveFilterMode.all).named('reactiveFilter');
 
   /// Search query for the Timeline tab.
   final timelineSearch = ''.lx.named('timelineSearch');
@@ -138,12 +191,6 @@ class LevitInspectorController extends LevitController {
   final highListenerThreshold = LevitSnapshotDiagnostics
       .defaultHighListenerThreshold.lx
       .named('highListenerThreshold');
-
-  /// Owned text controller for the Reactives search input.
-  late final TextEditingController reactiveSearchController = own(
-    TextEditingController(),
-    dispose: (controller) => controller.dispose(),
-  );
 
   /// Owned text controller for the Timeline search input.
   late final TextEditingController timelineSearchController = own(
@@ -160,58 +207,13 @@ class LevitInspectorController extends LevitController {
     );
   }, name: 'findings');
 
-  late final _flattenedScopes = computed(() {
-    revision();
-    return _buildScopeTree(_snapshot.scopes);
-  }, name: 'flattenedScopes');
-
-  late final _filteredReactives = computed(() {
-    revision();
-    final query = reactiveSearch().trim().toLowerCase();
-    final filter = reactiveFilter();
-    final threshold = highListenerThreshold();
-
-    final list = _snapshot.variables.values.where((v) {
-      switch (filter) {
-        case ReactiveFilterMode.all:
-          break;
-        case ReactiveFilterMode.sensitive:
-          if (!v.isSensitive) return false;
-        case ReactiveFilterMode.unowned:
-          if (v.ownerId != null && v.ownerId!.isNotEmpty && v.ownerId != '?') {
-            return false;
-          }
-        case ReactiveFilterMode.computed:
-          if (v.dependencies.isEmpty) return false;
-        case ReactiveFilterMode.highListeners:
-          if (v.listenerCount < threshold) return false;
-      }
-      if (query.isEmpty) return true;
-      return v.name.toLowerCase().contains(query) ||
-          (v.ownerId?.toLowerCase().contains(query) ?? false) ||
-          (v.valueType?.toLowerCase().contains(query) ?? false) ||
-          '${v.id}'.contains(query);
-    }).toList()
-      ..sort((a, b) => a.name.compareTo(b.name));
-    return list;
-  }, name: 'filteredReactives');
-
   late final _filteredTimeline = computed(() {
     revision();
     final query = timelineSearch().trim().toLowerCase();
     final category = timelineCategory();
     final matched = <LevitEventEnvelope>[];
     for (final envelope in _snapshot.events.reversed) {
-      if (category != null && envelope.category != category) continue;
-      if (query.isNotEmpty) {
-        final data = envelope.data;
-        final haystack =
-            '${envelope.type} ${envelope.category} ${data['name'] ?? ''} '
-                    '${data['key'] ?? ''} ${data['ownerId'] ?? ''} '
-                    '${data['scopeName'] ?? ''} ${data['error'] ?? ''}'
-                .toLowerCase();
-        if (!haystack.contains(query)) continue;
-      }
+      if (!matchesEvent(envelope, category, query)) continue;
       matched.add(envelope);
     }
     return matched;
@@ -240,12 +242,6 @@ class LevitInspectorController extends LevitController {
   /// Whether any active diagnostic finding has error severity.
   bool get hasErrorFindings =>
       findings.any((f) => f.severity == LevitDiagnosticSeverity.error);
-
-  /// Flattened scope tree in deterministic depth-first order.
-  List<ScopeTreeNode> get flattenedScopes => _flattenedScopes();
-
-  /// Filtered reactive variables matching [reactiveSearch] and [reactiveFilter].
-  List<LevitReactiveModel> get filteredReactives => _filteredReactives();
 
   /// Filtered timeline events in reverse-chronological order (newest first).
   List<LevitEventEnvelope> get filteredTimeline => _filteredTimeline();
@@ -288,7 +284,9 @@ class LevitInspectorController extends LevitController {
       final nextSnapshot = LevitStateSnapshot(
         maxEvents: maxTimelineEvents,
         maxVariables: 4096,
-      )..supportsInspection = false;
+      )
+        ..supportsInspection = false
+        ..supportsReactiveDetails = false;
       if (result.attached && result.snapshot != null) {
         final session = result.snapshot!['sessionId'] as String?;
         _selectSession(session);
@@ -333,15 +331,13 @@ class LevitInspectorController extends LevitController {
       _pausedErrors.clear();
       pausedCount.value = 0;
 
-      if (selectedScopeId.value == null && _snapshot.scopes.isNotEmpty) {
-        selectedScopeId.value = _snapshot.scopes.keys.first;
-      } else if (selectedScopeId.value != null &&
-          !_snapshot.scopes.containsKey(selectedScopeId.value)) {
-        selectedScopeId.value =
-            _snapshot.scopes.isEmpty ? null : _snapshot.scopes.keys.first;
-      }
-
       revision.value++;
+      if (selection.value != null &&
+          !explorer.objects.containsKey(selection.value)) {
+        selection.value = null;
+        detailOnMobile.value = false;
+        _clearDetailSearch();
+      }
     } catch (error) {
       if (!isClosed && identical(_duringRefresh, pending)) {
         errorMessage.value = '$error';
@@ -454,85 +450,60 @@ class LevitInspectorController extends LevitController {
           live, live.events.where((e) => e.seq > _snapshot.lastSeq));
     }
     _snapshot = _copySnapshot(_snapshot, const []);
-    selectedEventSeq.value = null;
     revision.value++;
   }
 
-  /// Jumps to a specific scope in the Scopes tab.
-  void focusScope(int scopeId) {
-    Levit.batch(() {
-      selectedScopeId.value = scopeId;
-      activeTabIndex.value = 0;
-    });
+  bool matchesEvent(LevitEventEnvelope e, String? filter, String query) {
+    final d = e.data;
+    final matches = switch (filter) {
+      null => true,
+      'tasks' => d['namespace'] == 'levit.tasks' && d['name'] == 'transition',
+      'diagnostics' => e.category == 'error' ||
+          (e.type == 'log' &&
+              (d['level'] == 'error' || d['level'] == 'fatal')) ||
+          e.type == 'scope_progress' ||
+          e.type == 'listener_add' ||
+          e.type == 'listener_remove',
+      'updates' => e.type == 'state_change' || e.type == 'batch',
+      'workers' =>
+        e.type == 'state_change' && d.containsKey('workerStatisticsEnabled'),
+      'subscriptions' =>
+        e.type == 'listener_add' || e.type == 'listener_remove',
+      'creation' =>
+        const {'scope_create', 'di_register', 'reactive_init'}.contains(e.type),
+      _ => e.category == filter,
+    };
+    return matches &&
+        (query.isEmpty ||
+            ('#${e.seq} ${e.encode()}')
+                .toLowerCase()
+                .contains(query.toLowerCase()));
   }
 
-  /// Jumps to a specific reactive in the Reactives tab.
-  void focusReactive(int reactiveId) {
-    Levit.batch(() {
-      selectedReactiveId.value = reactiveId;
-      activeTabIndex.value = 1;
-    });
-  }
-
-  /// Filters Reactives to unowned variables and switches to the Reactives tab.
-  void showUnownedReactives() {
-    Levit.batch(() {
-      reactiveFilter.value = ReactiveFilterMode.unowned;
-      activeTabIndex.value = 1;
-    });
-  }
-
-  /// Filters Reactives to high-listener variables and switches to Reactives.
-  void showHighListenerReactives() {
-    Levit.batch(() {
-      reactiveFilter.value = ReactiveFilterMode.highListeners;
-      activeTabIndex.value = 1;
-    });
-  }
-
-  /// Returns the number of tracked DI dependencies in [scopeId].
-  int dependencyCountForScope(int scopeId) {
-    return _snapshot.dependencies.values
-        .where((d) => d.scopeId == scopeId)
-        .length;
-  }
-
-  /// Returns sorted DI dependency registrations owned by [scopeId].
-  List<LevitDependencyModel> dependenciesForScope(int scopeId) {
-    return _snapshot.dependencies.values
-        .where((d) => d.scopeId == scopeId)
-        .toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-  }
-
-  /// Returns sorted reactive variables linked to [scopeId].
-  List<LevitReactiveModel> ownedReactivesForScope(int scopeId) {
-    return _snapshot.variables.values
-        .where((v) => v.scopeId == scopeId)
-        .toList()
-      ..sort((a, b) => a.name.compareTo(b.name));
-  }
-
-  /// Returns resolved upstream reactive models for [reactive].
-  List<LevitReactiveModel> upstreamDependenciesOf(LevitReactiveModel reactive) {
-    return reactive.dependencies
-        .map((id) => _snapshot.variables[id])
-        .whereType<LevitReactiveModel>()
-        .toList();
-  }
-
-  /// Returns downstream reactive models that list [reactiveId] in their
-  /// upstream `dependencies`.
-  List<LevitReactiveModel> downstreamDependentsOf(int reactiveId) {
-    return _snapshot.variables.values
-        .where((v) => v.dependencies.contains(reactiveId))
-        .toList()
-      ..sort((a, b) => a.name.compareTo(b.name));
+  Map<String, List<LevitEventEnvelope>> get executions {
+    revision();
+    final grouped = <String, List<LevitEventEnvelope>>{};
+    for (final e in snapshot.events) {
+      final attributes = e.data['attributes'];
+      if (matchesEvent(e, 'tasks', '') &&
+          attributes is Map &&
+          attributes['executionId'] is String) {
+        (grouped[attributes['executionId'] as String] ??= []).add(e);
+      }
+    }
+    return grouped;
   }
 
   /// Builds a concise single-line summary for a timeline [envelope].
   String summarizeEvent(LevitEventEnvelope envelope) {
     final data = envelope.data;
+    if (envelope.type == 'log') {
+      return '${data['level'] ?? 'log'} · ${data['data'] ?? data['error'] ?? ''}';
+    }
+    if (matchesEvent(envelope, 'tasks', '') && data['attributes'] is Map) {
+      final a = data['attributes'] as Map;
+      return "${a['taskId']} · ${a['transition']} · attempt ${a['attempt']}";
+    }
     if (envelope.type == 'state_change') {
       final name = data['name'] ?? data['reactiveId'];
       return '$name: ${data['oldValue']} → ${data['newValue']}';
@@ -555,35 +526,6 @@ class LevitInspectorController extends LevitController {
       'findings': findings.map((f) => f.toJson()).toList(),
       'droppedEvents': droppedEvents.value,
     });
-  }
-
-  List<ScopeTreeNode> _buildScopeTree(Map<int, LevitScopeModel> scopes) {
-    final childrenByParent = <int?, List<LevitScopeModel>>{};
-    for (final scope in scopes.values) {
-      final parentId =
-          scope.parentScopeId != null && scopes.containsKey(scope.parentScopeId)
-              ? scope.parentScopeId
-              : null;
-      childrenByParent.putIfAbsent(parentId, () => []).add(scope);
-    }
-    for (final list in childrenByParent.values) {
-      list.sort((a, b) => a.id.compareTo(b.id));
-    }
-
-    final result = <ScopeTreeNode>[];
-    final visited = <int>{};
-    void visit(LevitScopeModel scope, int depth) {
-      if (!visited.add(scope.id)) return;
-      result.add(ScopeTreeNode(scope, depth));
-      for (final child in childrenByParent[scope.id] ?? const []) {
-        visit(child, depth + 1);
-      }
-    }
-
-    for (final root in childrenByParent[null] ?? const []) {
-      visit(root, 0);
-    }
-    return result;
   }
 
   @override

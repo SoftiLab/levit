@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_devtools_extension/src/client/devtools_client.dart';
 import 'package:levit_devtools_extension/src/controller/inspector_controller.dart';
+import 'package:levit_devtools_extension/src/controller/explorer_model.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 import 'package:levit_monitor/spi.dart';
 
@@ -53,7 +54,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
 
         expect(controller.attached.value, isTrue);
-        controller.selectedScopeId.value = 2;
+        controller.openObject('scope:2');
 
         // Disconnection clears attached status.
         client.connectionStream.add(false);
@@ -76,7 +77,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
 
         expect(controller.attached.value, isTrue);
-        expect(controller.selectedScopeId.value, 3);
+        expect(controller.selectedObject?.scope?.id, 3);
 
         // Refreshing into an empty scope list clears the selected scope.
         client.snapshotResult = const LevitRemoteSnapshotResult(
@@ -89,7 +90,7 @@ void main() {
           },
         );
         await controller.refresh();
-        expect(controller.selectedScopeId.value, isNull);
+        expect(controller.selectedObject?.scope?.id, isNull);
 
         // Transport failures record errorMessage and stop loading.
         client.fetchError = StateError('vm service disconnected');
@@ -295,41 +296,61 @@ void main() {
         final controller = scope.put(() => LevitInspectorController(client));
         await Future<void>.delayed(Duration.zero);
 
-        controller.focusReactive(11);
-        expect(controller.selectedReactiveId.value, 11);
-        expect(controller.activeTabIndex.value, 1);
-
-        controller.focusScope(2);
-        expect(controller.selectedScopeId.value, 2);
+        controller.openObject('reactive:11');
+        expect(controller.selectedObject?.reactive?.id, 11);
         expect(controller.activeTabIndex.value, 0);
 
-        controller.reactiveFilter.value = ReactiveFilterMode.unowned;
+        controller.openObject('scope:2');
+        expect(controller.selectedObject?.scope?.id, 2);
+        expect(controller.activeTabIndex.value, 0);
+
+        controller.explorerFilter.value = ExplorerFilter.unowned;
         expect(
-          controller.filteredReactives.map((v) => v.name),
+          controller.visibleObjects
+              .where((r) => r.$1.reactive != null)
+              .map((r) => r.$1.name),
           ['secretToken'],
         );
 
-        controller.reactiveFilter.value = ReactiveFilterMode.computed;
-        expect(controller.filteredReactives.map((v) => v.name), ['total']);
-
-        controller.reactiveFilter.value = ReactiveFilterMode.highListeners;
-        expect(controller.filteredReactives.map((v) => v.name), ['total']);
-
-        controller.reactiveFilter.value = ReactiveFilterMode.all;
-        controller.reactiveSearch.value = 'double';
-        expect(controller.filteredReactives.map((v) => v.name), ['total']);
-
-        controller.reactiveSearch.value = '10';
-        expect(controller.filteredReactives.map((v) => v.name), ['subtotal']);
-
-        controller.reactiveSearch.value = 'controller';
+        controller.explorerFilter.value = ExplorerFilter.computed;
         expect(
-          controller.filteredReactives.map((v) => v.name),
+            controller.visibleObjects
+                .where((r) => r.$1.reactive != null)
+                .map((r) => r.$1.name),
+            ['total']);
+
+        controller.explorerFilter.value = ExplorerFilter.highListeners;
+        expect(
+            controller.visibleObjects
+                .where((r) => r.$1.reactive != null)
+                .map((r) => r.$1.name),
+            ['total']);
+
+        controller.explorerFilter.value = ExplorerFilter.all;
+        controller.explorerSearch.value = 'double';
+        expect(
+            controller.visibleObjects
+                .where((r) => r.$1.reactive != null)
+                .map((r) => r.$1.name),
+            ['total']);
+
+        controller.explorerSearch.value = '10';
+        expect(
+            controller.visibleObjects
+                .where((r) => r.$1.reactive != null)
+                .map((r) => r.$1.name),
+            ['subtotal']);
+
+        controller.explorerSearch.value = 'controller';
+        expect(
+          controller.visibleObjects
+              .where((r) => r.$1.reactive != null)
+              .map((r) => r.$1.name),
           ['subtotal', 'total'],
         );
 
-        controller.reactiveSearch.value = 'no-match';
-        expect(controller.filteredReactives, isEmpty);
+        controller.explorerSearch.value = 'no-match';
+        expect(controller.visibleObjects, isEmpty);
 
         controller.timelineCategory.value = 'di';
         expect(controller.filteredTimeline.map((e) => e.seq), [2]);

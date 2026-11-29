@@ -121,32 +121,37 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Header + Scopes tab
       expect(find.text('Connected (Read-Only)'), findsOneWidget);
-      expect(find.text('app (#1)'), findsOneWidget);
-      expect(find.text('checkout (#2)'), findsOneWidget);
-
-      await tester.tap(find.text('checkout (#2)'));
+      for (final tab in [
+        'Scope explorer',
+        'Tasks',
+        'Diagnostics',
+        'Timeline'
+      ]) {
+        expect(find.text(tab), findsOneWidget);
+      }
+      await tester.tap(find.byKey(const ValueKey('scope:2')));
       await tester.pumpAndSettle();
-      expect(find.text('CartController'), findsOneWidget);
-
-      // Reactives tab
-      await tester.tap(find.text('Reactives (3)'));
+      expect(find.text('CartController'), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('reactive:11')));
       await tester.pumpAndSettle();
-      expect(find.text('subtotal'), findsWidgets);
-      expect(find.text('total'), findsWidgets);
-
-      // Tasks tab
-      await tester.tap(find.text('Tasks (1)'));
+      expect(find.text('109'), findsOneWidget);
+      expect(
+          find.text(
+              'Reactive kind and structured values unavailable from this monitor.'),
+          findsOneWidget);
+      await tester.tap(find.text('Watches'));
       await tester.pumpAndSettle();
-      expect(find.text('2:CartController'), findsOneWidget);
-
-      // Timeline tab
-      await tester.tap(find.text('Timeline (1)'));
+      expect(find.byType(Drawer), findsOneWidget);
+      await tester.tap(find.byTooltip('Close watches'));
       await tester.pumpAndSettle();
-      expect(find.text('#1 • state_change'), findsOneWidget);
-
-      // Diagnostics tab
+      expect(find.text('109'), findsOneWidget);
+      await tester.tap(find.text('Tasks'));
+      await tester.pumpAndSettle();
+      expect(find.text('2:CartController'), findsWidgets);
+      await tester.tap(find.text('Timeline'));
+      await tester.pumpAndSettle();
+      expect(find.text('#1'), findsOneWidget);
       await tester.tap(find.text('Diagnostics'));
       await tester.pumpAndSettle();
       expect(find.text('unowned_reactives'), findsOneWidget);

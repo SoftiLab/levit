@@ -5,75 +5,9 @@ import 'package:levit_flutter/levit_flutter.dart';
 import 'package:levit_monitor/spi.dart';
 
 import '../controller/inspector_controller.dart';
+import 'inspector_widgets.dart';
 
-/// Search and follow one-hop runtime relationships.
-class DependencyBrowser extends LView<LevitInspectorController> {
-  const DependencyBrowser({super.key});
-
-  @override
-  Widget buildView(BuildContext context, LevitInspectorController c) {
-    c.revision();
-    final anchor = c.dependencyAnchor();
-    final snapshot = c.snapshot;
-    final Map<String, dynamic> result;
-    try {
-      result = snapshot.inspectDependencies(
-          anchor: anchor, query: c.dependencySearch(), limit: 500);
-    } on StateError {
-      return Center(
-          child: TextButton(
-        onPressed: () => c.navigateDependencies(null),
-        child: const Text('Instance no longer present. Browse all nodes'),
-      ));
-    }
-    final selected = result['anchor'] as Map?;
-    final reactive = selected?['kind'] == 'reactive'
-        ? snapshot.variables[selected?['reactiveId']]
-        : null;
-    return Column(children: [
-      if (anchor != null)
-        ListTile(
-            leading: IconButton(
-                tooltip: 'Browse all nodes',
-                icon: const Icon(Icons.list),
-                onPressed: () => c.navigateDependencies(null)),
-            title: Text('${selected!['name']}'),
-            subtitle: Text(anchor),
-            trailing: reactive != null &&
-                    !reactive.isSensitive &&
-                    snapshot.supportsInspection
-                ? TextButton(
-                    onPressed: () => _watchDialog(context, c, reactive),
-                    child: const Text('Add watch'))
-                : null),
-      TextField(
-          controller: c.dependencyInput,
-          decoration: const InputDecoration(
-              labelText: 'Search dependencies', prefixIcon: Icon(Icons.search)),
-          onChanged: (value) => c.dependencySearch.value = value),
-      if (!snapshot.supportsInspection)
-        const Text(
-            'View subscriptions and typed watches unavailable from this producer.'),
-      Expanded(
-          child: ListView(children: [
-        for (final n in result['nodes'] as List)
-          ListTile(
-              title: Text(n['name'] as String),
-              subtitle: Text([
-                if (n['relation'] != null) "${n['direction']} ${n['relation']}",
-                n['id'],
-              ].join(' · ')),
-              onTap: () => c.navigateDependencies(n['id'] as String)),
-        if (result['total'] == 0)
-          const ListTile(title: Text('No matching relationships')),
-        if (result['total'] > 500)
-          const Text('Showing 500 results. Refine your search.'),
-      ])),
-    ]);
-  }
-}
-
-Future<void> _watchDialog(BuildContext context, LevitInspectorController c,
+Future<void> showWatchDialog(BuildContext context, LevitInspectorController c,
     LevitReactiveModel reactive) async {
   var op = '==';
   var value = '';
@@ -136,37 +70,82 @@ class WatchHistory extends LView<LevitInspectorController> {
   @override
   Widget buildView(BuildContext context, LevitInspectorController c) {
     c.revision();
+    if (!c.attached()) return const Center(child: Text('Inspector detached.'));
     final watches = c.watchList?.watches ?? [];
+    if (!c.snapshot.supportsInspection) {
+      return const Center(
+          child: Padding(
+              padding: panePadding,
+              child: Text('Typed watches unavailable from this monitor.')));
+    }
     if (watches.isEmpty) {
       return const Center(
-          child: Text('Select a reactive in Dependencies to add a watch.'));
+          child: Text('Select a scalar in the explorer and choose Add watch.'));
     }
     return ListView(children: [
       for (final watch in watches)
-        _watchTile(c, watch.toJson(includeHits: true)),
+        _watchTile(context, c, watch.toJson(includeHits: true)),
     ]);
   }
 
-  Widget _watchTile(LevitInspectorController c, Map<String, dynamic> rule) {
+  Widget _watchTile(BuildContext context, LevitInspectorController c,
+      Map<String, dynamic> rule) {
     final id = rule['reactiveId'] as int;
     final label = c.snapshot.variables[id]?.name ?? 'reactive:$id';
     final matches =
         rule['hitCount'] == 1 ? '1 hit' : "${rule['hitCount']} hits";
     return ExpansionTile(
+        key: PageStorageKey((c.watchList?.sessionId, rule['watchId'])),
         title: Text('$label ${rule['operator']} ${jsonEncode(rule['value'])}'),
         subtitle: Text(
-            "$matches · ${rule['droppedHits']} dropped · ${rule['ended'] == true ? 'Ended' : 'Active'}"),
+            "#$id · $matches · ${rule['droppedHits']} dropped · ${rule['ended'] == true ? 'Ended' : 'Active'}"),
         trailing: IconButton(
             tooltip: "Remove watch ${rule['watchId']}",
             icon: const Icon(Icons.delete_outline),
             onPressed: () => c.removeWatch(rule['watchId'] as int)),
         children: [
-          for (final hit in (rule['hits'] as List).reversed)
-            ListTile(
-                title: Text(
-                    "Change #${hit['change']['seq']} · ${jsonEncode(hit['change']['value'])}"),
-                subtitle: SelectableText(
-                    const JsonEncoder.withIndent('  ').convert(hit)))
+          if (c.snapshot.variables.containsKey(id))
+            TextButton(
+                onPressed: () {
+                  Scaffold.of(context).closeEndDrawer();
+                  c.openObject('reactive:$id');
+                },
+                child: Text('Inspect reactive #$id')),
+          if (rule['hitCount'] == 0)
+            const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text('No matching changes since this watch was armed.')),
+          for (final hit in (rule['hits'] as List).reversed) _WatchHit(hit)
         ]);
+  }
+}
+
+class _WatchHit extends StatelessWidget {
+  const _WatchHit(this.hit);
+  final Map hit;
+
+  @override
+  Widget build(BuildContext context) {
+    final change = hit['change'] as Map;
+    final preceding = hit['context'] as List;
+    return ExpansionTile(
+      key: PageStorageKey((change['seq'], change['entryIndex'])),
+      title: Text('Change #${change['seq']} · ${jsonEncode(change['value'])}'),
+      subtitle: Text('${preceding.length} preceding events'),
+      childrenPadding: panePadding,
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FactList({
+          'Time': change['timestamp'],
+          'Previous': change['oldValue'],
+          'Matched': jsonEncode(change['value'])
+        }),
+        if (preceding.isNotEmpty) const SectionTitle('Preceding events'),
+        for (final event in preceding.whereType<Map>())
+          Text(
+              '#${event['seq']}  ${event['type']}  ${event['name'] ?? event['key'] ?? ''}',
+              style: mono),
+      ],
+    );
   }
 }

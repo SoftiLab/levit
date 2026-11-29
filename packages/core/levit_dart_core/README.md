@@ -138,3 +138,7 @@ cleanup failures fail the test.
 - **Explicit ownership:** scopes own registrations; controllers and stores own cleanup.
 - **Deterministic lifecycle:** awaited `onBeforeClose` → LIFO disposal with aggregated errors.
 - **Pure Dart portability:** usable in shared domain logic, servers, and CLIs.
+
+Runtime inspectors can use `LevitAutoLinkSpi.isStoreInstance` from
+`package:levit_dart_core/spi.dart` to recognize the holder registered by
+`LevitStore` and `LevitAsyncStore` before classifying controllers.

@@ -15,14 +15,27 @@ Levit runtime inspection. Requires Dart 3.4+.
   tokens, or CORS configuration.
 - **Strictly read-only & privacy-safe:** Respects `levit_monitor` redaction for
   `isSensitive: true` reactives and never mutates application state.
-- **Inspector tabs:**
-  - **Scopes** — Live DI scope hierarchy, registrations, aliases, and closing state.
-  - **Reactives** — Filterable redacted reactive variables, listener counts, and computed dependency edges.
-  - **Tasks** — Active task groups bridged via `levit.tasks/tree` custom events.
-  - **Timeline** — Live searchable, pausable event stream with JSON detail view.
-  - **Dependencies** — Search for a scope, registration, reactive, or subscribed view. Select a row to see incoming and outgoing ownership, computed reads, and mounted view subscriptions. Follow any neighbor to inspect its relationships.
-  - **Watches** — Select a reactive in Dependencies, choose **Add watch**, and enter a JSON scalar such as `0.5` or `"ready"`. Each match retains the change and up to five preceding event summaries. The inspector keeps the latest 50 hits and counts evictions. Watches keep recording while the timeline is paused and end when the reactive is disposed. Each inspector owns its watches independently.
-  - **Diagnostics** — Live deterministic anomaly checks shared with `levit_mcp` (`unowned_reactives`, `closing_scopes`, `pending_initializations`, `high_listener_count`, `recent_errors`, `dropped_telemetry`).
+
+## Using the inspector
+
+| Tab | What to inspect |
+| --- | --- |
+| **Scope explorer** | Search the ownership tree for a scope, controller, store, service or reactive by name, type or ID. Select an object to see its current value, relationships and related events. Follow a computed read, worker source or mounted view in either direction. |
+| **Tasks** | Select a task execution to inspect its attempts, retries, progress and outcome. Apps that only publish group snapshots can still inspect their task trees. |
+| **Diagnostics** | Filter findings by severity, adjust the listener threshold and follow evidence to the affected objects. |
+| **Timeline** | Search retained events and expand their redacted payloads. Choose **Logs** for application logs or **Task transitions** for individual attempts. |
+
+Choose **Add watch** on a scalar reactive and enter a JSON value such as
+`0.5` or `"ready"`. Open the **Watches** drawer from any tab to see matches
+and up to five preceding events for each hit. The drawer retains the latest
+50 hits per watch and shows how many older hits were dropped. Watches continue
+recording while paused and retain their history when the reactive is disposed.
+Watches in a separate MCP client are independent.
+
+Press `/` to focus search in **Scope explorer** or **Timeline**.
+The toolbar shows the connection state and provides **Pause**, **Refresh** and
+**Copy JSON**. The JSON export includes the current redacted snapshot. The
+inspector labels detail unavailable when an older monitor omits it.
 
 ## Quick Start
 

@@ -20,11 +20,11 @@ Cursor, Gemini CLI, etc.).
 - **MCP tools:**
   - `list_sessions` — Active and recently disconnected app sessions.
   - `inspect_scope_tree` — Live DI scope hierarchy, registrations, and cleanup state.
-  - `inspect_reactive_graph` — Redacted reactive variables, `LxComputed` edges, and listener counts.
-  - `inspect_dependencies` — Search nodes with `query`, then pass a returned ID as `anchor` with the same `sessionId` to follow incoming or outgoing relationships.
+  - `inspect_reactive_graph` — Redacted reactive variables, computed edges and listener counts. Check `reactiveDetailsAvailable` for producer support for reactive kinds, structured previews and opt-in worker stats.
+  - `inspect_dependencies` — Search nodes with `query`, then pass a returned ID as `anchor` with the same `sessionId` to follow incoming or outgoing relationships, including worker-to-source `observes` edges.
   - `create_watch` — Supply a numeric `reactiveId`, an `operator` and a JSON scalar `value`. For example, `{"reactiveId":7,"operator":">","value":1}` records overshoots. Equality supports numbers, strings, booleans and null. Ordering requires numbers.
   - `list_watches`, `get_watch_hits`, `remove_watch` — Manage MCP's in-memory watches. Hits include up to five preceding event summaries, with 50 retained matches and an eviction count per watch. Disposing an instance ends its watch. Removing a watch discards its hits. DevTools has its own watch list.
-  - `query_timeline` — Bounded filtered event history with drop accounting.
+  - `query_timeline` — Bounded filtered event history with drop accounting. Query the `custom` category for `levit.tasks/transition` and group its attributes by `executionId`.
   - `inspect_task_tree` — Structured task hierarchies from `levit.tasks/tree` events.
   - `diagnose_runtime` — Deterministic anomaly checks (unowned reactives, closing scopes, pending initializations, high listener counts, recent errors, dropped telemetry).
 - **MCP resources:** `levit://sessions` and `levit://sessions/{sessionId}/snapshot`.

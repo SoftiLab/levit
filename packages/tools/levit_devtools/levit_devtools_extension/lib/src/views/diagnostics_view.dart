@@ -1,160 +1,134 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 import 'package:levit_monitor/spi.dart';
-
+import '../controller/explorer_model.dart';
 import '../controller/inspector_controller.dart';
+import 'inspector_widgets.dart';
 
-/// Displays deterministic runtime anomaly findings from
-/// [LevitSnapshotDiagnostics].
 class DiagnosticsView extends LView<LevitInspectorController> {
-  /// Creates the diagnostics findings inspector view.
   const DiagnosticsView({super.key});
-
+  static const targets = {
+    'unowned_reactives': (
+      'Unowned reactives',
+      ExplorerFilter.unowned,
+      'sample',
+      'reactive'
+    ),
+    'closing_scopes': (
+      'Closing scopes',
+      ExplorerFilter.closing,
+      'scopes',
+      'scope'
+    ),
+    'pending_initializations': (
+      'Pending initializations',
+      ExplorerFilter.pending,
+      'scopes',
+      'scope'
+    ),
+    'high_listener_count': (
+      'High listener count',
+      ExplorerFilter.highListeners,
+      'variables',
+      'reactive'
+    ),
+  };
+  static String title(LevitDiagnosticFinding f) =>
+      targets[f.code]?.$1 ?? f.code.replaceAll('_', ' ');
   @override
-  Widget buildView(
-    BuildContext context,
-    LevitInspectorController controller,
-  ) {
-    final threshold = controller.highListenerThreshold();
-    final findings = controller.findings;
-
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Text(
-                'Findings (${findings.length})',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const Spacer(),
-              const Text('High listener threshold: '),
-              DropdownButton<int>(
-                value: threshold,
-                isDense: true,
-                items: const [
-                  DropdownMenuItem(value: 10, child: Text('10')),
-                  DropdownMenuItem(value: 25, child: Text('25')),
-                  DropdownMenuItem(value: 50, child: Text('50 (default)')),
-                  DropdownMenuItem(value: 100, child: Text('100')),
-                ],
-                onChanged: (next) {
-                  if (next != null) {
-                    controller.highListenerThreshold.value = next;
-                  }
-                },
-              ),
-            ],
-          ),
-        ),
-        const Divider(height: 1),
-        Expanded(
-          child: findings.isEmpty
-              ? const Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.verified_outlined,
-                        size: 36,
-                        color: Colors.green,
-                      ),
-                      SizedBox(height: 8),
-                      Text('No runtime anomalies detected.'),
-                    ],
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: findings.length,
-                  itemBuilder: (context, index) {
-                    return _FindingCard(finding: findings[index]);
-                  },
-                ),
-        ),
-      ],
-    );
-  }
-}
-
-class _FindingCard extends StatelessWidget {
-  final LevitDiagnosticFinding finding;
-
-  const _FindingCard({required this.finding});
-
-  @override
-  Widget build(BuildContext context) {
-    final controller = context.levit.find<LevitInspectorController>();
-    const encoder = JsonEncoder.withIndent('  ');
-    final (icon, color) = switch (finding.severity) {
-      LevitDiagnosticSeverity.error => (Icons.error_outline, Colors.red),
-      LevitDiagnosticSeverity.warning => (
-          Icons.warning_amber_rounded,
-          Colors.amber.shade700,
-        ),
-      LevitDiagnosticSeverity.info => (Icons.info_outline, Colors.blue),
-    };
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: color, size: 18),
-                const SizedBox(width: 8),
-                Text(
-                  finding.code,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const Spacer(),
-                if (finding.code == 'unowned_reactives')
-                  TextButton(
-                    onPressed: controller.showUnownedReactives,
-                    child: const Text('Show Unowned'),
-                  ),
-                if (finding.code == 'high_listener_count')
-                  TextButton(
-                    onPressed: controller.showHighListenerReactives,
-                    child: const Text('Show High Listeners'),
-                  ),
-                if (finding.code == 'closing_scopes' ||
-                    finding.code == 'pending_initializations')
-                  TextButton(
-                    onPressed: () => controller.activeTabIndex.value = 0,
-                    child: const Text('Open Scopes'),
-                  ),
+  Widget buildView(BuildContext context, LevitInspectorController c) {
+    final severity = c.severity();
+    final findings = c.findings
+        .where((f) => severity == null || f.severity == severity)
+        .toList();
+    final selected = c.findingSelection();
+    final current = findings.where((f) => f.code == selected).firstOrNull ??
+        findings.firstOrNull;
+    final target = targets[current?.code];
+    return InspectorSplit(
+        showDetail: selected != null,
+        back: () => c.findingSelection.value = null,
+        list: ListView(padding: panePadding, children: [
+          Text('Diagnostics', style: Theme.of(context).textTheme.titleLarge),
+          DropdownButton<String>(
+              isExpanded: true,
+              value: severity?.name ?? '',
+              items: [
+                const DropdownMenuItem(
+                    value: '', child: Text('All severities')),
+                for (final level in LevitDiagnosticSeverity.values)
+                  DropdownMenuItem(value: level.name, child: Text(level.name))
               ],
-            ),
-            const SizedBox(height: 6),
-            Text(finding.message),
-            if (finding.details.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: SelectableText(
-                  encoder.convert(finding.details),
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
+              onChanged: (v) => c.severity.value = LevitDiagnosticSeverity
+                  .values
+                  .where((s) => s.name == v)
+                  .firstOrNull),
+          Row(children: [
+            const Expanded(child: Text('Listener threshold')),
+            DropdownButton<int>(
+                value: c.highListenerThreshold(),
+                items: [
+                  for (final t in [10, 25, 50, 100])
+                    DropdownMenuItem(value: t, child: Text('$t'))
+                ],
+                onChanged: (v) {
+                  if (v != null) c.highListenerThreshold.value = v;
+                })
+          ]),
+          SectionTitle('Findings (${findings.length})'),
+          for (final f in findings)
+            ListTile(
+                dense: true,
+                selected: current?.code == f.code,
+                onTap: () => c.findingSelection.value = f.code,
+                title: Text(title(f)),
+                subtitle: Text(f.severity.name)),
+          if (findings.isEmpty) const Text('No findings match this selection.')
+        ]),
+        detail: current == null
+            ? const Center(
+                child: Text('No runtime anomalies in this selection.'))
+            : ListView(padding: panePadding, children: [
+                Text(title(current),
+                    style: Theme.of(context).textTheme.headlineSmall),
+                Text(current.code, style: mono),
+                const SizedBox(height: 12),
+                Text(current.message),
+                const SectionTitle('Evidence'),
+                Panel(JsonPayload(current.details)),
+                if (target != null) ...[
+                  const SectionTitle('Inspect objects'),
+                  for (final sample
+                      in (current.details[target.$3] as List? ?? const [])
+                          .whereType<Map>())
+                    if (c.explorer.objects
+                        .containsKey('${target.$4}:${sample['id']}'))
+                      Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                              onPressed: () =>
+                                  c.openObject('${target.$4}:${sample['id']}'),
+                              child:
+                                  Text('${sample['name'] ?? sample['id']}'))),
+                  Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton(
+                          onPressed: () => c.filterObjects(target.$2),
+                          child: const Text('Show all matching objects')))
+                ] else
+                  Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                          onPressed: () {
+                            c.timelineSearchController.clear();
+                            c.timelineSearch.value = '';
+                            c.timelineCategory.value =
+                                current.code == 'recent_errors'
+                                    ? 'diagnostics'
+                                    : null;
+                            c.activeTabIndex.value = 3;
+                          },
+                          child: const Text('Open session timeline')))
+              ]));
   }
 }

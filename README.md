@@ -269,6 +269,7 @@ Agents and coding tools should start with [`AGENTS.md`](./AGENTS.md), then:
 
 Example applications live in [`examples/`](./examples):
 
+- [Field Desk](./examples/field_desk) — local-first Flutter reference app and live inspector walkthrough.
 - [`examples/task_board`](./examples/task_board)
 - [`examples/async_catalog`](./examples/async_catalog)
 - [`examples/route_scopes`](./examples/route_scopes)

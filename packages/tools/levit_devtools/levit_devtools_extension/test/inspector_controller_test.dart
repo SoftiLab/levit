@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_devtools_extension/src/client/devtools_client.dart';
 import 'package:levit_devtools_extension/src/controller/inspector_controller.dart';
+import 'package:levit_devtools_extension/src/controller/explorer_model.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 import 'package:levit_monitor/spi.dart';
 
@@ -149,8 +150,12 @@ void main() {
         expect(controller.filteredTimeline.length, 1);
 
         // Filters work cleanly.
-        controller.reactiveFilter.value = ReactiveFilterMode.sensitive;
-        expect(controller.filteredReactives.map((v) => v.name), ['orphan']);
+        controller.explorerFilter.value = ExplorerFilter.sensitive;
+        expect(
+            controller.visibleObjects
+                .where((r) => r.$1.reactive != null)
+                .map((r) => r.$1.name),
+            ['orphan']);
 
         // Export contains redacted snapshot JSON.
         final exported = controller.exportRedactedJson();

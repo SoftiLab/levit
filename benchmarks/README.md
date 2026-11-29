@@ -3,34 +3,6 @@
 This app compares Levit with several state-management stacks under a shared
 benchmark harness.
 
-## Developing the dashboard
-
-From the repository root, run `melos run build:devtools` to build the local
-inspector bundle. In `benchmarks/`, run `dart analyze --fatal-infos` to check
-the app with `levit_lints`, then `flutter run -d macos`. Open the DevTools URL
-from Flutter and select **levit_devtools**. The **BenchmarkDashboard** scope owns
-the settings and run controllers. Change a framework selection to see its
-reactive update in the inspector. The app attaches the inspector only in debug
-builds.
-
-### Inspecting the dashboard through MCP
-
-Configure your MCP client to launch the repository's `levit_mcp` executable
-over stdio with `LEVIT_MCP_TOKEN` in its environment. In a shell with the same
-token exported, start the app from `benchmarks/` with the following command.
-
-```sh
-flutter run -d macos --debug --dart-define=LEVIT_MCP_TOKEN="$LEVIT_MCP_TOKEN"
-```
-
-Call `list_sessions` and select `levit-benchmarks`. Call
-`inspect_reactive_graph` with `nameContains: "selectedFrameworks"`, change a
-framework checkbox in the app, and call the tool again to see the change.
-The default relay is `127.0.0.1:9200`. For a different port, pass `--port` to
-the server and `--dart-define=LEVIT_MCP_PORT=<port>` to Flutter. The dashboard
-connects only in debug mode when a token is set. See the
-[Levit MCP setup guide](../packages/tools/levit_mcp/README.md).
-
 ## App methodology 2
 
 The November 2026 app-harness corrections change the work being timed. Earlier
@@ -77,17 +49,6 @@ rate and a build-time source identity (explicitly `unrecorded` when omitted):
 
 ```sh
 flutter run --release -d macos --dart-define=BENCHMARK_REVISION=YOUR_SOURCE_DIGEST
-```
-
-To repeat the full dashboard comparison on macOS, run these commands from
-`benchmarks/` for each revision. The window stays visible while the app runs
-all 60 cases. The process writes one `APP_COMPARISON_JSON` line and exits with
-a failure status if a case fails verification or misses samples.
-
-```sh
-flutter build macos --release --target=lib/compare_app_workloads.dart \
-  --dart-define=BENCHMARK_REVISION=YOUR_SOURCE_DIGEST
-LEVIT_PERFORMANCE_RUN=1 build/macos/Build/Products/Release/benchmarks.app/Contents/MacOS/benchmarks
 ```
 
 The dashboard, Markdown and console reports show a full assessment alongside
@@ -262,14 +223,3 @@ its ten matched-frame warmups. Both revisions use this sustained warmup to avoid
 treating a millisecond-long cold burst as steady-state throughput. Body timings
 include microtasks that run before the operation's future resumes, so use the
 complete-delivery totals when comparing diagnostics pipelines.
-
-## Live inspector smoke test
-
-On macOS with Chrome, Node.js 22+, Playwright available to Node, and the workspace bootstrapped, run these commands from the repository root.
-
-```sh
-melos run build:devtools
-node benchmarks/tool/inspect_dashboard.cjs
-```
-
-The check opens the debug dashboard, a headless Chrome instance hosting Flutter DevTools, and a separate authenticated MCP process on an ephemeral loopback port. After both inspectors arm, the driver taps the normal dashboard controls, runs two Vanilla workloads and changes the framework selection during execution. The test checks the live progress subscription, matching and non-matching watches, and independent removal. It uses the SDK in `.fvm/flutter_sdk` or `FLUTTER_ROOT`.

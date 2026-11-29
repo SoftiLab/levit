@@ -5,12 +5,16 @@
     "language": "en",
     // words - list of words to be always considered correct
     "words": [
+        "Sembast",
+        "Roboto",
         "analyse",
         "argb",
         "atoumbre",
+        "autofocus",
         "backgrounding",
         "bluefireteam",
         "cancelables",
+        "canvaskit",
         "codebases",
         "codegen",
         "computeds",

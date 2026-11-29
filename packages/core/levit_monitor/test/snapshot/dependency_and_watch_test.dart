@@ -21,7 +21,10 @@ void main() {
     final producer = LevitStateSnapshot();
     producer.applyEnvelope(event(1, 'listener_add', {...id, 'context': view}));
     final consumer = LevitStateSnapshot();
-    consumer.applyEnvelope(event(2, 'snapshot', {'state': producer.toJson()}));
+    consumer.applyEnvelope(event(2, 'snapshot', {
+      'state': {...producer.toJson(), 'snapshotKind': 'reconnect'}
+    }));
+    expect(consumer.lastSeq, 2);
     List nodes(String anchor) =>
         consumer.inspectDependencies(anchor: anchor)['nodes'] as List;
     expect(nodes('reactive:7').single, containsPair('name', 'RunButton'));
@@ -36,6 +39,52 @@ void main() {
     expect(consumer.inspectDependencies()['viewSubscriptionsAvailable'], false);
     expect(() => LevitWatchList('app').create(consumer, 7, '==', 1),
         throwsStateError);
+  });
+
+  test('scope and controller ownership lead to the inputs of a computed value',
+      () {
+    final state = LevitStateSnapshot()
+      ..applyEnvelope(
+          event(1, 'scope_create', {'scopeId': 1, 'scopeName': 'app'}))
+      ..applyEnvelope(event(2, 'scope_create', {
+        'scopeId': 2,
+        'scopeName': 'dashboard',
+        'parentScopeId': 1,
+      }))
+      ..applyEnvelope(event(3, 'di_register', {
+        'scopeId': 2,
+        'scopeName': 'dashboard',
+        'key': 'Runner',
+        'isLazy': false,
+        'isAsync': false,
+        'isFactory': false,
+      }))
+      ..applyEnvelope(event(4, 'di_instance_init', {
+        'scopeId': 2,
+        'key': 'Runner',
+        'dependencyType': 'controller',
+      }))
+      ..applyEnvelope(event(5, 'reactive_init', {...id, 'ownerId': '2:Runner'}))
+      ..applyEnvelope(event(6, 'graph_change', {
+        'reactiveId': 8,
+        'name': 'percent',
+        'dependencies': [
+          {'id': 7}
+        ],
+      }));
+    List nodes(String anchor) =>
+        state.inspectDependencies(anchor: anchor)['nodes'] as List;
+    expect(nodes('scope:1').single, containsPair('name', 'dashboard'));
+    final controller =
+        nodes('scope:2').singleWhere((n) => n['kind'] == 'controller');
+    expect(controller['id'], 'registration:2:Runner');
+    expect(nodes('registration:2:Runner').map((n) => n['id']),
+        containsAll(['scope:2', 'reactive:7']));
+    expect(nodes('reactive:8').single, containsPair('direction', 'outgoing'));
+    final dependents =
+        state.inspectDependencies(anchor: 'reactive:7', query: 'PERCENT');
+    expect((dependents['nodes'] as List).single,
+        containsPair('relation', 'reads'));
   });
 
   test(
@@ -68,6 +117,64 @@ void main() {
         event(5, 'state_change', {...id, 'reactiveId': '8', 'typedValue': 2}));
     expect(high.toJson()['ended'], true);
     expect(high.toJson()['hitCount'], 1);
+  });
+
+  test('numeric ordering respects its boundary and ignores nonnumeric changes',
+      () {
+    final state = LevitStateSnapshot()
+      ..applyEnvelope(event(1, 'reactive_init', id));
+    final registry = LevitWatchList('app');
+    final lower = registry.create(state, 7, '<', 1);
+    final inclusive = registry.create(state, 7, '<=', 1);
+    for (final (i, value) in ['0', 0, 1, 2].indexed) {
+      registry
+          .observe(event(i + 2, 'state_change', {...id, 'typedValue': value}));
+    }
+    expect(lower.toJson()['hitCount'], 1);
+    expect(inclusive.toJson()['hitCount'], 2);
+  });
+
+  test('removing a watch frees a slot and invalid predicates never occupy one',
+      () {
+    final state = LevitStateSnapshot()
+      ..applyEnvelope(event(1, 'reactive_init', id));
+    final registry = LevitWatchList('app');
+    expect(() => registry.create(state, 8, '==', 0), throwsStateError);
+    for (final (operator, operand) in [
+      ('>', '1'),
+      ('~', 1),
+      ('==', [1])
+    ]) {
+      expect(() => registry.create(state, 7, operator, operand),
+          throwsFormatException);
+    }
+    final rules = List.generate(32, (i) => registry.create(state, 7, '==', i));
+    expect(() => registry.create(state, 7, '==', 32), throwsStateError);
+    registry.remove(rules.first.id);
+    expect(() => registry.get(rules.first.id), throwsStateError);
+    final last = registry.create(state, 7, '==', 32);
+    expect(registry.get(last.id), same(last));
+    expect(registry.watches, hasLength(32));
+  });
+
+  test(
+      'a complete snapshot ends missing watches and scrubs newly sensitive hits',
+      () {
+    final state = LevitStateSnapshot()
+      ..applyEnvelope(event(1, 'reactive_init', id))
+      ..applyEnvelope(event(2, 'reactive_init', {'reactiveId': 8}));
+    final registry = LevitWatchList('app');
+    final private = registry.create(state, 7, '==', true);
+    final removed = registry.create(state, 8, '==', true);
+    registry.observe(event(3, 'state_change', {...id, 'typedValue': true}));
+    expect(private.toJson()['hitCount'], 1);
+    state.applyEnvelope(
+        event(4, 'reactive_metadata', {...id, 'isSensitive': true}));
+    state.applyEnvelope(event(5, 'reactive_dispose', {'reactiveId': 8}));
+    registry.reconcile(state);
+    expect(removed.toJson()['ended'], true);
+    expect(private.toJson()['ended'], true);
+    expect(private.toJson()['hitCount'], 0);
   });
 
   test(

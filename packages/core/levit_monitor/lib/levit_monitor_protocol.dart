@@ -16,6 +16,9 @@ final class LevitEventEnvelope {
   final Map<String, dynamic> data;
   LevitEventEnvelope._(this.data);
 
+  /// Shared UTF-16 code unit budget for strings in one structured preview.
+  static const maxPreviewStringLength = 1024;
+
   /// Captures a scalar state update using a shared immutable field layout.
   /// Display values are already redacted. A non-sensitive JSON scalar in
   /// [typedValue] preserves its original type for inspector comparisons.
@@ -50,6 +53,16 @@ final class LevitEventEnvelope {
         false,
         'state',
         if (hasScalar) typedValue,
+        if (hasScalar)
+          Map<String, Object?>.unmodifiable(
+            typedValue is String && typedValue.length > maxPreviewStringLength
+                ? {
+                    'value':
+                        '${typedValue.substring(0, maxPreviewStringLength)}<truncated>',
+                    'truncated': true
+                  }
+                : {'value': typedValue},
+          ),
         if (stackTrace != null) stackTrace,
       ], hasScalar),
     );
@@ -141,7 +154,7 @@ final class LevitEventEnvelope {
 
 const _absent = Object();
 
-/// Whether a value can be compared losslessly as a JSON scalar.
+/// Whether a value can be compared as a JSON scalar without losing information.
 bool isLevitScalar(Object? value) =>
     value == null ||
     value is String ||
@@ -165,7 +178,7 @@ final class _StateChangeFields extends UnmodifiableMapBase<String, dynamic> {
     'category',
   ];
   static const _stackKeys = [..._plainKeys, 'stackTrace'];
-  static const _typedKeys = [..._plainKeys, 'typedValue'];
+  static const _typedKeys = [..._plainKeys, 'typedValue', 'structuredValue'];
   static const _typedStackKeys = [..._typedKeys, 'stackTrace'];
   static const _indices = {
     'seq': 0,
@@ -187,7 +200,7 @@ final class _StateChangeFields extends UnmodifiableMapBase<String, dynamic> {
   _StateChangeFields(this._values, this._hasScalar);
   @override
   List<String> get keys => _hasScalar
-      ? (_values.length == 14 ? _typedKeys : _typedStackKeys)
+      ? (_values.length == 15 ? _typedKeys : _typedStackKeys)
       : (_values.length == 13 ? _plainKeys : _stackKeys);
   @override
   int get length => _values.length;
@@ -199,7 +212,8 @@ final class _StateChangeFields extends UnmodifiableMapBase<String, dynamic> {
 
   int? _index(Object? key) {
     if (key == 'typedValue') return _hasScalar ? 13 : null;
-    if (key == 'stackTrace') return _hasScalar ? 14 : 13;
+    if (key == 'structuredValue') return _hasScalar ? 14 : null;
+    if (key == 'stackTrace') return _hasScalar ? 15 : 13;
     return _indices[key];
   }
 

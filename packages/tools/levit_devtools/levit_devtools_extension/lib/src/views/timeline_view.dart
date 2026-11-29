@@ -1,157 +1,123 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 import 'package:levit_monitor/spi.dart';
 
 import '../controller/inspector_controller.dart';
+import 'inspector_widgets.dart';
 
-/// Live filterable timeline of redacted [LevitEventEnvelope]s.
-class TimelineView extends LView<LevitInspectorController> {
-  /// Creates the event timeline inspector view.
-  const TimelineView({super.key}) : super(autoWatch: false);
-
-  static const _categories = <String?>[
-    null,
-    'state',
-    'di',
-    'log',
-    'custom',
-    'error',
-  ];
-
+class EventFilter extends StatelessWidget {
+  const EventFilter({super.key, required this.value, required this.onChanged});
+  final String? value;
+  final ValueChanged<String?> onChanged;
+  static const choices = {
+    '': 'All events',
+    'log': 'Logs',
+    'diagnostics': 'Diagnostic evidence',
+    'updates': 'Value changes',
+    'workers': 'Worker runs',
+    'tasks': 'Task transitions',
+    'subscriptions': 'Subscriptions',
+    'creation': 'Creation',
+    'state': 'Category · State',
+    'di': 'Category · DI',
+    'custom': 'Category · Custom',
+    'error': 'Category · Error',
+  };
   @override
-  Widget buildView(
-    BuildContext context,
-    LevitInspectorController controller,
-  ) {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(8),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SizedBox(
-                width: 240,
-                child: TextField(
-                  controller: controller.timelineSearchController,
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    prefixIcon: Icon(Icons.search, size: 16),
-                    hintText: 'Search timeline events...',
-                    border: OutlineInputBorder(),
-                  ),
-                  onChanged: (v) => controller.timelineSearch.value = v,
-                ),
-              ),
-              LWatch(() {
-                final selected = controller.timelineCategory();
-                return Wrap(
-                  spacing: 6,
-                  children: [
-                    for (final category in _categories)
-                      ChoiceChip(
-                        label: Text(category ?? 'All'),
-                        selected: selected == category,
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) =>
-                            controller.timelineCategory.value = category,
-                      ),
-                  ],
-                );
-              }),
-              OutlinedButton.icon(
-                onPressed: controller.clearLocalTimeline,
-                icon: const Icon(Icons.delete_sweep_outlined, size: 16),
-                label: const Text('Clear'),
-              ),
-            ],
-          ),
-        ),
-        const Divider(height: 1),
-        Expanded(
-          child: LWatch(() {
-            final events = controller.filteredTimeline;
-            if (events.isEmpty) {
-              return const Center(
-                child: Text('No timeline events match the current filter.'),
-              );
-            }
-
-            final selectedSeq = controller.selectedEventSeq();
-            final selected =
-                events.where((e) => e.seq == selectedSeq).firstOrNull ??
-                    events.first;
-
-            return Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: ListView.separated(
-                    itemCount: events.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final envelope = events[index];
-                      return ListTile(
-                        dense: true,
-                        selected: envelope.seq == selected.seq,
-                        title: Text(
-                          '#${envelope.seq} • ${envelope.type}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          controller.summarizeEvent(envelope),
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        trailing: Chip(
-                          label: Text(
-                            envelope.category,
-                            style: const TextStyle(fontSize: 10),
-                          ),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        onTap: () =>
-                            controller.selectedEventSeq.value = envelope.seq,
-                      );
-                    },
-                  ),
-                ),
-                const VerticalDivider(width: 1),
-                Expanded(flex: 2, child: _EventDetailPane(envelope: selected)),
-              ],
-            );
-          }),
-        ),
+  Widget build(BuildContext context) => DropdownButton<String>(
+      value: value ?? '',
+      items: [
+        for (final e in choices.entries)
+          DropdownMenuItem(value: e.key, child: Text(e.value))
       ],
-    );
+      onChanged: (v) => onChanged(v == '' ? null : v));
+}
+
+/// Compact disclosure used for both the full timeline and object-specific history.
+class EventRow extends StatelessWidget {
+  const EventRow(this.event, {super.key, required this.summary});
+  final LevitEventEnvelope event;
+  final String summary;
+  @override
+  Widget build(BuildContext context) {
+    final d = event.data;
+    final stamp = DateTime.tryParse('${d['timestamp']}')?.toLocal();
+    final time = stamp?.toIso8601String().substring(11, 23) ?? '';
+    final label =
+        event.type == 'log' ? 'Log · ${d['level'] ?? ''}' : event.type;
+    return ExpansionTile(
+        key: PageStorageKey((event.sessionId, event.seq)),
+        dense: true,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+        childrenPadding: const EdgeInsets.all(12),
+        title: Row(children: [
+          SizedBox(
+              width: 85,
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('#${event.seq}', style: mono),
+                    if (time.isNotEmpty)
+                      Text(time, style: Theme.of(context).textTheme.labelSmall)
+                  ])),
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                Text(label,
+                    style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: objectColor(context,
+                            event.category == 'di' ? 'scope' : 'var'))),
+                Text(summary, maxLines: 1, overflow: TextOverflow.ellipsis)
+              ]))
+        ]),
+        children: [
+          Align(alignment: Alignment.centerLeft, child: JsonPayload(d))
+        ]);
   }
 }
 
-class _EventDetailPane extends StatelessWidget {
-  final LevitEventEnvelope envelope;
-
-  const _EventDetailPane({required this.envelope});
-
+class TimelineView extends LView<LevitInspectorController> {
+  const TimelineView({super.key});
   @override
-  Widget build(BuildContext context) {
-    const encoder = JsonEncoder.withIndent('  ');
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text(
-          'Event #${envelope.seq} (${envelope.type})',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        const SizedBox(height: 8),
-        SelectableText(
-          encoder.convert(envelope.toJson()),
-          style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-        ),
-      ],
-    );
+  Widget buildView(BuildContext context, LevitInspectorController c) {
+    final events = c.filteredTimeline;
+    return Padding(
+        padding: panePadding,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('All events', style: Theme.of(context).textTheme.headlineSmall),
+          Wrap(
+              spacing: 16,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SizedBox(
+                    width: 220,
+                    child: TextField(
+                        controller: c.timelineSearchController,
+                        focusNode: c.timelineFocus,
+                        onChanged: (v) => c.timelineSearch.value = v,
+                        decoration: const InputDecoration(
+                            labelText: 'Search events',
+                            prefixIcon: Icon(Icons.search, size: 16),
+                            isDense: true))),
+                EventFilter(
+                    value: c.timelineCategory(),
+                    onChanged: (v) => c.timelineCategory.value = v),
+                TextButton(
+                    onPressed: c.clearLocalTimeline,
+                    child: const Text('Clear local history')),
+                Text('${events.length} matching', style: mono)
+              ]),
+          const SizedBox(height: 12),
+          const Divider(height: 1),
+          Expanded(
+              child: events.isEmpty
+                  ? const Center(child: Text('No matching retained events.'))
+                  : ListView.builder(
+                      itemCount: events.length,
+                      itemBuilder: (context, i) => EventRow(events[i],
+                          summary: c.summarizeEvent(events[i]))))
+        ]));
   }
 }
