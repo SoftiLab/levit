@@ -1,5 +1,7 @@
 ## 0.1.0
 
+- Upgrading from 0.0.x? Follow the [upgrade guide](https://github.com/softilab/levit/blob/main/docs/UPGRADING.md).
+
 - **Breaking** Import `package:levit_flutter/utilities.dart` for keyed async maps, managed loops, timers, and countdowns, including `LevitLoopLifecycleMixin`.
 
 - **Breaking** Register services in their owning scope and resolve with `context.levit.find<T>()`. The kit also inherits the reactive and task API removals.

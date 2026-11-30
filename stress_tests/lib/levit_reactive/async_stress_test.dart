@@ -4,6 +4,17 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_reactive/levit_reactive.dart';
 
+// Yields to the event loop until [done] holds, instead of a fixed delay.
+Future<void> _until(bool Function() done) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 10));
+  while (!done()) {
+    if (DateTime.now().isAfter(deadline)) {
+      throw TimeoutException('Stress condition was not reached.');
+    }
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
 void main() {
   group('Stress Test: Async Types', () {
     test('LxFuture Rapid Create - 1000 LxFuture instances', () async {
@@ -15,21 +26,21 @@ void main() {
       for (var i = 0; i < iterations; i++) {
         futures.add(LxFuture(Future.value(i)));
       }
-      await Future.delayed(const Duration(milliseconds: 100));
       sw.stop();
+      print(
+        'Created $iterations LxFuture instances in ${sw.elapsedMicroseconds}us',
+      );
 
-      var successCount = 0;
+      final settle = Stopwatch()..start();
+      await _until(() => futures.every((f) => f.status is LxSuccess));
+      settle.stop();
+      print(
+        'Resolved $iterations LxFuture instances in ${settle.elapsedMicroseconds}us',
+      );
+
       for (final f in futures) {
-        if (f.status case LxSuccess()) {
-          successCount++;
-        }
         f.close();
       }
-
-      print(
-        'Created $iterations LxFuture instances in ${sw.elapsedMilliseconds}ms, $successCount resolved',
-      );
-      expect(successCount, greaterThan(0));
     });
 
     test('LxStream High Throughput - 10k events', () async {
@@ -45,11 +56,11 @@ void main() {
       for (var i = 0; i < eventCount; i++) {
         controller.add(i);
       }
-      await Future.delayed(const Duration(milliseconds: 100));
+      await _until(() => lxStream.lastValue == eventCount - 1);
       sw.stop();
 
       print(
-        'Emitted $eventCount events in ${sw.elapsedMilliseconds}ms, received $receivedCount notifications',
+        'Emitted and delivered $eventCount events in ${sw.elapsedMilliseconds}ms, received $receivedCount notifications',
       );
       expect(receivedCount, greaterThan(0));
 
@@ -87,7 +98,11 @@ void main() {
           await Future<void>.delayed(Duration.zero);
         }
       }
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await _until(
+        () =>
+            lxStream.lastValue == restartCount &&
+            received.every((count) => count > 0),
+      );
       sw.stop();
 
       final minReceived = received.reduce(min);
@@ -125,13 +140,13 @@ void main() {
       for (var i = 0; i < 500; i++) {
         source.value = i;
       }
-      // Wait for final computation
-      await Future.delayed(const Duration(milliseconds: 200));
+      // Each computation includes 10ms of simulated latency.
+      await _until(() => asyncComputed.status.valueOrNull == 998);
       sw.stop();
 
       final status = asyncComputed.status;
       print(
-        'Invalidated 500x in ${sw.elapsedMilliseconds}ms, compute called $computeCount times',
+        'Invalidated 500x and settled in ${sw.elapsedMilliseconds}ms, compute called $computeCount times',
       );
       print('Final status: $status');
 
@@ -168,7 +183,13 @@ void main() {
 
       final sw = Stopwatch()..start();
       source.value = 100;
-      await Future.delayed(const Duration(milliseconds: 200));
+      // Computations include up to 9ms of simulated latency.
+      await _until(() {
+        for (var i = 0; i < computedCount; i++) {
+          if (computeds[i].status.valueOrNull != 100 + i) return false;
+        }
+        return true;
+      });
       sw.stop();
 
       var successCount = 0;

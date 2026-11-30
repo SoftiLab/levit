@@ -43,7 +43,7 @@ Use FVM to select the repository’s Flutter version from `.fvmrc` and Melos 6.3
 
 ### Standalone workspace projects
 
-For library and tool requirements, see the [minimums by package](README.md#minimums-by-package).
+For library and tool requirements, see the [minimums by package](docs/SDK_COMPATIBILITY.md#minimums-by-package).
 
 | Standalone workspace project | Minimum Dart | Minimum Flutter | Reason |
 | --- | --- | --- | --- |
@@ -132,6 +132,15 @@ For an optional local test-coverage summary, run
 It writes `coverage/packages_test_coverage.md`, which is ignored by Git along with
 raw coverage data. Keep ongoing design guidance in `docs/`; historical audits,
 release investigations and their tooling remain available in Git history.
+
+## Release Checks
+
+Before announcing a release, check the published packages from outside the repository:
+
+1. Run `melos run publish:dry-run --no-select` and check each package's Pana report in CI. Confirm that `levit` and `levit_flutter` list the web platform.
+2. In a fresh Flutter app with no `dependency_overrides`, add `levit_flutter`, `levit_devtools` and `levit_monitor` from pub.dev. Follow [Inspect a Flutter task](packages/tools/levit_devtools/README.md#inspect-a-flutter-task) and confirm that **prepare-report** appears in the rendered DevTools tab. This verifies that the published package includes the built extension.
+3. Run the README quick starts in a fresh Flutter app and a fresh Dart app.
+4. Regenerate the [stress results](reports/stress_test_report.md) and [benchmark results](reports/benchmark_report.md) for the release.
 
 ## Style Guide
 

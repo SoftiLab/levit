@@ -105,7 +105,7 @@ void main() {
   );
 
   test(
-    'a large failed batch releases queued observers for the next batch',
+    'a large batch with a failing listener still delivers every queued observer',
     () async {
       final values = List.generate(4100, (i) => i.lx);
       var delivered = 0;
@@ -120,9 +120,11 @@ void main() {
         }),
         throwsStateError,
       );
+      // The failure does not stop later observers in the same batch.
+      expect(delivered, 1);
       values.first.removeListener(broken);
       Lx.batch(() => values.last.refresh());
-      expect(delivered, 1);
+      expect(delivered, 2);
       for (final value in values) {
         await value.close();
       }

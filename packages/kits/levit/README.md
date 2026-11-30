@@ -35,22 +35,15 @@ import 'package:levit/levit.dart';
 
 class CounterController extends LevitController {
   final count = 0.lx;
-
-  @override
-  void onInit() {
-    super.onInit();
-    // Explicit ownership when Levit.enableAutoLinking() is not enabled.
-    own(count);
-  }
-
   void increment() => count.value++;
 }
 
 Future<void> main() async {
+  Levit.enableAutoLinking();
   final scope = Levit.createScope('app');
 
   try {
-    final controller = scope.put(() => CounterController());
+    final controller = scope.put(CounterController.new);
     controller.increment();
     print(controller.count.value);
   } finally {
@@ -58,6 +51,11 @@ Future<void> main() async {
   }
 }
 ```
+
+`Levit.enableAutoLinking()` links reactive values created in a controller's
+constructor or `onInit()` to that controller, so `scope.dispose()` closes
+`count`. Call it once at startup. Register timers, subscriptions and reactives
+created later with `own(...)`.
 
 ## Design Principles
 

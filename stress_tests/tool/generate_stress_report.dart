@@ -10,6 +10,8 @@ Future<void> main() async {
     'lib/levit_reactive',
     'lib/levit_scope',
     'lib/levit_flutter',
+    // Timed files would otherwise run in parallel and slow each other down.
+    '--concurrency=1',
     '-r',
     'json',
   ]);
@@ -126,6 +128,23 @@ Future<void> _generateMarkdownReport(List<Map<String, String>> metrics) async {
     ..writeln(
       '> **Generated on:** ${DateTime.now().toIso8601String().split('T')[0]}',
     )
+    ..writeln()
+    ..writeln()
+    ..writeln('## How to read these numbers')
+    ..writeln()
+    ..writeln(
+      'These tests check behavior under load. They run in `flutter test`, which uses a debug (JIT) build, so absolute times are several times slower than a release build. Use the [native release benchmark](release_benchmark_report.md) for release timings.',
+    )
+    ..writeln()
+    ..writeln(
+      'Rows that start with **Baseline** run the same scenario with plain Dart or Flutter (`List`, `Map`, `ValueNotifier`, `ValueListenableBuilder`, a `StatefulWidget`) in the same process. Compare each Levit row with its baseline rather than reading it in isolation. Widget rows include rebuilding `MaterialApp` on every cycle, in both the Levit and baseline rows.',
+    )
+    ..writeln()
+    ..writeln('| Environment | Value |')
+    ..writeln('| --- | --- |')
+    ..writeln('| Dart | `${Platform.version.split(' ').first}` |')
+    ..writeln('| Operating system | `${Platform.operatingSystemVersion}` |')
+    ..writeln('| Build mode | debug (`flutter test`) |')
     ..writeln()
     ..writeln('## Performance Summary')
     ..writeln()

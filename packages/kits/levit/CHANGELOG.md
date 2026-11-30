@@ -1,5 +1,7 @@
 ## 0.1.0
 
+- Upgrading from 0.0.x? Follow the [upgrade guide](https://github.com/softilab/levit/blob/main/docs/UPGRADING.md).
+
 - **Breaking** Import `package:levit/utilities.dart` for keyed async maps, managed loops, timers, and countdowns.
 
 - **Breaking** Migrate task progress to `ctx.reportProgress`, selection to `LxSet`, boolean watchers to `watchValue`, and status checks to `isSuccess` or `hasLastValue`.

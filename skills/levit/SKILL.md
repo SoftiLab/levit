@@ -20,7 +20,7 @@ scope (lifetime) -> controller / store (owner) -> reactive state -> Flutter bind
    - Keyed async maps, managed loops and timers: add the kit’s `utilities.dart`. Flutter lifecycle-aware loops use `package:levit_flutter/utilities.dart`.
    - Tests: use the kit’s `levit_testing.dart` and add `utilities.dart` when needed.
    - Advanced task engines/groups/cache/middleware (opt-in): `package:levit_flutter/tasks.dart` or `package:levit/tasks.dart`
-3. **Bootstrap Flutter auto-linking once:** Call `Levit.enableAutoLinking();` in `main()` before `runApp(...)`. Still call `own(...)` explicitly for non-reactive resources (timers, streams, `TextEditingController`) and any reactive created outside controller initialization.
+3. **Bootstrap auto-linking once:** Call `Levit.enableAutoLinking();` in `main()` before `runApp(...)` in Flutter, and before creating scopes in pure Dart. Still call `own(...)` explicitly for non-reactive resources (timers, streams, `TextEditingController`) and any reactive created outside controller initialization.
 4. **Resolve via `context.levit.find<T>()` in Flutter widgets** — never bare `Levit.find<T>()` when an `LScope` or `LScopedView` is in the widget tree.
 5. **Read with `.value` or `call()`, write only with `.value`:** `count()` and `count.value` both read; `count.value = next` writes.
 6. **Always `await` lifecycle teardown:** `await scope.dispose()`, `await Levit.delete<T>()`, `await Levit.reset()`, `await rx.close()`, and `await controller.stopService(id)`. Always call `super.onInit()`, `super.onBeforeClose()`, and `super.onClose()` in overrides.

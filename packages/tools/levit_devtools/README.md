@@ -45,7 +45,7 @@ inspector labels detail unavailable when an older monitor omits it.
 
 ## Inspect a Flutter task
 
-Use a debug Flutter app with these three direct dependencies. For the 0.1.0 preview, follow Installation in the checkout README to build the extension and resolve the local packages. The hosted constraints below target that release.
+Use a debug Flutter app with these three direct dependencies.
 
 ```yaml
 dependencies:
@@ -99,8 +99,6 @@ class ReportController extends LevitController with LevitTasksMixin {
 ```
 
 Run the app in debug mode and tap **Prepare report**. Open Flutter DevTools using the link printed by Flutter. In **DevTools Extensions**, enable **levit_devtools** if prompted. Open its **Tasks** tab, select the group containing **prepare-report**, and select that execution. The row reads **prepare-report succeeded · 100%**. Expand the two progress events in **Task history** to see the reported values of 0.5 and 1. You can open the tab after the task finishes while the app is still running.
-
-After 0.1.0 is published, repeat this check in a fresh Flutter app with the three hosted dependencies above and no local overrides. Seeing **prepare-report** in the rendered tab verifies that the published package includes the extension.
 
 For a Dart VM session, run `dart --enable-vm-service example/example.dart` from this package in a terminal. The Dart example runs the same task and keeps the session open until you press Enter. At shutdown it detaches the task bridge before detaching the monitor.
 

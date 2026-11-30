@@ -120,8 +120,9 @@ class LevitStateSnapshot {
       return;
     }
     if (data['seq'] case final int seq) lastSeq = max(lastSeq, seq);
-    final scopeId = data['scopeId'] as int?;
-    final key = data['key'] as String?;
+    // Only scope and dependency events carry these fields.
+    late final scopeId = data['scopeId'] as int?;
+    late final key = data['key'] as String?;
     late final depKey = '$scopeId:$key';
     switch (envelope.type) {
       case 'scope_progress':

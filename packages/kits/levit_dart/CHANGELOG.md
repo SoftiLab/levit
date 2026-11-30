@@ -1,5 +1,7 @@
 ## 0.1.0
 
+- Upgrading from 0.0.x? Follow the [upgrade guide](https://github.com/softilab/levit/blob/main/docs/UPGRADING.md).
+
 - **Breaking:** Remove `LevitTaskEvent.runsInIsolate`. Track native work with `isolateStarted` and `isolateFinished`. All three isolate scheduling helpers now delegate to `ctx.offload`.
 - Add `LevitTaskContext.offload` for native isolate steps with attempt-scoped cancellation, mapped progress, and awaited teardown.
 

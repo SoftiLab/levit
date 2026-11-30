@@ -2,129 +2,29 @@
 
 Choose what survives navigation in a Flutter app. Levit gives state and async work an owner you can inspect and test in Flutter or pure Dart.
 
+[![Pub Version](https://img.shields.io/pub/v/levit_flutter)](https://pub.dev/packages/levit_flutter)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
-[![CodeFactor](https://www.codefactor.io/repository/github/atoumbre/levit/badge)](https://www.codefactor.io/repository/github/atoumbre/levit)
+[![CodeFactor](https://www.codefactor.io/repository/github/softilab/levit/badge)](https://www.codefactor.io/repository/github/softilab/levit)
 [![codecov](https://codecov.io/gh/atoumbre/levit/graph/badge.svg?token=AESOtS4YPg)](https://codecov.io/github/atoumbre/levit)
 
-## Leave an inspection while its photos are processing
+- **Scopes own their dependencies.** When a route, feature or subtree closes, its controllers, subscriptions and child scopes close with it, in reverse order, and cleanup is awaited.
+- **Async work has an owner.** Controller tasks support conflict policies, cooperative cancellation, retries and isolate steps, and they drain before the controller's resources close.
+- **Reactive reads are tracked.** Only the widgets and computed values that read a changed value update.
+- **The same rules apply in pure Dart.** Services, CLIs and shared domain packages use the same scopes and controllers as Flutter UI.
 
-In Field Desk, leaving an inspection flushes its draft to local storage and releases the route’s subscriptions. The workspace owns the photo queue, so its jobs can finish after the page closes. These three captures follow work order FD-1042 through that transition.
+## Install
 
-| Inspection | Work orders |
-| --- | --- |
-| ![Inspection FD-1042 with the entered result “Checked by field inspector” highlighted](docs/images/inspection-draft.png) | ![Field Desk’s work-order list with “2 preparing” highlighted on FD-1042](docs/images/work-order-photos.png) |
-| The inspection controller saves this result before the route closes. | Back on the list, both photos are still being prepared for the same order. |
+```bash
+# Flutter app
+flutter pub add levit_flutter
 
-![Levit DevTools Tasks with the photo queue’s group and a running photo execution highlighted](docs/images/photo-task.png)
-
-The selected photo execution belongs to the queue’s task group. Its details show the native resize running inside that execution. [Run the Field Desk walkthrough](examples/field_desk/README.md)
-
-### Try the teardown in Task Board
-
-The smaller [save and upload example](examples/task_board/README.md#save-and-upload-workflow) puts two uploads under a screen-owned controller. Start **Save with attachments**, then cancel. The [teardown test](examples/task_board/test/save_upload_test.dart) holds an upload’s cleanup open and checks that the repository stays usable until the upload finishes unwinding.
-
-From the root of the **0.1.0 preview checkout**, use FVM to select the pinned SDK and bootstrap the local packages. Then run the example in Chrome.
-
-```sh
-fvm install
-export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
-dart pub get
-dart run melos bootstrap
-cd examples/task_board
-flutter test test/save_upload_test.dart
-flutter run -d chrome -t lib/save_upload.dart
+# Pure Dart (CLI, server, or shared domain package)
+dart pub add levit
 ```
 
-## Installation
-
-**Checkout preview (0.1.0).** The examples above use the packages in this repository. To try the [DevTools quick start](packages/tools/levit_devtools/README.md#inspect-a-flutter-task) in your own Flutter app, run `dart run melos run build:devtools` from the bootstrapped repository root. Add the three dependencies shown in the quick start to your app. If your app and the `levit` checkout are sibling directories, merge the following into the app’s `pubspec_overrides.yaml`, then run `flutter pub get`. Adjust the paths for a different checkout location.
-
-<details>
-<summary>Local overrides for the Flutter kit and DevTools</summary>
-
-```yaml
-dependency_overrides:
-  levit_flutter:
-    path: ../levit/packages/kits/levit_flutter
-  levit_dart:
-    path: ../levit/packages/kits/levit_dart
-  levit_flutter_core:
-    path: ../levit/packages/core/levit_flutter_core
-  levit_dart_core:
-    path: ../levit/packages/core/levit_dart_core
-  levit_scope:
-    path: ../levit/packages/core/levit_scope
-  levit_reactive:
-    path: ../levit/packages/core/levit_reactive
-  levit_monitor:
-    path: ../levit/packages/core/levit_monitor
-  levit_devtools:
-    path: ../levit/packages/tools/levit_devtools
-```
-
-</details>
-
-**Hosted release.** Install the currently published kit with `flutter pub add levit_flutter` for Flutter or `dart pub add levit` for pure Dart. The examples on this branch target the 0.1.0 checkout. Check the available versions on pub.dev. [Flutter kit](https://pub.dev/packages/levit_flutter) · [Dart kit](https://pub.dev/packages/levit)
-
-## SDK compatibility
-
-| What you want to do | Minimum SDK | Why |
-| --- | --- | --- |
-| Use `levit` in a pure Dart app | Dart 3.2.0 | The reactive runtime uses Dart 3.2’s type promotion for private final fields. |
-| Use `levit_flutter` in a Flutter app | Flutter 3.16.0 | It bundles Dart 3.2.0 and provides the bottom-sheet sizing API the Flutter kit uses. |
-| Build the DevTools extension UI on its own | Flutter 3.22.0 | It provides the Material surface colors the UI uses and bundles Dart 3.4.0 for `levit_monitor`. |
-| Start a new app with all Levit tools (recommended) | **Dart 3.10.0** for pure Dart apps or **Flutter 3.38.1** for Flutter apps | The `levit_lints` plugin requires Dart 3.10.0. Flutter 3.38.1 is the first stable Flutter release to bundle stable Dart 3.10.0. |
-| Run all repository checks | **Flutter 3.38.1** | The workspace runs Flutter tests and loads `levit_lints` with Flutter’s bundled Dart SDK. |
-
-### Minimums by package
-
-| Package | Minimum Dart | Minimum Flutter | What sets the minimum |
-| --- | --- | --- | --- |
-| `levit_scope` | 3.0.0 | — | Uses Dart 3 class modifiers, including `final class` and `abstract interface class`. |
-| `levit_reactive`, `levit_dart_core`, `levit_dart`, `levit` | 3.2.0 | — | The reactive runtime uses type promotion of private final fields. The core and kits depend on it. |
-| `levit_flutter_core`, `levit_flutter` | 3.2.0 | 3.16.0 | Flutter 3.16 bundles Dart 3.2 and provides the bottom-sheet sizing API exposed by the Flutter kit. |
-| `levit_monitor`, `levit_devtools` | 3.4.0 | — | The monitor uses `JSAny.isA` in its browser WebSocket connector. The DevTools transport depends on the monitor. |
-| [`levit_devtools_extension`](./packages/tools/levit_devtools/levit_devtools_extension) (building the bundled UI) | 3.4.0 | 3.22.0 | The UI uses the monitor and Material surface-container colors. |
-| `levit_mcp` | 3.7.0 | — | Its `dart_mcp` dependency requires Dart 3.7. |
-| `levit_lints` | 3.10.0 | — | Native analyzer plugins require Dart 3.10. Flutter apps using the plugin need Flutter 3.38.1+. |
-
-## Start with scopes → owners → state → widgets
-
-Choose the lifetime first,
-register its owner, keep state on that owner, then observe it from focused widgets.
-Follow the [onboarding guide](docs/ONBOARDING.md), the
-[migration guide](docs/MIGRATING.md) (coming from Riverpod, Bloc, or GetX), and
-use [advanced helpers](docs/ADVANCED.md) when needed.
+The Flutter kit needs Flutter 3.16+ and the Dart kit needs Dart 3.2+. To use every Levit tool, including the analyzer plugin, start new apps on Flutter 3.38.1+ or Dart 3.10+. See [SDK compatibility](docs/SDK_COMPATIBILITY.md) for each package.
 
 ## Quick Start
-
-### Pure Dart
-
-```dart
-import 'package:levit/levit.dart';
-
-class CounterController extends LevitController {
-  final count = 0.lx;
-  @override
-  void onInit() {
-    super.onInit();
-    own(count);
-  }
-  void increment() => count.value++;
-}
-
-Future<void> main() async {
-  final scope = Levit.createScope('app');
-
-  try {
-    final controller = scope.put(CounterController.new);
-    controller.increment();
-    print(controller.count.value);
-  } finally {
-    await scope.dispose();
-  }
-}
-```
 
 ### Flutter
 
@@ -144,11 +44,8 @@ class CounterPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return LScopedView.put(
       CounterController.new,
-      autoWatch: false,
       builder: (context, controller) => Scaffold(
-        body: Center(
-          child: LWatch(() => Text('Count: ${controller.count()}')),
-        ),
+        body: Center(child: Text('Count: ${controller.count()}')),
         floatingActionButton: FloatingActionButton(
           onPressed: controller.increment,
           child: const Icon(Icons.add),
@@ -162,6 +59,61 @@ void main() {
   Levit.enableAutoLinking();
   runApp(const MaterialApp(home: CounterPage()));
 }
+```
+
+`LScopedView.put` creates a scope for the page and registers the controller in it. When the page leaves the tree, the scope closes the controller and `count`. The builder rebuilds when a value it reads changes. On larger screens, set `autoWatch: false` and wrap only the changing parts in `LWatch`.
+
+### Pure Dart
+
+```dart
+import 'package:levit/levit.dart';
+
+class CounterController extends LevitController {
+  final count = 0.lx;
+  void increment() => count.value++;
+}
+
+Future<void> main() async {
+  Levit.enableAutoLinking();
+  final scope = Levit.createScope('app');
+
+  try {
+    final controller = scope.put(CounterController.new);
+    controller.increment();
+    print(controller.count.value);
+  } finally {
+    await scope.dispose();
+  }
+}
+```
+
+`Levit.enableAutoLinking()` links reactive values created in a controller's constructor or `onInit()` to that controller, in Flutter and pure Dart alike. Call it once at startup in both. Register other resources, such as timers, subscriptions and reactives created later, with `own(...)`.
+
+Next, follow the [onboarding guide](docs/ONBOARDING.md). If you are coming from Riverpod, Bloc, or GetX, use the [migration guide](docs/MIGRATING.md). For structured tasks, queries and interop, see [advanced recipes](docs/ADVANCED.md).
+
+## See It in a Real App: Leave an Inspection While Its Photos Are Processing
+
+In Field Desk, leaving an inspection flushes its draft to local storage and releases the route’s subscriptions. The workspace owns the photo queue, so its jobs can finish after the page closes. These three captures follow work order FD-1042 through that transition.
+
+| Inspection | Work orders |
+| --- | --- |
+| ![Inspection FD-1042 with the entered result “Checked by field inspector” highlighted](docs/images/inspection-draft.png) | ![Field Desk’s work-order list with “2 preparing” highlighted on FD-1042](docs/images/work-order-photos.png) |
+| The inspection controller saves this result before the route closes. | Back on the list, both photos are still being prepared for the same order. |
+
+![Levit DevTools Tasks with the photo queue’s group and a running photo execution highlighted](docs/images/photo-task.png)
+
+The selected photo execution belongs to the queue’s task group. Its details show the native resize running inside that execution. [Run the Field Desk walkthrough](examples/field_desk/README.md)
+
+### Try the teardown in Task Board
+
+The smaller [save and upload example](examples/task_board/README.md#save-and-upload-workflow) puts two uploads under a screen-owned controller. Start **Save with attachments**, then cancel. The [teardown test](examples/task_board/test/save_upload_test.dart) holds an upload’s cleanup open and checks that the repository stays usable until the upload finishes unwinding.
+
+The examples run from a clone of this repository. After the [development setup](CONTRIBUTING.md#development-setup), run:
+
+```sh
+cd examples/task_board
+flutter test test/save_upload_test.dart
+flutter run -d chrome -t lib/save_upload.dart
 ```
 
 ## What Makes Levit Different
@@ -183,6 +135,16 @@ The proposition is not just conceptual. This repo includes:
 - Cross-framework benchmarks under a shared harness: [`benchmarks/README.md`](./benchmarks/README.md), [`reports/benchmark_report.md`](./reports/benchmark_report.md) *(headless debug `flutter_test`)*, [`reports/release_benchmark_report.md`](./reports/release_benchmark_report.md) *(native macOS AOT release)*
 - Stress tests for reactive, DI, and Flutter lifecycle behavior: [`stress_tests/README.md`](./stress_tests/README.md), [`reports/stress_test_report.md`](./reports/stress_test_report.md)
 - Examples that show feature scopes, async patterns, and route ownership in practice: [`examples/`](./examples)
+
+## Inspect and Check Your App
+
+- [`levit_devtools`](packages/tools/levit_devtools/README.md) adds a read-only Flutter DevTools tab for scopes, reactives, tasks and diagnostics.
+- [`levit_lints`](packages/tools/levit_lints/README.md) catches missing `super` calls, unawaited teardown and unowned resources in the analyzer.
+- [`levit_mcp`](packages/tools/levit_mcp/README.md) lets AI coding agents inspect a running app, read-only.
+
+## API Stability
+
+Levit is in beta. The [stability policy](docs/STABILITY.md) lists which APIs are stable, which are experimental, and how breaking changes are announced.
 
 ## Which Package Should I Import?
 

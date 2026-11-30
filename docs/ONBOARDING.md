@@ -3,7 +3,7 @@
 Levit gives Dart and Flutter apps one simple mental model for **state,
 dependencies, and cleanup**.
 
-For new apps, use **Dart 3.10.0+** or **Flutter 3.38.1+** to use all Levit tools from day one. The runtime kits also support Dart 3.2.0+ and Flutter 3.16.0+. [Minimum SDK by package](../README.md#sdk-compatibility)
+For new apps, use **Dart 3.10.0+** or **Flutter 3.38.1+** to use all Levit tools from day one. The runtime kits also support Dart 3.2.0+ and Flutter 3.16.0+. [Minimum SDK by package](SDK_COMPATIBILITY.md)
 
 ## The 30-Second Mental Model
 
@@ -21,7 +21,7 @@ Four ideas cover 90% of day-to-day Levit code:
 
 ## Step 1: Install & App Setup
 
-For the 0.1.0 preview, bootstrap the [local checkout](../README.md#installation). To install the currently published kit in an application, use the command for your target.
+Add the kit for your target:
 
 ```bash
 # Flutter app

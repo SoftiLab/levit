@@ -2,7 +2,7 @@ Levit LLM Guidance (Short)
 ==========================
 
 Ownership-first runtime: scope → controller → reactive → Flutter bindings.
-Recommended for all tools: Dart 3.10.0+ or Flutter 3.38.1+. Runtime kits support Dart 3.2+ and Flutter 3.16+. See README.md#sdk-compatibility for individual packages.
+Recommended for all tools: Dart 3.10.0+ or Flutter 3.38.1+. Runtime kits support Dart 3.2+ and Flutter 3.16+. See docs/SDK_COMPATIBILITY.md for individual packages.
 
 When to read:
 - This file — routine edits and quick orientation (default).
@@ -38,10 +38,12 @@ Examples: task_board, route_scopes, scope_playground, async_catalog,
 nexus_studio.
 
 
-Bootstrap (Flutter)
--------------------
+Bootstrap
+---------
 
-Call Levit.enableAutoLinking() in main() before runApp (mounting an LScope or
+Call Levit.enableAutoLinking() once at startup: in Flutter main() before runApp,
+and in pure Dart main() before creating scopes. Without it, pure Dart
+controllers do not close their reactives. (In Flutter, mounting an LScope or
 LAsyncScope also enables auto-linking and registers the Flutter ChangeNotifier
 disposal adapter automatically unless Levit.disableAutoLinking() was called;
 check Levit.isAutoLinkingEnabled, or call LevitFlutter.ensureInitialized() in

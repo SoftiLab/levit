@@ -3,6 +3,7 @@
 - **Breaking:** Requires Dart 3.4+.
 - **Breaking:** Await `attach`, `flush`, `detach`, `updateTransport`, and transport `close`; aggregate delivery and cleanup failures in `LevitMonitorException`.
 - **Breaking:** Keep browser imports free of `dart:io`; move `LevitFileTransport` to `package:levit_monitor/levit_monitor_io.dart`.
+- Reduce monitoring overhead per state change by about half: format event timestamps from a per-second cache (same ISO-8601 text), cache value type names, and look up scalar event fields without hashing.
 - Freeze redacted envelopes before bounded queues/history; default history (`historyCapacity: 0`) and worker statistics off.
 - Add reconnect snapshots (`historyComplete: false`), delivery acknowledgements, and drop accounting (`droppedEvents`).
 - Add `scope_progress` wire events, reactive metadata observation, optional write stack traces, and an application task-bridge example.

@@ -26,7 +26,7 @@ sealed class LevitMonitorEvent {
         seq = sequence ?? _nextSeq++;
 
   static int _nextSeq = 0;
-  late final String _timestampJson = timestamp.toIso8601String();
+  late final String _timestampJson = formatIsoTimestamp(timestamp);
   Map<String, dynamic>? _captureFields;
 
   /// Converts the event metadata into a standard JSON-encodable map.
@@ -213,7 +213,7 @@ class LevitReactiveChangeEvent extends LevitReactiveEvent {
         oldValue: _oldDisplay,
         newValue: _displayValue(change.newValue, reactive),
         typedValue: change.newValue,
-        valueType: change.valueType.toString(),
+        valueType: _typeName(change.valueType),
         stackTrace: stackTrace == null
             ? null
             : LevitMonitorEvent._stringify(
@@ -231,7 +231,7 @@ class LevitReactiveChangeEvent extends LevitReactiveEvent {
       ..['type'] = 'state_change'
       ..['oldValue'] = _oldDisplay
       ..['newValue'] = _displayValue(change.newValue, reactive)
-      ..['valueType'] = change.valueType.toString()
+      ..['valueType'] = _typeName(change.valueType)
       ..['isBatch'] = false;
     if (!reactive.isSensitive && isLevitScalar(change.newValue)) {
       data['typedValue'] = change.newValue;
@@ -278,7 +278,7 @@ class LevitReactiveBatchEvent extends LevitMonitorEvent {
           : write == null
               ? _displayValue(change.newValue, source)
               : write['newValue'],
-      'valueType': change.valueType.toString(),
+      'valueType': _typeName(change.valueType),
       if (!sensitive && isLevitScalar(change.newValue))
         'typedValue': change.newValue,
       if (!sensitive && write == null)
@@ -920,3 +920,7 @@ final class LevitReactiveMetadataEvent extends LevitReactiveEvent {
   Map<String, dynamic> toJson() =>
       super.toJson()..['type'] = 'reactive_metadata';
 }
+
+// Type names are stable for a running program.
+final Map<Type, String> _typeNames = {};
+String _typeName(Type type) => _typeNames[type] ??= type.toString();

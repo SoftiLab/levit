@@ -104,7 +104,7 @@ void main() {
       },
     );
 
-    test('clears pending flags when a listener throws during propagation', () {
+    test('a listener error still delivers the rest of the update', () {
       final a = 0.lx;
       final b = 0.lx;
       final c = 0.lx;
@@ -121,10 +121,11 @@ void main() {
       c.addListener(() => cCount++);
 
       expect(() => a.value = 1, throwsStateError);
-
-      // Subsequent updates to c still propagate normally after recovery.
-      c.value = 2;
+      // `c` was queued behind the failing listener and is still notified.
       expect(cCount, 1);
+
+      c.value = 2;
+      expect(cCount, 2);
 
       a.close();
       b.close();

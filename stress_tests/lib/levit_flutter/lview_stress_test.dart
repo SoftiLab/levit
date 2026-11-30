@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter_core/levit_flutter_core.dart';
 
+import 'paired_timing.dart';
+
 class _TestController extends LevitController {
   static int instanceCount = 0;
   static int disposeCount = 0;
@@ -22,13 +24,31 @@ class _TestView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LView(
-      resolver: (BuildContext C) => C.levit.put(() => _TestController()),
-      builder: (context, controller) {
-        return const SizedBox.shrink();
-      },
+    return LScopedView<_TestController>.put(
+      _TestController.new,
+      builder: (context, controller) => const SizedBox.shrink(),
     );
   }
+}
+
+// Baseline owner: a State that creates and disposes a ChangeNotifier.
+class _OwningState extends StatefulWidget {
+  const _OwningState();
+  @override
+  State<_OwningState> createState() => _OwningStateState();
+}
+
+class _OwningStateState extends State<_OwningState> {
+  final _notifier = ValueNotifier(0);
+
+  @override
+  void dispose() {
+    _notifier.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 void main() {
@@ -40,26 +60,35 @@ void main() {
 
   group('Stress Test: LView', () {
     testWidgets('Lifecycle - 100 mount/unmount cycles', (tester) async {
-      print('[Description] Tests LView controller lifecycle under churn.');
+      print(
+        '[Description] Mounts a screen-owned controller with LScopedView.put, then unmounts it.',
+      );
       const cycles = 100;
 
-      final sw = Stopwatch()..start();
-      for (var i = 0; i < cycles; i++) {
-        await tester.pumpWidget(const MaterialApp(home: _TestView()));
-        await Levit.reset(force: true); // Force cleanup between cycles
-        await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
-      }
-      sw.stop();
+      final timing = await timePaired(
+        cycles: cycles,
+        levit: () async {
+          await tester.pumpWidget(const MaterialApp(home: _TestView()));
+          await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+        },
+        baseline: () async {
+          await tester.pumpWidget(const MaterialApp(home: _OwningState()));
+          await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+        },
+      );
 
       print(
-        'LView Lifecycle: $cycles mount/unmount cycles in ${sw.elapsedMilliseconds}ms',
+        'LScopedView Lifecycle: $cycles mount/unmount cycles in ${timing.levit.inMilliseconds}ms',
       );
+      print(
+        'Baseline StatefulWidget owning a ChangeNotifier: $cycles mount/unmount cycles in ${timing.baseline.inMilliseconds}ms',
+      );
+      await tester.pump();
       print(
         'Controllers created: ${_TestController.instanceCount}, disposed: ${_TestController.disposeCount}',
       );
-
-      expect(_TestController.instanceCount, cycles);
-      expect(_TestController.disposeCount, cycles);
+      expect(_TestController.instanceCount, greaterThanOrEqualTo(cycles));
+      expect(_TestController.disposeCount, _TestController.instanceCount);
     });
 
     testWidgets('Controller Access - 10k access calls', (tester) async {

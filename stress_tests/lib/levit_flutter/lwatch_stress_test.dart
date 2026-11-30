@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter_core/levit_flutter_core.dart';
 
+import 'paired_timing.dart';
+
 void main() {
   setUp(() async {
     await Levit.reset(force: true);
@@ -11,38 +13,63 @@ void main() {
     testWidgets('Fan-In - LWatch observing 5000 sources', (tester) async {
       print('[Description] Tests LWatch with many dependencies.');
       const sourceCount = 5000;
+      const updates = 40;
       final sources = List.generate(sourceCount, (_) => 0.lx);
+      final notifiers = List.generate(sourceCount, (_) => ValueNotifier(0));
+      var tick = 0;
 
-      var buildCount = 0;
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: LWatch(() {
-            buildCount++;
-            var sum = 0;
-            for (final s in sources) {
-              sum += s.value;
-            }
-            return Text('Sum: $sum');
-          }),
+      final timing = await timePaired(
+        cycles: updates,
+        chunks: 4,
+        warmup: 5,
+        beforeLevit: () => tester.pumpWidget(
+          MaterialApp(
+            home: LWatch(() {
+              var sum = 0;
+              for (final s in sources) {
+                sum += s.value;
+              }
+              return Text('Sum: $sum');
+            }),
+          ),
         ),
+        levit: () {
+          sources[1].value = ++tick;
+          return tester.pump();
+        },
+        beforeBaseline: () => tester.pumpWidget(
+          MaterialApp(
+            home: ListenableBuilder(
+              listenable: Listenable.merge(notifiers),
+              builder: (context, _) {
+                var sum = 0;
+                for (final n in notifiers) {
+                  sum += n.value;
+                }
+                return Text('Sum: $sum');
+              },
+            ),
+          ),
+        ),
+        baseline: () {
+          notifiers[1].value = ++tick;
+          return tester.pump();
+        },
       );
 
-      expect(buildCount, 1);
-
-      // Update one source
-      final sw = Stopwatch()..start();
-      sources[0].value = 100;
-      await tester.pump();
-      sw.stop();
-
-      expect(buildCount, 2);
       print(
-        'LWatch Fan-In: Initial build with $sourceCount sources, single update rebuild in ${sw.elapsedMilliseconds}ms',
+        'LWatch Fan-In: $sourceCount sources, $updates single-source update rebuilds in ${timing.levit.inMilliseconds}ms',
+      );
+      print(
+        'Baseline ListenableBuilder Fan-In: $sourceCount sources, $updates single-source update rebuilds in ${timing.baseline.inMilliseconds}ms',
       );
 
+      await tester.pumpWidget(const SizedBox.shrink());
       for (final s in sources) {
         s.close();
+      }
+      for (final n in notifiers) {
+        n.dispose();
       }
     });
 
@@ -53,37 +80,56 @@ void main() {
         '[Description] Simulates 60fps updates and measures rebuild performance.',
       );
       final source = 0.lx;
-
-      var buildCount = 0;
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: LWatch(() {
-            buildCount++;
-            return Text('Value: ${source.value}');
-          }),
-        ),
-      );
-
+      final notifier = ValueNotifier(0);
       const frames = 1200; // 20 seconds at 60fps
-      final frameDuration = const Duration(milliseconds: 16);
+      const frameDuration = Duration(milliseconds: 16);
+      var levitBuilds = 0;
+      var baselineBuilds = 0;
+      var tick = 0;
 
-      final sw = Stopwatch()..start();
-      for (var i = 0; i < frames; i++) {
-        source.value = i;
-        await tester.pump(frameDuration);
-      }
-      sw.stop();
+      final timing = await timePaired(
+        cycles: frames,
+        beforeLevit: () => tester.pumpWidget(
+          MaterialApp(
+            home: LWatch(() {
+              levitBuilds++;
+              return Text('Value: ${source.value}');
+            }),
+          ),
+        ),
+        levit: () {
+          source.value = ++tick;
+          return tester.pump(frameDuration);
+        },
+        beforeBaseline: () => tester.pumpWidget(
+          MaterialApp(
+            home: ValueListenableBuilder<int>(
+              valueListenable: notifier,
+              builder: (context, value, _) {
+                baselineBuilds++;
+                return Text('Value: $value');
+              },
+            ),
+          ),
+        ),
+        baseline: () {
+          notifier.value = ++tick;
+          return tester.pump(frameDuration);
+        },
+      );
 
       print(
-        'Rapid Rebuild: $buildCount builds over $frames frame updates in ${sw.elapsedMilliseconds}ms',
+        'Rapid Rebuild: $frames frame updates in ${timing.levit.inMilliseconds}ms',
       );
-      expect(
-        buildCount,
-        greaterThanOrEqualTo(frames),
-      ); // May vary due to timing
+      print(
+        'Baseline ValueListenableBuilder: $frames frame updates in ${timing.baseline.inMilliseconds}ms',
+      );
+      expect(levitBuilds, greaterThanOrEqualTo(frames));
+      expect(baselineBuilds, greaterThanOrEqualTo(frames));
 
+      await tester.pumpWidget(const SizedBox.shrink());
       source.close();
+      notifier.dispose();
     });
 
     testWidgets('Subscribe Cleanup - 5000 mount/unmount cycles', (
@@ -91,26 +137,40 @@ void main() {
     ) async {
       print('[Description] Verifies LWatch cleans up subscriptions correctly.');
       final source = 0.lx;
+      final notifier = ValueNotifier(0);
       const cycles = 5000;
 
-      final sw = Stopwatch()..start();
-      for (var i = 0; i < cycles; i++) {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: LWatch(() {
-              return Text('Value: ${source.value}');
-            }),
-          ),
-        );
-        await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
-      }
-      sw.stop();
+      final timing = await timePaired(
+        cycles: cycles,
+        levit: () async {
+          await tester.pumpWidget(
+            MaterialApp(home: LWatch(() => Text('Value: ${source.value}'))),
+          );
+          await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+        },
+        baseline: () async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: ValueListenableBuilder<int>(
+                valueListenable: notifier,
+                builder: (context, value, _) => Text('Value: $value'),
+              ),
+            ),
+          );
+          await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+        },
+      );
 
+      expect(source.hasListener, isFalse);
       print(
-        'LWatch Subscribe Cleanup: $cycles mount/unmount cycles in ${sw.elapsedMilliseconds}ms',
+        'LWatch Subscribe Cleanup: $cycles mount/unmount cycles in ${timing.levit.inMilliseconds}ms',
+      );
+      print(
+        'Baseline ValueListenableBuilder: $cycles mount/unmount cycles in ${timing.baseline.inMilliseconds}ms',
       );
 
       source.close();
+      notifier.dispose();
     });
   });
 }

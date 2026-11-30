@@ -11,6 +11,82 @@ class _BatchContext {
   final entries = <(LxReactive, LevitReactiveChange)>[];
 }
 
+// Pending notifiers ordered by graph depth, then by arrival.
+//
+// Each depth has its own FIFO bucket, so taking the next notifier does not scan
+// the queue. A notifier whose depth grew while queued moves to its new bucket,
+// which keeps it behind the values it now depends on.
+final class _DepthQueue {
+  final List<List<LevitReactiveNotifier>> _buckets = [];
+  final List<int> _heads = [];
+  int _min = 0;
+  int _length = 0;
+  int _highest = -1;
+
+  bool get isEmpty => _length == 0;
+
+  @pragma('vm:prefer-inline')
+  void add(LevitReactiveNotifier notifier) =>
+      _addAt(notifier, notifier._graphDepth);
+
+  void _addAt(LevitReactiveNotifier notifier, int depth) {
+    while (_buckets.length <= depth) {
+      _buckets.add(<LevitReactiveNotifier>[]);
+      _heads.add(0);
+    }
+    _buckets[depth].add(notifier);
+    if (_length == 0 || depth < _min) _min = depth;
+    if (depth > _highest) _highest = depth;
+    _length++;
+  }
+
+  /// Removes the shallowest, earliest notifier, or returns `null` when empty.
+  LevitReactiveNotifier? removeFirst() {
+    while (_length > 0) {
+      final bucket = _buckets[_min];
+      final head = _heads[_min];
+      if (head == bucket.length) {
+        _min++;
+        continue;
+      }
+      _heads[_min] = head + 1;
+      _length--;
+      final notifier = bucket[head];
+      final depth = notifier._graphDepth;
+      if (depth > _min) {
+        _addAt(notifier, depth);
+        continue;
+      }
+      return notifier;
+    }
+    return null;
+  }
+
+  /// Releases delivered notifiers once the queue has been drained.
+  ///
+  /// Draining catches listener errors, so no notifier is left undelivered.
+  void clear() {
+    assert(_length == 0, 'Cleared a queue with undelivered notifiers.');
+    for (var depth = 0; depth <= _highest; depth++) {
+      _buckets[depth].clear();
+      _heads[depth] = 0;
+    }
+    // Release storage after an unusually deep graph.
+    if (_buckets.length > 1024) {
+      _buckets.length = 0;
+      _heads.length = 0;
+    }
+    _min = 0;
+    _length = 0;
+    _highest = -1;
+  }
+}
+
+// Only the first listener error of an update reaches the writer. Later errors
+// in the same update go to the zone, so every queued notification still runs.
+void _reportFurtherListenerError(Object error, StackTrace stackTrace) =>
+    Zone.current.handleUncaughtError(error, stackTrace);
+
 class _LevitReactiveCore {
   /// Whether to capture stack traces on state changes (expensive).
   static bool captureStackTrace = false;
@@ -32,24 +108,18 @@ class _LevitReactiveCore {
     _updateFastRead();
   }
 
-  // Reuse the backing slots across batches. Drop references as they are
-  // delivered so a completed transaction never retains its observers.
-  static List<LevitReactiveNotifier?> _batchedNotifiers = List.filled(16, null);
-  static int _batchCount = 0;
+  // Reused across batches. Clearing drops references so a completed
+  // transaction never retains its observers.
+  static final _DepthQueue _batchQueue = _DepthQueue();
 
   @pragma('vm:prefer-inline')
   static void _enqueueBatched(LevitReactiveNotifier notifier) {
     if (notifier._isPendingSyncBatch) return;
     notifier._isPendingSyncBatch = true;
-    if (_batchCount == _batchedNotifiers.length) {
-      final grown = List<LevitReactiveNotifier?>.filled(_batchCount * 2, null);
-      grown.setRange(0, _batchCount, _batchedNotifiers);
-      _batchedNotifiers = grown;
-    }
-    _batchedNotifiers[_batchCount++] = notifier;
+    _batchQueue.add(notifier);
   }
 
-  static final List<LevitReactiveNotifier?> _propagationQueue = [];
+  static final _DepthQueue _propagationQueue = _DepthQueue();
 
   static bool _isPropagating = false;
 
@@ -103,54 +173,41 @@ class _LevitReactiveCore {
   }
 
   static void _flushGlobalBatch() {
-    if (_batchCount == 0) return;
+    if (_batchQueue.isEmpty) return;
 
     _batchDepth++;
     _updateFastNotify();
     try {
       // Process shallower graph nodes first, including nodes appended during
       // flush, so derived values stay glitch-free without duplicate emissions.
-      var head = 0;
-      var remaining = _batchCount;
-      while (remaining > 0) {
-        while (head < _batchCount && _batchedNotifiers[head] == null) {
-          head++;
-        }
-        if (head >= _batchCount) break;
-        var minIdx = head;
-        var minDepth = _batchedNotifiers[head]!._graphDepth;
-        if (minDepth > 0) {
-          for (var i = head + 1; i < _batchCount; i++) {
-            final candidate = _batchedNotifiers[i];
-            if (candidate != null && candidate._graphDepth < minDepth) {
-              minDepth = candidate._graphDepth;
-              minIdx = i;
-              if (minDepth == 0) break;
-            }
+      final queue = _batchQueue;
+      Object? firstError;
+      StackTrace? firstStack;
+      // A failing listener does not strand the notifiers still queued; the
+      // drain resumes and the first error is rethrown once it finishes.
+      while (true) {
+        try {
+          for (var notifier = queue.removeFirst();
+              notifier != null;
+              notifier = queue.removeFirst()) {
+            notifier._isPendingSyncBatch = false;
+            notifier._propagateNotify();
+          }
+          break;
+        } catch (error, stack) {
+          if (firstError == null) {
+            firstError = error;
+            firstStack = stack;
+          } else {
+            _reportFurtherListenerError(error, stack);
           }
         }
-        final notifier = _batchedNotifiers[minIdx]!;
-        _batchedNotifiers[minIdx] = null;
-        remaining--;
-        if (minIdx == head) head++;
-        final countBefore = _batchCount;
-        notifier._isPendingSyncBatch = false;
-        notifier._propagateNotify();
-        remaining += _batchCount - countBefore;
       }
-
-      // Clear only after all appended items were processed.
-      _batchCount = 0;
+      if (firstError != null) {
+        Error.throwWithStackTrace(firstError, firstStack!);
+      }
     } finally {
-      // Ensure pending flags are reset even when listener code throws.
-      for (var i = 0; i < _batchCount; i++) {
-        _batchedNotifiers[i]?._isPendingSyncBatch = false;
-        _batchedNotifiers[i] = null;
-      }
-      _batchCount = 0;
-      if (_batchedNotifiers.length > 4096) {
-        _batchedNotifiers = List.filled(16, null);
-      }
+      _batchQueue.clear();
       _batchDepth--;
       _updateFastNotify();
     }
@@ -442,6 +499,13 @@ class LevitReactiveNotifier {
   LevitReactiveNotifier();
 
   /// Adds a listener.
+  ///
+  /// When a listener throws and no reactive-error middleware is registered,
+  /// the rest of the update still runs: the remaining listeners and every
+  /// queued dependent are notified. The first error is then rethrown to the
+  /// code that wrote the value, and any later error from the same update is
+  /// reported to the current [Zone]. Register a [LevitReactiveMiddleware] with
+  /// `onReactiveError` to handle listener errors without throwing.
   void addListener(void Function() listener) {
     if (_disposed) return;
 
@@ -561,49 +625,43 @@ class LevitReactiveNotifier {
     _LevitReactiveCore._isPropagating = true;
     _LevitReactiveCore._updateFastNotify();
     try {
-      _notifyListeners();
+      Object? firstError;
+      StackTrace? firstStack;
+      try {
+        _notifyListeners();
+      } catch (error, stack) {
+        firstError = error;
+        firstStack = stack;
+      }
 
+      // A failing listener does not strand the notifiers still queued; the
+      // drain resumes and the first error is rethrown once it finishes.
       final queue = _LevitReactiveCore._propagationQueue;
-      if (queue.isNotEmpty) {
-        var head = 0;
-        var remaining = queue.length;
-        while (remaining > 0) {
-          while (head < queue.length && queue[head] == null) {
-            head++;
+      while (true) {
+        try {
+          for (var notifier = queue.removeFirst();
+              notifier != null;
+              notifier = queue.removeFirst()) {
+            notifier._isPendingPropagate = false; // Clear before processing
+            notifier._propagateNotify();
           }
-          if (head >= queue.length) break;
-          var minIdx = head;
-          var minDepth = queue[head]!._graphDepth;
-          if (minDepth > 0) {
-            for (var i = head + 1; i < queue.length; i++) {
-              final candidate = queue[i];
-              if (candidate != null && candidate._graphDepth < minDepth) {
-                minDepth = candidate._graphDepth;
-                minIdx = i;
-                if (minDepth == 0) break;
-              }
-            }
+          break;
+        } catch (error, stack) {
+          if (firstError == null) {
+            firstError = error;
+            firstStack = stack;
+          } else {
+            _reportFurtherListenerError(error, stack);
           }
-          final notifier = queue[minIdx]!;
-          queue[minIdx] = null;
-          remaining--;
-          if (minIdx == head) head++;
-          final lengthBefore = queue.length;
-          notifier._isPendingPropagate = false; // Clear before processing
-          notifier._propagateNotify();
-          remaining += queue.length - lengthBefore;
         }
+      }
+      if (firstError != null) {
+        Error.throwWithStackTrace(firstError, firstStack!);
       }
     } finally {
       _LevitReactiveCore._isPropagating = false;
       _LevitReactiveCore._updateFastNotify();
-      if (_LevitReactiveCore._propagationQueue.isNotEmpty) {
-        // Reset pending flags if propagation exits early.
-        for (final n in _LevitReactiveCore._propagationQueue) {
-          n?._isPendingPropagate = false;
-        }
-        _LevitReactiveCore._propagationQueue.clear();
-      }
+      _LevitReactiveCore._propagationQueue.clear();
     }
   }
 
@@ -642,11 +700,26 @@ class LevitReactiveNotifier {
 
     final length = snapshot.length;
 
-    // Skip try/catch overhead when no reactive-error middleware is registered.
+    // Without reactive-error middleware the first failure reaches the writer.
+    // One try around the loop keeps the common path free of per-listener cost.
     if (!LevitReactiveMiddleware._hasErrorMiddlewares) {
-      for (var i = 0; i < length; i++) {
-        if (_disposed) break;
-        snapshot[i]();
+      var i = 0;
+      try {
+        for (; i < length; i++) {
+          if (_disposed) return;
+          snapshot[i]();
+        }
+      } catch (_) {
+        // Deliver the remaining listeners before surfacing the failure.
+        for (i++; i < length; i++) {
+          if (_disposed) break;
+          try {
+            snapshot[i]();
+          } catch (error, stack) {
+            _reportFurtherListenerError(error, stack);
+          }
+        }
+        rethrow;
       }
       return;
     }
