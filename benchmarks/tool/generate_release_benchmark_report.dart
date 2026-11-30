@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-/// Builds and runs `lib/release_performance.dart` in native macOS AOT mode
+const _releaseTarget = 'tool/targets/release_performance.dart';
+
+/// Builds and runs the benchmark target in macOS AOT mode
 /// (diagnostics off and on in separate processes) and writes
 /// `../reports/release_benchmark_report.md`.
 Future<void> main(List<String> args) async {
@@ -24,7 +26,7 @@ Future<void> main(List<String> args) async {
       'build',
       'macos',
       '--$mode',
-      '--target=lib/release_performance.dart',
+      '--target=$_releaseTarget',
     ]);
     if (build.exitCode != 0) {
       stderr.writeln(build.stdout);
@@ -95,7 +97,7 @@ String _renderReport({
     ..writeln('Generated: ${off['timestamp']}')
     ..writeln()
     ..writeln(
-      '> Measured using `benchmarks/lib/release_performance.dart` in native '
+      '> Measured using the [release benchmark](../benchmarks/$_releaseTarget) in native '
       '`${off['mode']}` AOT mode across 3 rounds per diagnostic state '
       '(separate processes). See [`benchmarks/README.md`](../benchmarks/README.md#native-release-comparison) '
       'for methodology details.',

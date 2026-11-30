@@ -1,6 +1,6 @@
+import 'package:benchmarks/src/native_runtime/performance_monitor.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter/levit_flutter.dart';
-import 'package:benchmarks/performance_monitor.dart';
 
 void main() {
   test('each measurement session unregisters both middleware hooks', () async {

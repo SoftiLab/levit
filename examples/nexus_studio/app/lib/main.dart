@@ -17,6 +17,7 @@ Future<void> main({
   // Connect to levit_mcp in debug mode
   if (kDebugMode && enableDevTools) {
     const token = String.fromEnvironment('LEVIT_MCP_TOKEN');
+    var warnedAboutRelay = false;
     final transport = LevitWebSocketTransport.connect(
       const String.fromEnvironment(
         'LEVIT_MCP_URL',
@@ -25,9 +26,14 @@ Future<void> main({
       appId: 'nexus-studio',
       token: token.isEmpty ? null : token,
       connectionBuilder: devToolsConnectionBuilder,
-      onError: (e) => debugPrint(
-        '⚠️ levit_mcp relay not available. Running without remote monitoring.',
-      ),
+      onReady: (_) => warnedAboutRelay = false,
+      onError: (_) {
+        if (warnedAboutRelay) return;
+        warnedAboutRelay = true;
+        debugPrint(
+          'Nexus Studio app: levit_mcp relay unavailable. Retrying in the background.',
+        );
+      },
     );
 
     await LevitMonitor.attach(

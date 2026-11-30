@@ -2,14 +2,16 @@
 
 import 'dart:io';
 
-import 'package:benchmarks/benchmark_config.dart';
-import 'package:benchmarks/benchmark_discovery.dart';
-import 'package:benchmarks/benchmark_engine.dart';
-import 'package:benchmarks/benchmark_environment.dart';
-import 'package:benchmarks/runners/benchmark_reporter.dart';
+import 'package:benchmarks/src/harness/benchmark.dart';
+import 'package:benchmarks/src/harness/benchmark_config.dart';
+import 'package:benchmarks/src/harness/run_order.dart';
+import 'package:benchmarks/src/reporting/benchmark_environment.dart';
+import 'package:benchmarks/src/reporting/benchmark_reporter.dart';
+import 'package:benchmarks/src/reporting/benchmark_result.dart';
+import 'package:benchmarks/src/workloads/catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../test/headless_benchmark_runner.dart';
+import '../test_support/headless_benchmark_runner.dart';
 
 void main() {
   BenchmarkConfig.useTestProfile();
@@ -21,25 +23,19 @@ void main() {
     iterations: runner.iterations,
     warmupIterations: runner.warmupIterations,
     frameworks: Framework.values,
-    benchmarks: BenchmarkDiscovery.allBenchmarks,
+    benchmarks: BenchmarkCatalog.allBenchmarks,
     frameworkOrderRotation: true,
     includeHostName: false,
   );
   final results = <String, List<BenchmarkResult>>{};
 
   group('Benchmark report generation', () {
-    final frameworks = [...Framework.values];
-    var i = 0;
-    for (final benchmark in BenchmarkDiscovery.allBenchmarks) {
-      final offset = i % frameworks.length;
-      final rotatedFrameworks = [
-        ...frameworks.skip(offset),
-        ...frameworks.take(offset),
-      ];
-      i++;
-
+    for (final (benchmark, frameworks) in benchmarkRunOrder(
+      BenchmarkCatalog.allBenchmarks,
+      Framework.values,
+    )) {
       group(benchmark.name, () {
-        for (final framework in rotatedFrameworks) {
+        for (final framework in frameworks) {
           if (benchmark.isUI) {
             testWidgets(framework.label, (tester) async {
               final result = await runner.runUIBenchmark(

@@ -1,17 +1,18 @@
 import 'dart:convert';
 
-import 'package:benchmarks/benchmark_config.dart';
-import 'package:benchmarks/benchmark_engine.dart';
-import 'package:benchmarks/benchmarks/logic/batch_benchmark.dart';
-import 'package:benchmarks/benchmarks/logic/fan_in.dart';
-import 'package:benchmarks/benchmarks/logic/fan_out.dart';
-import 'package:benchmarks/benchmarks/logic/rapid_mutation.dart';
-import 'package:benchmarks/benchmarks/logic/scoped_di.dart';
-import 'package:benchmarks/benchmarks/ui/dynamic_grid.dart';
-import 'package:benchmarks/benchmarks/ui/large_list.dart';
-import 'package:benchmarks/benchmarks/ui/deep_tree.dart';
-import 'package:benchmarks/benchmarks/ui/animated_state.dart';
-import 'package:benchmarks/runners/benchmark_reporter.dart';
+import 'package:benchmarks/src/harness/benchmark.dart';
+import 'package:benchmarks/src/harness/benchmark_config.dart';
+import 'package:benchmarks/src/reporting/benchmark_reporter.dart';
+import 'package:benchmarks/src/reporting/benchmark_result.dart';
+import 'package:benchmarks/src/workloads/logic/batch_benchmark.dart';
+import 'package:benchmarks/src/workloads/logic/fan_in.dart';
+import 'package:benchmarks/src/workloads/logic/fan_out.dart';
+import 'package:benchmarks/src/workloads/logic/rapid_mutation.dart';
+import 'package:benchmarks/src/workloads/logic/scoped_di.dart';
+import 'package:benchmarks/src/workloads/ui/animated_state.dart';
+import 'package:benchmarks/src/workloads/ui/deep_tree.dart';
+import 'package:benchmarks/src/workloads/ui/dynamic_grid.dart';
+import 'package:benchmarks/src/workloads/ui/large_list.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

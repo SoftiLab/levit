@@ -1,5 +1,6 @@
 import 'dart:ui';
-import 'package:benchmarks/measured_frames.dart';
+
+import 'package:benchmarks/src/harness/measured_frames.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 FrameTiming frame(int vsync) => FrameTiming(

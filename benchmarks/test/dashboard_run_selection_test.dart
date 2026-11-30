@@ -1,7 +1,7 @@
-import 'package:benchmarks/benchmark_config.dart';
-import 'package:benchmarks/benchmark_engine.dart';
-import 'package:benchmarks/controllers/benchmark_controller.dart';
 import 'package:benchmarks/main.dart';
+import 'package:benchmarks/src/dashboard/benchmark_controller.dart';
+import 'package:benchmarks/src/harness/benchmark.dart';
+import 'package:benchmarks/src/harness/benchmark_config.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter/levit_flutter.dart';
@@ -15,10 +15,12 @@ void main() {
     Levit.enableAutoLinking();
     await tester.binding.setSurfaceSize(const Size(1200, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(const BenchmarkApp());
+    late AppBenchmarkController runs;
+    await tester.pumpWidget(
+      BenchmarkApp(onControllerReady: (value) => runs = value),
+    );
     await tester.pumpAndSettle();
     final runButton = find.text('Run All Benchmarks');
-    final runs = tester.element(runButton).levit.find<AppBenchmarkController>();
 
     Future<Set<double?>> finishRun() async {
       final bar = find.byType(LinearProgressIndicator);

@@ -6,6 +6,7 @@ import 'package:levit_flutter_core/levit_flutter_core.dart';
 import 'package:nexus_studio_app/controllers.dart';
 import 'package:nexus_studio_shared/shared.dart';
 import 'package:stream_channel/stream_channel.dart';
+import 'package:web_socket_channel/adapter_web_socket_channel.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:async/async.dart';
 
@@ -445,6 +446,21 @@ void main() {
       await Future.delayed(Duration.zero);
       // LxStream should emit LxError internally; just ensure no crash.
       expect(true, true);
+    });
+
+    test('local edits work when the project socket handshake fails', () async {
+      await Levit.delete<ProjectController>(force: true);
+      final offline = Levit.put(
+        () => ProjectController(
+          connector: (_) => AdapterWebSocketChannel(
+            Future.error(StateError('Server offline')),
+          ),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      offline.addNode('rect');
+      expect(offline.engine.nodes.single.type, 'rect');
     });
 
     test('color command sends bulk_color', () async {

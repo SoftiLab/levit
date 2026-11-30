@@ -158,21 +158,20 @@ class ProjectController extends LevitController {
 
   void _connect() {
     try {
-      if (_channel == null) {
-        final uri = Uri.parse('ws://localhost:8080');
-        _channel = _connectFn(uri);
-      }
+      final channel = _channel ??= _connectFn(Uri.parse('ws://localhost:8080'));
+      // Handshake errors also arrive on the stream observed below.
+      channel.ready.ignore();
 
       // Showcase: LxStream (Pillar 4)
       // Wrap WebSocket in LxStream to track connection status (Success, Error, Waiting)
-      final connection = own(LxStream(_channel!.stream.cast<String>()));
+      final connection = own(LxStream(channel.stream.cast<String>()));
 
       own(
         LxWorker(connection, (status) {
           if (status is LxSuccess<String>) {
             _handleServerMessage(jsonDecode(status.value));
-          } else if (status is LxError) {
-            // Reconnect logic or error reporting
+          } else if (status is LxError<String>) {
+            debugPrint('Project connection failed: ${status.error}');
           }
         }),
       );

@@ -59,12 +59,13 @@ scripts:
   test:browser:
     run: >-
       mkdir -p build/browser_contracts &&
+      (cd packages/core/levit_monitor && dart test -p chrome test/event/sensitive_redaction_and_transport_security_test.dart) &&
       (cd packages/kits/levit && dart compile js tool/browser_contract.dart -o ../../../build/browser_contracts/levit.js) &&
       (cd examples/async_catalog && flutter build web --release --no-web-resources-cdn) &&
       (cd examples/task_board && flutter build web --release --no-web-resources-cdn -t lib/save_upload.dart) &&
       (cd examples/scope_playground && flutter build web --release --no-web-resources-cdn -t lib/session_replacement.dart) &&
       (cd examples/field_desk && flutter build web --release --no-web-resources-cdn)
-    description: Compile browser runtime contracts and web examples
+    description: Test monitor behavior in Chrome and compile the web examples and runtime contracts
 
   test:lints:
     run: dart run scripts/check_lint_plugin.dart
