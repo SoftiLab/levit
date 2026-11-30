@@ -323,12 +323,93 @@ class ProfilePage extends StatelessWidget {
 
 ---
 
-## 5. Incremental Adoption (No Big-Bang Rewrite)
+## 5. Adopt Levit in one feature
 
-You do not need to rewrite an existing Riverpod, Bloc, Provider, or GetX app to
-adopt Levit:
+Keep the existing app’s repository on the host. Here, `OrdersHome` creates it in `initState`, passes it to `OrdersFeature(repository)` when opening the route, and disposes it when the host unmounts. The route registers only its controller with `LScopedView<OrdersController>.put(() => OrdersController(repository), …)`. The controller borrows the repository through its constructor.
 
-1. **Start at a single feature or screen boundary:** Wrap one new screen in `LScopedView.put` (or a multi-screen flow in `LScope`). Mounting `LScope` in Flutter enables auto-linking automatically unless you explicitly called `Levit.disableAutoLinking()`.
-2. **Bridge existing services in:** Pass existing repositories or clients from `Provider` / `GetIt` / `Riverpod` into your `LScope` `configure` callback via `scope.put(() => existingRepo)` (or `Levit.bindExisting` for interface aliases).
-3. **Bridge reactive values back out to legacy widgets:** Use `source.asValueListenable()` (owned via `own(...)` on your controller) whenever a third-party widget or legacy subtree expects a `ValueListenable<T>`.
-4. **Enable `levit_lints` early:** Adding [`levit_lints`](../packages/tools/levit_lints) to your root `analysis_options.yaml` catches lifecycle and scoping mistakes across mixed codebases immediately.
+<details>
+<summary>Complete Flutter example with a host-owned repository</summary>
+
+```dart
+import 'package:flutter/material.dart';
+import 'package:levit_flutter/levit_flutter.dart';
+
+void main() {
+  Levit.enableAutoLinking();
+  runApp(const MaterialApp(home: OrdersHome()));
+}
+
+class OrdersRepository implements LevitDisposable {
+  final _orders = ['Inspect the pump'];
+
+  String get nextOrder => _orders.first;
+
+  @override
+  void dispose() => _orders.clear();
+}
+
+class OrdersHome extends StatefulWidget {
+  const OrdersHome({super.key, this.createRepository = OrdersRepository.new});
+  final OrdersRepository Function() createRepository;
+
+  @override
+  State<OrdersHome> createState() => _OrdersHomeState();
+}
+
+class _OrdersHomeState extends State<OrdersHome> {
+  late final OrdersRepository repository;
+
+  @override
+  void initState() {
+    super.initState();
+    repository = widget.createRepository();
+  }
+
+  @override
+  void dispose() {
+    repository.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+          child: FilledButton(
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(builder: (_) => OrdersFeature(repository)),
+            ),
+            child: const Text('Open orders'),
+          ),
+        ),
+      );
+}
+
+class OrdersController extends LevitController {
+  OrdersController(this.repository);
+  final OrdersRepository repository;
+
+  String get nextOrder => repository.nextOrder;
+}
+
+class OrdersFeature extends StatelessWidget {
+  const OrdersFeature(this.repository, {super.key});
+  final OrdersRepository repository;
+
+  @override
+  Widget build(BuildContext context) => LScopedView<OrdersController>.put(
+        () => OrdersController(repository),
+        builder: (_, controller) => Scaffold(
+          appBar: AppBar(title: const Text('Next order')),
+          body: Center(child: Text(controller.nextOrder)),
+        ),
+      );
+}
+```
+
+</details>
+
+Run the [complete Flutter example](../packages/kits/levit_flutter/example/lib/borrowed_repository.dart) from `packages/kits/levit_flutter/example` with `flutter run -d chrome -t lib/borrowed_repository.dart`. Tap **Open orders**, go back, and open it again. The host can use the same repository across both route lifetimes. The [widget test](../packages/kits/levit_flutter/example/test/borrowed_repository_lifetime_test.dart) checks that the repository is still usable after the controller closes and is disposed exactly once when the host closes.
+
+When a feature creates its own disposable repository, register its builder in that feature’s scope so the scope can close it. Registering a host-owned `LevitDisposable` via `scope.put` would also give that scope disposal responsibility. Use constructor injection for a borrowed service. Use `bindExisting` to give an existing local singleton registration another lookup type.
+
+For widgets that expect a Flutter `ValueListenable<T>`, pass `source.asValueListenable()` and own the adapter on the controller. Enable [levit_lints](../packages/tools/levit_lints) for lifecycle and widget scoping diagnostics during migration.

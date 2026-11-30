@@ -21,14 +21,14 @@ Four ideas cover 90% of day-to-day Levit code:
 
 ## Step 1: Install & App Setup
 
-Pick the single kit package for your target:
+For the 0.1.0 preview, bootstrap the [local checkout](../README.md#installation). To install the currently published kit in an application, use the command for your target.
 
 ```bash
 # Flutter app
-flutter pub add levit_flutter:^0.1.0
+flutter pub add levit_flutter
 
 # Pure Dart (CLI, server, or shared domain package)
-dart pub add levit:^0.1.0
+dart pub add levit
 ```
 
 ### Enable auto-linking and compose your root scope

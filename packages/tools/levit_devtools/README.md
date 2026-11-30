@@ -43,31 +43,66 @@ The toolbar shows the connection state and provides **Pause**, **Refresh** and
 **Copy JSON**. The JSON export includes the current redacted snapshot. The
 inspector labels detail unavailable when an older monitor omits it.
 
-## Quick Start
+## Inspect a Flutter task
 
-Add `levit_devtools` to your app:
+Use a debug Flutter app with these three direct dependencies. For the 0.1.0 preview, follow Installation in the checkout README to build the extension and resolve the local packages. The hosted constraints below target that release.
 
 ```yaml
 dependencies:
+  flutter:
+    sdk: flutter
   levit_flutter: ^0.1.0
   levit_devtools: ^0.1.0
+  levit_monitor: ^0.1.0
 ```
 
-Attach in `main()` before `runApp` (automatically a no-op in `--release` builds):
+Use this as `lib/main.dart`. The VM Service connection supplies the inspector, and the task bridge sends progress and completion events to it. Attach both before creating controllers.
 
 ```dart
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:levit_devtools/levit_devtools.dart';
 import 'package:levit_flutter/levit_flutter.dart';
+import 'package:levit_flutter/tasks.dart';
+import 'package:levit_monitor/levit_monitor.dart';
 
 Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   Levit.enableAutoLinking();
-  await LevitDevTools.attach();
-  runApp(const MyApp());
+  if (kDebugMode) {
+    await LevitDevTools.attach();
+    LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);
+  }
+  runApp(MaterialApp(
+    home: LScopedView<ReportController>.put(
+      ReportController.new,
+      builder: (_, controller) => Scaffold(
+        body: Center(
+          child: FilledButton(
+            onPressed: controller.prepare,
+            child: const Text('Prepare report'),
+          ),
+        ),
+      ),
+    ),
+  ));
+}
+
+class ReportController extends LevitController with LevitTasksMixin {
+  Future<void> prepare() => runJoin<void>('prepare-report', (task) async {
+    task.reportProgress(0.5);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    task.throwIfCancelled();
+    task.reportProgress(1);
+  });
 }
 ```
 
-Then open **Flutter DevTools** and select the **levit_devtools** tab.
+Run the app in debug mode and tap **Prepare report**. Open Flutter DevTools using the link printed by Flutter. In **DevTools Extensions**, enable **levit_devtools** if prompted. Open its **Tasks** tab, select the group containing **prepare-report**, and select that execution. The row reads **prepare-report succeeded · 100%**. Expand the two progress events in **Task history** to see the reported values of 0.5 and 1. You can open the tab after the task finishes while the app is still running.
+
+After 0.1.0 is published, repeat this check in a fresh Flutter app with the three hosted dependencies above and no local overrides. Seeing **prepare-report** in the rendered tab verifies that the published package includes the extension.
+
+For a Dart VM session, run `dart --enable-vm-service example/example.dart` from this package in a terminal. The Dart example runs the same task and keeps the session open until you press Enter. At shutdown it detaches the task bridge before detaching the monitor.
 
 ## Composing with Other Transports
 

@@ -1,45 +1,70 @@
 # Levit
 
-Deterministic ownership and fine-grained reactivity for Dart and Flutter.
+Choose what survives navigation in a Flutter app. Levit gives state and async work an owner you can inspect and test in Flutter or pure Dart.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
 [![CodeFactor](https://www.codefactor.io/repository/github/atoumbre/levit/badge)](https://www.codefactor.io/repository/github/atoumbre/levit)
 [![codecov](https://codecov.io/gh/atoumbre/levit/graph/badge.svg?token=AESOtS4YPg)](https://codecov.io/github/atoumbre/levit)
 
-Levit is for teams whose hardest state problems are really ownership and lifecycle problems.
-It gives Dart and Flutter applications one runtime model for dependency scope, cleanup, and reactive updates, so it is easier to answer:
+## Leave an inspection while its photos are processing
 
-- What owns this dependency or controller?
-- When does it get disposed?
-- What caused this recomputation or rebuild?
-- Can the same architecture work in Flutter and pure Dart code?
+In Field Desk, leaving an inspection flushes its draft to local storage and releases the route’s subscriptions. The workspace owns the photo queue, so its jobs can finish after the page closes. These three captures follow work order FD-1042 through that transition.
 
-If you want the full architectural rationale, tradeoffs, and fit guidance, start with [`docs/WHY_LEVIT.md`](./docs/WHY_LEVIT.md).
+| Inspection | Work orders |
+| --- | --- |
+| ![Inspection FD-1042 with the entered result “Checked by field inspector” highlighted](docs/images/inspection-draft.png) | ![Field Desk’s work-order list with “2 preparing” highlighted on FD-1042](docs/images/work-order-photos.png) |
+| The inspection controller saves this result before the route closes. | Back on the list, both photos are still being prepared for the same order. |
 
-## Why Teams Choose Levit
+![Levit DevTools Tasks with the photo queue’s group and a running photo execution highlighted](docs/images/photo-task.png)
 
-- Scoped ownership: feature, route, and subtree boundaries can own their own registrations and controllers.
-- Deterministic teardown: child scopes dispose what they created when the boundary goes away.
-- Fine-grained updates: reactive reads drive focused recomputation and rebuilds instead of broad invalidation.
-- One model across Dart and Flutter: shared domain logic, services, CLI tools, and Flutter UI can follow the same rules.
-- Optional observability: add runtime telemetry only when you need diagnostics or event export.
+The selected photo execution belongs to the queue’s task group. Its details show the native resize running inside that execution. [Run the Field Desk walkthrough](examples/field_desk/README.md)
 
-Levit is most valuable once lifecycle bugs, unclear dependency boundaries, or overly broad rebuild behavior are already costing real time.
-If your app is still small enough that ownership is obvious everywhere, it may be more framework than you need.
+### Try the teardown in Task Board
+
+The smaller [save and upload example](examples/task_board/README.md#save-and-upload-workflow) puts two uploads under a screen-owned controller. Start **Save with attachments**, then cancel. The [teardown test](examples/task_board/test/save_upload_test.dart) holds an upload’s cleanup open and checks that the repository stays usable until the upload finishes unwinding.
+
+From the root of the **0.1.0 preview checkout**, use FVM to select the pinned SDK and bootstrap the local packages. Then run the example in Chrome.
+
+```sh
+fvm install
+export PATH="$PWD/.fvm/flutter_sdk/bin:$PATH"
+dart pub get
+dart run melos bootstrap
+cd examples/task_board
+flutter test test/save_upload_test.dart
+flutter run -d chrome -t lib/save_upload.dart
+```
 
 ## Installation
 
-### Flutter applications
+**Checkout preview (0.1.0).** The examples above use the packages in this repository. To try the [DevTools quick start](packages/tools/levit_devtools/README.md#inspect-a-flutter-task) in your own Flutter app, run `dart run melos run build:devtools` from the bootstrapped repository root. Add the three dependencies shown in the quick start to your app. If your app and the `levit` checkout are sibling directories, merge the following into the app’s `pubspec_overrides.yaml`, then run `flutter pub get`. Adjust the paths for a different checkout location.
 
-```bash
-flutter pub add levit_flutter:^0.1.0
+<details>
+<summary>Local overrides for the Flutter kit and DevTools</summary>
+
+```yaml
+dependency_overrides:
+  levit_flutter:
+    path: ../levit/packages/kits/levit_flutter
+  levit_dart:
+    path: ../levit/packages/kits/levit_dart
+  levit_flutter_core:
+    path: ../levit/packages/core/levit_flutter_core
+  levit_dart_core:
+    path: ../levit/packages/core/levit_dart_core
+  levit_scope:
+    path: ../levit/packages/core/levit_scope
+  levit_reactive:
+    path: ../levit/packages/core/levit_reactive
+  levit_monitor:
+    path: ../levit/packages/core/levit_monitor
+  levit_devtools:
+    path: ../levit/packages/tools/levit_devtools
 ```
 
-### Pure Dart applications (CLI, server, shared domain)
+</details>
 
-```bash
-dart pub add levit:^0.1.0
-```
+**Hosted release.** Install the currently published kit with `flutter pub add levit_flutter` for Flutter or `dart pub add levit` for pure Dart. The examples on this branch target the 0.1.0 checkout. Check the available versions on pub.dev. [Flutter kit](https://pub.dev/packages/levit_flutter) · [Dart kit](https://pub.dev/packages/levit)
 
 ## SDK compatibility
 
