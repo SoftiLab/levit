@@ -24,7 +24,7 @@ part of '../kit_library.dart';
 /// }
 /// ```
 ///
-/// {@category Loops, Timers & Selection}
+/// {@category Loops & Timers}
 mixin LevitLoopMixin on LevitController {
   /// The [LevitLoopEngine] owned by this controller.
   late final LevitLoopEngine loopEngine = own(LevitLoopEngine());

@@ -9,10 +9,10 @@
 ///   capture the nearest widget scope via [LScope.capture].
 /// * [LevitAppLifecycleMixin]: Bridges Flutter [AppLifecycleState] callbacks to
 ///   [LevitController].
-/// * [LevitLoopLifecycleMixin]: Automatically pauses and resumes
-///   [LevitLoopEngine] services with the app lifecycle.
 ///
 /// ### Additional entry points
+/// * `package:levit_flutter/utilities.dart`: Dart queries, timers, loops, and
+///   their Flutter app lifecycle integration.
 /// * `package:levit_flutter/tasks.dart`: Standalone `LevitTaskEngine`,
 ///   `LevitTaskGroup`, caching, middleware, tracking, and `LevitTaskResult`.
 /// * `package:levit_flutter/levit_testing.dart`: Isolated `LevitTestScope` and
@@ -35,20 +35,12 @@
 ///
 /// @docImport 'package:levit_dart/levit_dart.dart';
 /// @docImport 'package:levit_flutter_core/levit_flutter_core.dart';
+/// @docImport 'package:flutter/widgets.dart';
+/// @docImport 'src/lifecycle_mixins.dart';
 /// @docImport 'src/overlays.dart';
 library;
 
-import 'dart:async';
-
-import 'package:flutter/widgets.dart';
-
 export 'package:levit_dart/levit_dart.dart';
 export 'package:levit_flutter_core/levit_flutter_core.dart' hide Ls, Lx;
+export 'src/lifecycle_mixins.dart' show LevitAppLifecycleMixin;
 export 'src/overlays.dart';
-
-// Part files require these symbols at library scope for mixin constraints.
-import 'package:levit_dart/levit_dart.dart'
-    show LevitController, LevitLoopMixin;
-
-part 'src/mixins/app_lifecycle_mixin.dart';
-part 'src/mixins/lifecycle_loop_mixin.dart';

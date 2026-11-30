@@ -1,8 +1,8 @@
 /// Internal library for `levit_dart`.
 ///
 /// Public consumers should import `package:levit_dart/levit_dart.dart` (or
-/// `package:levit/levit.dart`), and opt into advanced task orchestration via
-/// `package:levit_dart/tasks.dart` (or `package:levit/tasks.dart`).
+/// `package:levit/levit.dart`). Add the kit’s `tasks.dart` for advanced task
+/// orchestration or `utilities.dart` for keyed queries, loops, and timers.
 library;
 
 import 'dart:async';
@@ -16,7 +16,6 @@ import 'utilities/isolate_bridge.dart';
 
 part 'mixins/tasks_mixin.dart';
 part 'mixins/time_mixin.dart';
-part 'mixins/selection_mixin.dart';
 part 'mixins/execution_loop_mixin.dart';
 part 'utilities/task_engine_models.dart';
 part 'utilities/task_group.dart';

@@ -46,6 +46,9 @@ extension LevitDependencyInspection on LevitStateSnapshot {
     }
     for (final v in variables.values) {
       node('reactive:${v.id}', 'reactive', v.name, reactiveId: v.id);
+      if (v.ownerView case final owner?) {
+        node(v.ownerNodeId, 'view', owner.label);
+      }
       for (final view in v.views.entries) {
         node('view:${view.key}', 'view', view.value);
       }
@@ -63,7 +66,10 @@ extension LevitDependencyInspection on LevitStateSnapshot {
       }
       for (final v in variables.values) {
         final id = 'reactive:${v.id}';
-        edge('registration:${v.ownerId}', id, 'owns');
+        if (v.ownerView != null) {
+          edge('scope:${v.scopeId}', v.ownerNodeId, 'owns');
+        }
+        edge(v.ownerNodeId, id, 'owns');
         if (v.workerSourceId case final int source) {
           edge(id, 'reactive:$source', 'observes');
         }

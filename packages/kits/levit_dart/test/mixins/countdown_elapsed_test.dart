@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:fake_async/fake_async.dart';
 import 'package:levit_dart/levit_dart.dart';
+import 'package:levit_dart/utilities.dart';
 import 'package:test/test.dart';
 
 LevitCountdown countdown(

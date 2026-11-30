@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:levit_dart/tasks.dart';
 import 'package:test/test.dart';
 
+String _process(String input, LevitIsolateTaskContext ctx) => 'private result';
+
 void main() {
   test('one bridge captures distinct executions across engines until detached',
       () async {
@@ -31,7 +33,7 @@ void main() {
         id: 'same',
         retryPolicy: LevitRetryPolicy(
             shouldRetry: (_, __) => true, initialDelay: Duration.zero));
-    await second.schedule((_) => 42, id: 'same');
+    await second.scheduleIsolate(_process, 'private input', id: 'same');
     expect(events.map((e) => e['executionId']).toSet().length, 2);
     expect(events.map((e) => e['transition']), [
       'queued',
@@ -41,8 +43,17 @@ void main() {
       'finished',
       'queued',
       'started',
+      'isolateStarted',
+      'isolateFinished',
       'finished'
     ]);
+    final exit =
+        events.singleWhere((e) => e['transition'] == 'isolateFinished');
+    expect(exit['isolateActivityVersion'], 1);
+    expect(exit['isolateStep'], 1);
+    expect(exit['isolateOutcome'], 'succeeded');
+    expect(exit['isolateDurationUs'], isNonNegative);
+    expect(exit.containsKey('outcome'), isFalse);
     expect(events.map((e) => e['attempt']).toList().sublist(0, 5),
         [0, 1, 2, 2, 2]);
     expect(events.toString(), isNot(contains('private')));

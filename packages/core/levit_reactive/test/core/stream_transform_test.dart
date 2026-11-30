@@ -67,7 +67,7 @@ void main() {
       var updateCount = 0;
       final distinct = stream.distinct();
       distinct.addListener(() {
-        if (distinct.status.hasValue) updateCount++;
+        if (distinct.isSuccess) updateCount++;
       });
       // Listener already added above, so stream is active!
 
@@ -94,7 +94,9 @@ void main() {
 
       final values = <int>[];
       flattened.addListener(() {
-        if (flattened.status.hasValue) values.add(flattened.value.valueOrNull!);
+        if (flattened.status case LxSuccess<int>(:final value)) {
+          values.add(value);
+        }
       });
       // Listener added above.
 

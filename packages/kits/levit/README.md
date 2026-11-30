@@ -18,9 +18,10 @@ kit keeps observability opt-in.
 
 | Entry point | Provides |
 | :-- | :-- |
-| `package:levit/levit.dart` | `Levit` facade, hierarchical `LevitScope`, `LevitController`, `LevitStore` / `LevitAsyncStore`, reactive values (`LxVar`, `LxComputed`, `LxFuture`, `LxStream`, `LxWorker`, collections), `LevitAsyncMap`, and controller mixins (`LevitTasksMixin`, `LevitReactiveTasksMixin`, `LevitTimeMixin`, `LevitSelectionMixin`, `LevitLoopMixin`). |
-| `package:levit/tasks.dart` | Advanced task orchestration types: `LevitTaskGroup`, `LevitRetryPolicy`, `LevitTaskMiddleware`, `LevitTaskTracker`, and task cache/engine APIs. |
-| `package:levit/levit_testing.dart` | `LevitTestScope` for isolated store overrides, explicit async tracking (`track` / `settle`), and awaited teardown. |
+| `package:levit/levit.dart` | Scopes, controllers, stores, reactive state, `LevitTasksMixin`, `LevitReactiveTasksMixin`, and `LevitRetryPolicy`. |
+| `package:levit/utilities.dart` | Keyed queries (`LevitAsyncMap`, `LevitAsyncMapEntry`), managed loops (`LevitLoopEngine`, `LevitLoopService`, `LevitLoopMixin`), and timers (`LevitTimeMixin`, `LevitCountdown`). |
+| `package:levit/tasks.dart` | Standalone `LevitTaskEngine`, groups, isolates, caching, middleware, telemetry, and history (`LevitTaskTracker`, `LevitTaskExecutionSummary`). |
+| `package:levit/levit_testing.dart` | Default kit plus `LevitTestScope` for isolated overrides, async tracking, and awaited teardown. |
 
 ## Getting Started
 

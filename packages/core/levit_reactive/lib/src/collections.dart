@@ -14,7 +14,7 @@ part of 'reactive_library.dart';
 ///
 /// {@category Reactive State}
 class LxList<E> extends LxVar<List<E>>
-    with _PreciseCollection<List<E>, E>
+    with _PreciseCollection<List<E>>, _CollectionWithEntries<List<E>, E>
     implements List<E> {
   /// Creates a reactive list.
   ///
@@ -42,7 +42,7 @@ class LxList<E> extends LxVar<List<E>>
   @override
   bool _existsAt(Object? index) => index is int && index >= 0 && index < _count;
   @override
-  Object? _valueAt(Object? index) =>
+  E? _valueAt(Object? index) =>
       index is int && index >= 0 && index < _count ? _value[index] : null;
   @override
   _Element _element(Object? index) =>
@@ -434,15 +434,19 @@ class _ListIndexMap<E> extends UnmodifiableMapBase<int, E> {
 /// ```
 ///
 /// {@category Reactive State}
-class LxMap<K, V> extends LxVar<Map<K, V>>
-    with _PreciseCollection<Map<K, V>, V>
+class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
+    with _CollectionWithEntries<Map<K, V>, V>
     implements Map<K, V> {
   /// Creates a reactive map.
   ///
   /// Backed by [initial] if provided, otherwise an empty map.
   LxMap({Map<K, V>? initial, String? name, bool isSensitive = false})
-      : _defaultBacking = initial == null,
-        super(initial ?? <K, V>{}, name: name, isSensitive: isSensitive);
+      : super(
+          initial ?? <K, V>{},
+          defaultBacking: initial == null,
+          name: name,
+          isSensitive: isSensitive,
+        );
 
   /// Creates an [LxMap] from an existing [Map].
   factory LxMap.from(
@@ -454,27 +458,13 @@ class LxMap<K, V> extends LxVar<Map<K, V>>
       .._value.addAll(other);
   }
 
-  bool _defaultBacking;
-  @override
-  bool get _standardAddresses => _defaultBacking;
   @override
   int get _count => _value.length;
   Iterable<Object?> get _orderedKeys => _value.keys;
   @override
   bool _existsAt(Object? key) => _value.containsKey(key);
   @override
-  Object? _valueAt(Object? key) => _value[key];
-  @override
-  _Element _element(Object? key) => (
-        exists: _value.containsKey(key),
-        value: _value[key],
-      );
-
-  @override
-  void _setValueInternal(Map<K, V> val, {bool notifyListeners = true}) {
-    if (!identical(val, _value)) _defaultBacking = false;
-    super._setValueInternal(val, notifyListeners: notifyListeners);
-  }
+  V? _valueAt(Object? key) => _value[key];
 
   /// Observes one key without owning its value.
   LxMapEntry<V> entry(K key) => LxMapEntry._(this, key);
@@ -621,97 +611,85 @@ class LxMap<K, V> extends LxVar<Map<K, V>>
 
 /// A reactive set that notifies observers on modification.
 ///
-/// [LxSet] implements [Set] and intercepts all mutating operations
-/// (add, remove, etc.) to trigger reactive updates.
+/// A reactive read of [contains] observes membership of the queried element.
+/// Iterating the set observes its contents as a whole. Lazy iterables and
+/// [cast] views follow the current backing set when [value] is replaced.
 ///
 /// {@category Reactive State}
-class LxSet<E> extends LxVar<Set<E>> implements Set<E> {
+class LxSet<E> extends _KeyedCollection<Set<E>> implements Set<E> {
   /// Creates a reactive set.
   ///
   /// Backed by [initial] if provided, otherwise an empty set.
   LxSet({Set<E>? initial, String? name, bool isSensitive = false})
-      : super(initial ?? <E>{}, name: name, isSensitive: isSensitive);
+      : super(
+          initial ?? <E>{},
+          defaultBacking: initial == null,
+          name: name,
+          isSensitive: isSensitive,
+        );
 
   /// Creates an [LxSet] from an existing [Iterable].
-  factory LxSet.from(
+  LxSet.from(
     Iterable<E> elements, {
     String? name,
     bool isSensitive = false,
-  }) {
-    return LxSet<E>(
-      initial: Set<E>.from(elements),
-      name: name,
-      isSensitive: isSensitive,
-    );
+  }) : super(
+          Set<E>.from(elements),
+          defaultBacking: true,
+          name: name,
+          isSensitive: isSensitive,
+        );
+
+  @override
+  bool _sample(_ReadKind kind, Object? element) {
+    assert(kind == _ReadKind.membership);
+    return _value.contains(element);
   }
 
   @override
   bool add(E value) {
     final result = _value.add(value);
-    if (result) refresh();
+    if (result) _changed(address: value, single: true);
     return result;
   }
 
   @override
-  void addAll(Iterable<E> elements) {
-    try {
-      _value.addAll(elements);
-    } finally {
-      refresh();
-    }
-  }
+  void addAll(Iterable<E> elements) => mutate((set) => set.addAll(elements));
 
   @override
   bool remove(Object? value) {
     final result = _value.remove(value);
-    if (result) refresh();
+    if (result) _changed(address: value, single: true);
     return result;
   }
 
   @override
-  void removeWhere(bool Function(E) test) {
-    try {
-      _value.removeWhere(test);
-    } finally {
-      refresh();
-    }
-  }
+  void removeWhere(bool Function(E) test) =>
+      mutate((set) => set.removeWhere(test));
 
   @override
-  void retainWhere(bool Function(E) test) {
-    try {
-      _value.retainWhere(test);
-    } finally {
-      refresh();
-    }
-  }
+  void retainWhere(bool Function(E) test) =>
+      mutate((set) => set.retainWhere(test));
 
   @override
-  void removeAll(Iterable<Object?> elements) {
-    try {
-      _value.removeAll(elements);
-    } finally {
-      refresh();
-    }
-  }
+  void removeAll(Iterable<Object?> elements) =>
+      mutate((set) => set.removeAll(elements));
 
   @override
-  void retainAll(Iterable<Object?> elements) {
-    try {
-      _value.retainAll(elements);
-    } finally {
-      refresh();
-    }
-  }
+  void retainAll(Iterable<Object?> elements) =>
+      mutate((set) => set.retainAll(elements));
 
   @override
   void clear() {
     _value.clear();
-    refresh();
+    _changed();
   }
 
   @override
-  bool contains(Object? value) => this.value.contains(value);
+  bool contains(Object? value) {
+    _observe(_ReadKind.membership, value);
+    return _value.contains(value);
+  }
 
   @override
   bool containsAll(Iterable<Object?> other) => value.containsAll(other);
@@ -749,17 +727,23 @@ class LxSet<E> extends LxVar<Set<E>> implements Set<E> {
   @override
   E get single => value.single;
 
-  @override
-  Iterable<E> where(bool Function(E) test) => value.where(test);
+  // Observe both creation and iteration of a retained view.
+  Iterable<E> get _iterableView {
+    value;
+    return UnmodifiableSetView<E>(this);
+  }
 
   @override
-  Iterable<T> whereType<T>() => value.whereType<T>();
+  Iterable<E> where(bool Function(E) test) => _iterableView.where(test);
 
   @override
-  Iterable<T> map<T>(T Function(E) f) => value.map(f);
+  Iterable<T> whereType<T>() => _iterableView.whereType<T>();
 
   @override
-  Iterable<T> expand<T>(Iterable<T> Function(E) f) => value.expand(f);
+  Iterable<T> map<T>(T Function(E) f) => _iterableView.map(f);
+
+  @override
+  Iterable<T> expand<T>(Iterable<T> Function(E) f) => _iterableView.expand(f);
 
   @override
   void forEach(void Function(E) f) => value.forEach(f);
@@ -768,16 +752,16 @@ class LxSet<E> extends LxVar<Set<E>> implements Set<E> {
   String join([String separator = '']) => value.join(separator);
 
   @override
-  Iterable<E> skip(int count) => value.skip(count);
+  Iterable<E> skip(int count) => _iterableView.skip(count);
 
   @override
-  Iterable<E> skipWhile(bool Function(E) test) => value.skipWhile(test);
+  Iterable<E> skipWhile(bool Function(E) test) => _iterableView.skipWhile(test);
 
   @override
-  Iterable<E> take(int count) => value.take(count);
+  Iterable<E> take(int count) => _iterableView.take(count);
 
   @override
-  Iterable<E> takeWhile(bool Function(E) test) => value.takeWhile(test);
+  Iterable<E> takeWhile(bool Function(E) test) => _iterableView.takeWhile(test);
 
   @override
   List<E> toList({bool growable = true}) => value.toList(growable: growable);
@@ -814,27 +798,34 @@ class LxSet<E> extends LxVar<Set<E>> implements Set<E> {
       value.singleWhere(test, orElse: orElse);
 
   @override
-  Iterable<E> followedBy(Iterable<E> other) => value.followedBy(other);
+  Iterable<E> followedBy(Iterable<E> other) => _iterableView.followedBy(other);
 
   @override
-  Set<R> cast<R>() => value.cast<R>();
+  Set<R> cast<R>() => Set.castFrom<E, R>(this, newSet: _emptyCastSet);
+
+  // The SDK cast view requests a fresh set for toSet and set algebra.
+  // Preserve the backing's cast semantics, including identity and ordering.
+  Set<R> _emptyCastSet<R>() =>
+      _standardAddresses ? <R>{} : _value.difference(_value).cast<R>().toSet();
 
   /// Replaces all elements with [elements] in a single notification.
   void assign(Iterable<E> elements) {
     if (identical(elements, this) || identical(elements, _value)) return;
     final copy = List<E>.of(elements);
-    _value
-      ..clear()
-      ..addAll(copy);
-    refresh();
+    mutate(
+      (set) => set
+        ..clear()
+        ..addAll(copy),
+    );
   }
 
   /// Replaces the set with a single [element].
   void assignOne(E element) {
-    _value
-      ..clear()
-      ..add(element);
-    refresh();
+    mutate(
+      (set) => set
+        ..clear()
+        ..add(element),
+    );
   }
 }
 

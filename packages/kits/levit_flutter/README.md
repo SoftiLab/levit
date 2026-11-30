@@ -15,9 +15,10 @@ helpers behind one entry point while keeping `levit_monitor` opt-in.
 
 | Entry point | Provides |
 | :-- | :-- |
-| `package:levit_flutter/levit_flutter.dart` | Scopes (`LScope`, `LAsyncScope`, `LRouteScope`, `LevitScopeLifecycleController`), views & builders (`LWatch`, `LBuilder`, `LSelectorBuilder`, `LStatusBuilder`, `LView`, `LScopedView`), `asValueListenable()`, `showLevitDialog` / `showLevitModalBottomSheet`, `LevitAppLifecycleMixin`, `LevitLoopLifecycleMixin`, plus the full `levit_dart` runtime (`LevitController`, `LevitStore`, reactives, `LevitAsyncMap`, task/time/selection/loop mixins). |
-| `package:levit_flutter/tasks.dart` | Advanced task orchestration types: `LevitTaskGroup`, `LevitRetryPolicy`, `LevitTaskMiddleware`, and `LevitTaskTracker`. |
-| `package:levit_flutter/levit_testing.dart` | `LevitTestScope` for isolated store overrides, async tracking, and awaited teardown in tests. |
+| `package:levit_flutter/levit_flutter.dart` | Scopes, controllers, stores, reactive state, `LevitTasksMixin`, `LevitReactiveTasksMixin`, and `LevitRetryPolicy`. Adds scope widgets, reactive views and builders, scoped overlays, `asValueListenable()`, and `LevitAppLifecycleMixin`. |
+| `package:levit_flutter/utilities.dart` | Keyed queries (`LevitAsyncMap`, `LevitAsyncMapEntry`), managed loops (`LevitLoopEngine`, `LevitLoopService`, `LevitLoopMixin`), and timers (`LevitTimeMixin`, `LevitCountdown`). Includes `LevitLoopLifecycleMixin` for pausing and resuming loops with the app. |
+| `package:levit_flutter/tasks.dart` | Standalone `LevitTaskEngine`, groups, isolates, caching, middleware, telemetry, and history (`LevitTaskTracker`, `LevitTaskExecutionSummary`). |
+| `package:levit_flutter/levit_testing.dart` | Default kit plus `LevitTestScope` for isolated overrides, async tracking, and awaited teardown. The harness initializes the Flutter disposal adapter. |
 
 ## Getting Started
 

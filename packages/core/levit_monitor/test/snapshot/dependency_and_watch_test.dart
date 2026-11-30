@@ -9,6 +9,42 @@ LevitEventEnvelope event(int seq, String type, Map<String, dynamic> fields) =>
         {'sessionId': 'app', 'seq': seq, 'type': type, ...fields});
 
 void main() {
+  test(
+      'a mounted route owns its signal through reconnect and scope replacement',
+      () {
+    final state = LevitStateSnapshot();
+    const view = 'view:LAsyncRouteScope#12';
+    expect(
+        LevitReactiveModel.nodeForOwnerPath('view::LAsyncRouteScope#12'), view);
+    expect(LevitReactiveModel.nodeForOwnerPath('2:InspectionController'),
+        'registration:2:InspectionController');
+    state.applyEnvelope(
+        event(1, 'scope_create', {'scopeId': 2, 'scopeName': 'Inspection'}));
+    state.applyEnvelope(event(2, 'reactive_init', {
+      'reactiveId': '7',
+      'name': 'routeVisibility',
+      'ownerId': 'view:2:LAsyncRouteScope#12',
+    }));
+    final restored = LevitStateSnapshot()
+      ..applyEnvelope(event(3, 'snapshot', {'state': state.toJson()}));
+    List<String> related(String id) =>
+        (restored.inspectDependencies(anchor: id)['nodes'] as List)
+            .map((n) => n['id'] as String)
+            .toList();
+    expect(related('scope:2'), [view]);
+    expect(related(view), unorderedEquals(['scope:2', 'reactive:7']));
+    expect(related('reactive:7'), [view]);
+    restored.applyEnvelope(event(4, 'scope_dispose', {'scopeId': 2}));
+    expect(related(view), ['reactive:7']);
+    restored.applyEnvelope(
+        event(5, 'scope_create', {'scopeId': 3, 'scopeName': 'Inspection'}));
+    restored.applyEnvelope(event(6, 'reactive_metadata',
+        {'reactiveId': '7', 'ownerId': 'view:3:LAsyncRouteScope#12'}));
+    expect(related(view), unorderedEquals(['scope:3', 'reactive:7']));
+    restored.applyEnvelope(event(7, 'reactive_dispose', {'reactiveId': '7'}));
+    expect(related('scope:3'), isEmpty);
+    expect(() => related(view), throwsStateError);
+  });
   const id = {'reactiveId': '7', 'name': 'progress'};
   final view = {
     'id': 12,

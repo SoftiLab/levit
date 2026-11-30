@@ -53,4 +53,4 @@ LStatusBuilder<User>(
 - Check `status.hasLastValue` to distinguish "no prior data" from a successful `null`.
 - Construct custom transitions with `.fromPrevious` or `.retained`.
 - **Flutter `ValueListenable` interop**: `source.asValueListenable()` — retain/own the adapter outside `build`; disposing the adapter unsubscribes without closing `source`.
-- **Kit helpers (`levit_flutter`)**: `LevitAppLifecycleMixin`, `LevitLoopLifecycleMixin`, `showLevitDialog`, `showLevitModalBottomSheet`.
+- **Kit helpers (`levit_flutter`)**: `LevitAppLifecycleMixin`, `showLevitDialog`, `showLevitModalBottomSheet`. Add `package:levit_flutter/utilities.dart` for `LevitLoopLifecycleMixin`.

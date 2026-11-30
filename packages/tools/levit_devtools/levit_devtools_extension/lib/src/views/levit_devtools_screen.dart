@@ -132,7 +132,7 @@ class LevitDevToolsScreen extends LScopedView<LevitInspectorController> {
 
 class _InspectorTabBar extends LView<LevitInspectorController> {
   const _InspectorTabBar();
-  static const tabs = ['Scope explorer', 'Tasks', 'Diagnostics', 'Timeline'];
+  static const tabs = ['State Explorer', 'Tasks', 'Diagnostics', 'Timeline'];
 
   @override
   Widget buildView(BuildContext context, LevitInspectorController c) {

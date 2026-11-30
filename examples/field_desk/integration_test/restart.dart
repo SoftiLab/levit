@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'photo_fixture.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:field_desk/main.dart';
@@ -26,12 +27,18 @@ Future<void> main() async {
       }
     }
 
+    Future<void> tap(Finder target) async {
+      await wait(target.hitTestable());
+      await ui.tap(target.hitTestable());
+      await ui.pump(const Duration(milliseconds: 400));
+    }
+
     final first = find.text(seedOrders.first.title);
     await wait(first);
     if (find.text('Debug lab').evaluate().isNotEmpty) {
       throw StateError('Debug lab in release');
     }
-    await ui.tap(first);
+    await tap(first);
     await wait(find.text('Inspection result'));
     final editor = find
         .text('Inspection result')
@@ -45,8 +52,38 @@ Future<void> main() async {
         note: 'Retained across restart',
       );
       await editor.flush();
+      final held = HeldEvidencePhoto('pump.png');
+      final jobs = editor.photos.enqueue(editor.orderId, [
+        held,
+        evidencePhoto('meter.png'),
+      ]);
+      await held.started.future;
+      await tap(find.byTooltip('Back'));
+      await wait(find.text(seedOrders[1].title));
+      await tap(find.text(seedOrders[1].title));
+      await wait(find.text('Inspection · ${seedOrders[1].id}'));
+      if (!editor.isClosed) {
+        throw StateError('First inspection is still mounted');
+      }
+      held.release.complete();
+      for (final job in jobs) {
+        final problem = await job.attempt;
+        if (problem != null) throw StateError(problem);
+      }
+      if ((await repo.filesFor([seedOrders[1].id])).values.single.isNotEmpty) {
+        throw StateError('Photo followed navigation to the other order');
+      }
       await repo.delete(seedOrders.last.id);
     } else {
+      final files = (await repo.filesFor([editor.orderId])).values.single;
+      final report = await repo.reportOrder(editor.orderId, {
+        for (final f in files) f.id: f.name,
+      });
+      if (report.attachments.map((a) => a.name).join(',') !=
+              'pump.jpg,meter.jpg' ||
+          report.attachments.any((a) => !a.content.startsWith('/9j/'))) {
+        throw StateError('Lost optimized evidence');
+      }
       if (editor.draft().result != 'Restart inspection' ||
           editor.privateNote() != 'Retained across restart') {
         throw StateError('Lost draft');

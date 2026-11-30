@@ -17,6 +17,8 @@ scope (lifetime) -> controller / store (owner) -> reactive state -> Flutter bind
 2. **Import kits, not core packages** in application code:
    - Flutter apps: `package:levit_flutter/levit_flutter.dart`
    - Pure Dart apps: `package:levit/levit.dart`
+   - Keyed async maps, managed loops and timers: add the kit’s `utilities.dart`. Flutter lifecycle-aware loops use `package:levit_flutter/utilities.dart`.
+   - Tests: use the kit’s `levit_testing.dart` and add `utilities.dart` when needed.
    - Advanced task engines/groups/cache/middleware (opt-in): `package:levit_flutter/tasks.dart` or `package:levit/tasks.dart`
 3. **Bootstrap Flutter auto-linking once:** Call `Levit.enableAutoLinking();` in `main()` before `runApp(...)`. Still call `own(...)` explicitly for non-reactive resources (timers, streams, `TextEditingController`) and any reactive created outside controller initialization.
 4. **Resolve via `context.levit.find<T>()` in Flutter widgets** — never bare `Levit.find<T>()` when an `LScope` or `LScopedView` is in the widget tree.

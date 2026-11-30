@@ -25,6 +25,12 @@ void main() {
         ],
       );
       await repo.save(order, 'private reading');
+      await repo.addAttachment(
+        order.id,
+        order.attachments.single,
+        await repo.reservePositions(order.id, 1),
+        photo: false,
+      );
       final report = encodeReport([order]);
       expect(report, isNot(contains('private reading')));
       expect((await repo.importReport(report)).skipped, 1);
@@ -38,7 +44,10 @@ void main() {
       expect(await repo.note(order.id), 'private reading');
       await repo.delete(order.id);
       expect((await repo.importReport(report)).added, 1);
-      expect((await repo.get(order.id)).toJson(), order.toJson());
+      expect(
+        (await repo.reportOrder(order.id, {'a1': 'gauge.bin'})).toJson(),
+        order.toJson(),
+      );
       expect(await repo.note(order.id), '');
     },
   );

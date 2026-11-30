@@ -144,6 +144,53 @@ void main() {
     );
 
     test(
+      'task inspection filters live workers by owner without a group tree',
+      () async {
+        void emit(int seq, String transition, String owner) {
+          store.applyEnvelope(
+            'field',
+            LevitEventEnvelope({
+              'seq': seq,
+              'type': 'custom',
+              'namespace': 'levit.tasks',
+              'name': 'transition',
+              'attributes': {
+                'ownerPath': owner,
+                'taskId': 'resize',
+                'executionId': owner,
+                'attempt': 1,
+                'isolateStep': 1,
+                'isolateActivityVersion': 1,
+                'transition': transition,
+              },
+            }),
+          );
+        }
+
+        Future<List<dynamic>> active([String? owner]) async {
+          final result = await connection.callTool(
+            CallToolRequest(
+              name: 'inspect_task_tree',
+              arguments: {if (owner != null) 'ownerPath': owner},
+            ),
+          );
+          return _decodeToolJson(result)['activeIsolates'] as List<dynamic>;
+        }
+
+        emit(1, 'isolateStarted', 'uploads');
+        emit(2, 'isolateStarted', 'thumbnails');
+        expect((await active()).map((e) => e['executionId']), [
+          'uploads',
+          'thumbnails',
+        ]);
+        expect((await active('uploads')).single['isolateStep'], 1);
+        emit(3, 'isolateFinished', 'uploads');
+        expect(await active('uploads'), isEmpty);
+        expect((await active()).single['executionId'], 'thumbnails');
+      },
+    );
+
+    test(
       'watch IDs remain local to their session across relay reconnects',
       () async {
         final state =
@@ -428,6 +475,7 @@ void main() {
           ),
         );
         expect(allTasks['count'], 1);
+        expect(allTasks['activeIsolates'], isNull);
 
         final ownerTask = _decodeToolJson(
           await connection.callTool(

@@ -165,6 +165,83 @@ FakeDevToolsClient _buildInteractiveClient() {
 void main() {
   group('LevitDevTools interactive workflows', () {
     testWidgets(
+        'collection and item details follow selection, live writes and removals',
+        (tester) async {
+      tester.view.physicalSize = const Size(1400, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = FakeDevToolsClient(
+          snapshotResult: const LevitRemoteSnapshotResult(
+        attached: true,
+        snapshot: {
+          'sessionId': 'test',
+          'inspectionVersion': 1,
+          'reactiveDetailsVersion': 1,
+          'variables': [
+            {
+              'id': 7,
+              'name': 'parts',
+              'reactiveKind': 'map',
+              'structuredValue': {
+                'value': {
+                  'seal': ['small', null],
+                  'pump': true
+                }
+              }
+            },
+          ],
+        },
+      ));
+      addTearDown(client.dispose);
+      await tester
+          .pumpWidget(MaterialApp(home: LevitDevToolsScreen(client: client)));
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      final seal = find.byKey(const ValueKey('reactive:7/key:seal'));
+      expect(find.text('State Explorer'), findsOneWidget);
+      expect(find.text('2 items in preview'), findsOneWidget);
+      expect(seal, findsNothing);
+      await tap(find.byTooltip('Expand parts'));
+      await tap(seal);
+      expect(find.text('Collection events'), findsOneWidget);
+      expect(find.text('Add watch'), findsNothing);
+      expect(find.text('Owner'), findsNothing);
+      expect(find.text('Contains'), findsNothing);
+      await tap(find.byTooltip('Expand seal'));
+      await tap(find.byKey(const ValueKey('reactive:7/key:seal/index:0')));
+      expect(find.text('"small"'), findsOneWidget);
+      void publish(int seq, List<String> values) {
+        client.eventStream.add(LevitEventEnvelope({
+          'sessionId': 'test',
+          'seq': seq,
+          'type': 'state_change',
+          'category': 'state',
+          'timestamp': '2026-11-26T00:00:00Z',
+          'reactiveId': '7',
+          'structuredValue': {
+            'value': {'seal': values}
+          },
+        }));
+      }
+
+      publish(1, ['large']);
+      await tester.pumpAndSettle();
+      expect(find.text('"large"'), findsOneWidget);
+      await tap(find.widgetWithText(TextButton, 'parts'));
+      await tap(find.byKey(const ValueKey('reactive:7/key:seal/index:0')));
+      publish(2, []);
+      await tester.pumpAndSettle();
+      expect(find.text('This object is no longer present.'), findsOneWidget);
+      expect(find.text('"large"'), findsNothing);
+    });
+
+    testWidgets(
       'displays connection error and copies attach snippet when unattached',
       (tester) async {
         String? copiedText;
@@ -346,7 +423,7 @@ void main() {
       await tester.tap(find.byTooltip('Close watches'));
       await tester.pumpAndSettle();
       expect(find.text('109'), findsOneWidget);
-      await tester.tap(find.text('Ownership tree').first);
+      await tester.tap(find.text('State tree').first);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('reactive:11')), findsOneWidget);
       expect(find.byKey(const ValueKey('reactive:10')), findsNothing);

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter/levit_flutter.dart';
+import 'package:levit_flutter/utilities.dart';
 
 class _LifecycleProbeController extends LevitController
     with LevitAppLifecycleMixin {

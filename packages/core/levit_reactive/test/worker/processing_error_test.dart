@@ -57,12 +57,13 @@ void main() {
       expect(await completer.future, 'Async Error');
     });
 
-    test('catches sync errors via watchTrue', () {
+    test('catches sync errors via watching true', () {
       final s = false.lx;
       dynamic caughtError;
 
-      LxWorker.watchTrue(
+      LxWorker.watchValue(
         s,
+        true,
         () => throw 'True Error',
         onProcessingError: (e, s) => caughtError = e,
       );

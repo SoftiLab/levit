@@ -24,6 +24,8 @@ This package owns:
 Dependency injection lives in `levit_scope`; Flutter bindings live in
 `levit_flutter_core` and `levit_flutter`.
 
+Use `source.isSuccess` or `status is LxSuccess<T>` for the current result. Use `hasLastValue` to render retained data, including null. A boolean `LxWorker.watchValue(source, true, callback)` runs for each matching notification, including `refresh()`.
+
 ## Getting Started
 
 ```yaml
@@ -113,12 +115,18 @@ async computed transitions do this automatically).
 
 ## Collection Entries
 
+Use `selected.contains(id)` inside a reactive computation to observe one set
+member. Adding or removing a different ID leaves that computation idle.
+Iterating an `LxSet` observes the whole set. Cached lazy iterables and cast
+views follow replacements of the backing set, and writes through a cast view
+notify the original set's observers.
+
 Read `favorites[id]` or pass `favorites.entry(id)` to observe a single key
 (`entry.exists` distinguishes a missing key from a present `null`). A list entry
 follows a position through insertions/removals; use a keyed map when identity
 must survive reordering. Collections borrow their contents—removing an item
 does not close it. For keyed task-backed queries with automatic caching and
-eviction, use `LevitAsyncMap` in `levit_dart` / `levit`.
+eviction, import `LevitAsyncMap` from your kit’s `utilities.dart`.
 
 ## Asynchronous Lifetimes & Diagnostics
 

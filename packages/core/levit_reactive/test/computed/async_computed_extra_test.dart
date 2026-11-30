@@ -18,7 +18,7 @@ void main() {
         await Future.delayed(Duration(milliseconds: 50));
 
         expect(c.isSuccess, true);
-        expect(c.hasValue, true);
+        expect(c.isSuccess, true);
         expect(c.valueOrNull, 42);
 
         expect(c.toString(), contains('LxSuccess'));

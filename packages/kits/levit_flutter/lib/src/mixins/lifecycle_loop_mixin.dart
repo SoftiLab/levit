@@ -1,4 +1,4 @@
-part of '../../levit_flutter.dart';
+part of '../lifecycle_mixins.dart';
 
 /// A mixin that synchronizes [LevitLoopEngine] services with the Flutter
 /// application lifecycle.
@@ -18,6 +18,9 @@ part of '../../levit_flutter.dart';
 /// Requires [LevitLoopMixin].
 ///
 /// ```dart
+/// import 'package:levit_flutter/levit_flutter.dart';
+/// import 'package:levit_flutter/utilities.dart';
+///
 /// class TelemetryController extends LevitController
 ///     with LevitLoopMixin, LevitLoopLifecycleMixin {
 ///   @override

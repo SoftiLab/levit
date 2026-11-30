@@ -7,15 +7,16 @@
 
 ## Purpose & Scope
 
-`levit_dart` adds controller-owned operational utilities on top of
-`levit_dart_core`:
+`levit_dart` adds controller-owned work to `levit_dart_core`. Choose the entry points your feature uses.
 
-- Structured task orchestration (`LevitTaskEngine`, `LevitTaskGroup`,
-  `LevitTasksMixin`, `LevitReactiveTasksMixin`, `LevitRetryPolicy`).
-- Keyed task-backed queries (`LevitAsyncMap`).
-- Managed periodic/continuous loops (`LevitLoopMixin`, `LevitLoopEngine`).
-- Selection and elapsed-time helpers (`LevitSelectionMixin`, `LevitTimeMixin`,
-  `LevitCountdown`).
+| Entry point | Provides |
+| :-- | :-- |
+| `package:levit_dart/levit_dart.dart` | Scopes, controllers, stores, reactive state, `LevitTasksMixin`, `LevitReactiveTasksMixin`, and `LevitRetryPolicy`. |
+| `package:levit_dart/utilities.dart` | Keyed queries (`LevitAsyncMap`, `LevitAsyncMapEntry`), managed loops (`LevitLoopEngine`, `LevitLoopService`, `LevitLoopMixin`), and timers (`LevitTimeMixin`, `LevitCountdown`). |
+| `package:levit_dart/tasks.dart` | Standalone `LevitTaskEngine`, groups, isolates, caching, middleware, telemetry, and history (`LevitTaskTracker`, `LevitTaskExecutionSummary`). |
+| `package:levit_dart/levit_testing.dart` | Default kit plus `LevitTestScope` for isolated overrides, async tracking, and awaited teardown. |
+
+Keep selected IDs in a controller-owned `LxSet`. Use `addAll` for multi-selection or `assignOne` for single selection. Pass `ctx.reportProgress` to external work so its callbacks stay bound to the originating execution. Read the execution label from `event.metadata.debugName`.
 
 Use this package directly when you want the pure Dart utility layer. For the
 recommended app-level single import, use [`levit`](https://pub.dev/packages/levit)
@@ -95,9 +96,22 @@ execution.cancel();
 await execution.result;
 ```
 
-Use `scheduleIsolate`, `submitIsolate`, or `runIsolateTask` with a top-level or
-static entrypoint for isolate work (pass `group:` to bridge group cancellation
-and await actual isolate exit).
+`scheduleIsolate`, `submitIsolate`, and `runIsolateTask` each schedule an ordinary
+task whose callback delegates to `ctx.offload(worker, input)`. Their usual result,
+handle, cancellation, cache, and conflict policies apply.
+
+Inside a running native task, use `await ctx.offload(render, input)` to run one
+CPU-bound step in its existing worker slot. The isolate receives the same task
+ID, execution ID, attempt, and cooperative cancellation. The engine waits for
+isolate exit before admitting the next task or retrying. Import `tasks.dart`
+to name `LevitIsolateTaskContext` in the top-level or static worker signature.
+For a multi-stage job, pass `progressStart` and `progressEnd` to map the
+worker's 0–1 progress into its share of the parent task. For example, a resize
+between reading and saving can use `progressStart: 1 / 3, progressEnd: 2 / 3`.
+`isolateStarted` marks the worker handshake. `isolateFinished` records the step's
+outcome and, when the worker started, its observed lifetime. Correlate the
+one-based `isolateStep` with `executionId` and `attempt`. A cache hit has no isolate events.
+Await successive offloads in order. Web callers should select a browser implementation.
 
 ## Structured Workflows
 

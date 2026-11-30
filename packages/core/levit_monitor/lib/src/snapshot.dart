@@ -27,9 +27,19 @@ class LevitStateSnapshot {
   /// (bounded FIFO at 256 entries; removed when `closed == true`).
   final taskTrees = <String, Map<String, dynamic>>{};
 
+  /// Whether a task producer has advertised offload lifecycle reporting.
+  bool supportsIsolateActivity = false;
+
+  /// Confirmed running workers keyed by parent execution ID. At most one
+  /// offload per execution is active. Starts survive timeline eviction.
+  final activeIsolates = <String, LevitEventEnvelope>{};
+
   /// Maximum number of [LevitEventEnvelope]s retained in [events] (`0` disables
   /// history retention).
   final int maxEvents;
+
+  /// Independently retained task transitions with the same capacity as [events].
+  late final taskHistory = LevitTaskHistory._(maxEvents);
 
   /// Maximum number of reactive variable models retained before evicting oldest
   /// entries.
@@ -54,7 +64,9 @@ class LevitStateSnapshot {
   }
 
   /// Serializes the current shadow state into a JSON-compatible map.
-  Map<String, dynamic> toJson() => {
+  Map<String, dynamic> toJson() => _serialize(reconnect: false);
+
+  Map<String, dynamic> _serialize({required bool reconnect}) => {
         'inspectionVersion': supportsInspection ? 1 : 0,
         if (supportsReactiveDetails) 'reactiveDetailsVersion': 1,
         'lastSeq': lastSeq,
@@ -62,6 +74,14 @@ class LevitStateSnapshot {
         'dependencies': dependencies.values.map((e) => e.toJson()).toList(),
         'variables': variables.values.map((e) => e.toJson()).toList(),
         'taskTrees': taskTrees,
+        // Older readers replay recentTaskTransitions into their timeline.
+        // Reserve that field for reconnects so a normal history fetch is unique.
+        if (reconnect || taskHistory._recent.isNotEmpty)
+          (reconnect ? 'recentTaskTransitions' : 'taskTransitions'):
+              taskHistory.events.map((e) => e.data).toList(),
+        if (reconnect) 'timelineFirstSeq': _eventCache.firstOrNull?.seq,
+        if (supportsIsolateActivity)
+          'activeIsolates': activeIsolates.values.map((e) => e.data).toList(),
         'historyComplete': false,
         'historyCapacity': maxEvents,
         'droppedHistoryEvents': droppedHistoryEvents,
@@ -128,7 +148,10 @@ class LevitStateSnapshot {
       case 'scope_dispose':
         scopes.remove(scopeId);
         dependencies.removeWhere((_, value) => value.scopeId == scopeId);
-        variables.removeWhere((_, value) => value.scopeId == scopeId);
+        // A mounted route widget can outlive its DI scope during replacement
+        // or while rendering an initialization error. Its close event retires it.
+        variables.removeWhere(
+            (_, value) => value.scopeId == scopeId && value.ownerView == null);
       case 'di_register':
         scopes.putIfAbsent(
           scopeId!,
@@ -158,6 +181,22 @@ class LevitStateSnapshot {
           };
         }
       case 'custom':
+        if (_isTaskTransition(envelope)) {
+          final a = data['attributes'];
+          if (a is Map &&
+              a['isolateActivityVersion'] == 1 &&
+              a['executionId'] is String) {
+            supportsIsolateActivity = true;
+            final id = a['executionId'] as String;
+            if (a['transition'] == 'isolateStarted') {
+              activeIsolates[id] = envelope;
+            } else if (a['transition'] == 'isolateFinished' ||
+                a['phase'] == 'completed' ||
+                a['phase'] == 'retryWaiting') {
+              activeIsolates.remove(id);
+            }
+          }
+        }
         if (data['namespace'] == 'levit.tasks' &&
             data['name'] == 'tree' &&
             data['attributes'] is Map) {
@@ -187,6 +226,7 @@ class LevitStateSnapshot {
 
   /// Adds a historical event already represented by the hydrated snapshot.
   void retainHistory(LevitEventEnvelope envelope) {
+    taskHistory.retain(envelope);
     if (maxEvents > 0) {
       if (_eventCache.length == maxEvents) {
         _eventCache.removeFirst();
@@ -426,10 +466,22 @@ class LevitStateSnapshot {
       }
       nextVariables[model.id] = model;
     }
-    final transitions = (state['recentTaskTransitions'] as List? ?? const [])
-        .map((e) => LevitEventEnvelope(Map<String, dynamic>.from(e as Map)))
-        .where(_isTaskTransition)
-        .toList();
+    final replay = state['recentTaskTransitions'] as List?;
+    final transitions =
+        (state['taskTransitions'] as List? ?? replay ?? const [])
+            .map((e) => LevitEventEnvelope(Map<String, dynamic>.from(e as Map)))
+            .where(_isTaskTransition)
+            .toList();
+    final rawIsolates = state['activeIsolates'] as List?;
+    final nextIsolates = <String, LevitEventEnvelope>{};
+    for (final raw in rawIsolates ?? const []) {
+      final start = LevitEventEnvelope(Map<String, dynamic>.from(raw as Map));
+      nextIsolates[start.data['attributes']['executionId'] as String] = start;
+    }
+    supportsIsolateActivity = rawIsolates != null;
+    activeIsolates
+      ..clear()
+      ..addAll(nextIsolates);
     supportsReactiveDetails = state['reactiveDetailsVersion'] == 1;
     supportsInspection = state['inspectionVersion'] == 1;
     lastSeq = state['lastSeq'] as int? ?? -1;
@@ -446,10 +498,17 @@ class LevitStateSnapshot {
       ..clear()
       ..addAll(nextTaskTrees);
     _eventCache.clear();
+    taskHistory._recent.clear();
+    taskHistory._selected.clear();
     droppedHistoryEvents = nextDroppedHistory;
     droppedVariables = nextDroppedVariables;
     for (final transition in transitions) {
-      retainHistory(transition);
+      if (replay != null &&
+          transition.seq >= (state['timelineFirstSeq'] as int? ?? -1)) {
+        retainHistory(transition);
+      } else {
+        taskHistory.retain(transition);
+      }
     }
   }
 }
@@ -638,6 +697,23 @@ class LevitReactiveModel {
   /// The parsed owner key from [ownerId], if present.
   String? ownerKey;
 
+  /// Mounted widget that owns this reactive, independently of its observers.
+  ({String key, String label})? ownerView;
+
+  /// Inspector node for the widget or dependency that owns this reactive.
+  String get ownerNodeId => switch (ownerView) {
+        final view? => 'view:${view.key}',
+        null => 'registration:$ownerId',
+      };
+
+  static final _viewPath = RegExp(r'^view:(\d*):(([^:#]+)#\d+)$');
+
+  /// Resolves an event's owner path even after its reactive has been closed.
+  static String nodeForOwnerPath(String path) {
+    final match = _viewPath.firstMatch(path);
+    return match == null ? 'registration:$path' : 'view:${match[2]}';
+  }
+
   // Upstream reactive IDs in the dependency graph.
 
   /// The IDs of upstream reactive dependencies for this reactive.
@@ -669,7 +745,16 @@ class LevitReactiveModel {
     final current = ownerId;
     scopeId = null;
     ownerKey = null;
+    ownerView = null;
     if (current == null) return;
+    final view = _viewPath.firstMatch(current);
+    if (view != null) {
+      scopeId = int.tryParse(view[1]!);
+      final key = view[2]!;
+      ownerKey = key;
+      ownerView = (key: key, label: view[3]!);
+      return;
+    }
     final sep = current.indexOf(':');
     if (sep >= 0) {
       // Owner path format is "<scopeId>:<registrationKey>".

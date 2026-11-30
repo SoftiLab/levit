@@ -16,10 +16,14 @@ Imports
 -------
 
 - Flutter: package:levit_flutter/levit_flutter.dart
-  (+ package:levit_flutter/tasks.dart for LevitTaskGroup, LevitRetryPolicy,
-  LevitTaskMiddleware; + package:levit_flutter/levit_testing.dart for tests)
-- Pure Dart: package:levit/levit.dart
-  (+ package:levit/tasks.dart; + package:levit/levit_testing.dart)
+- Pure Dart: package:levit/levit.dart (or package:levit_dart/levit_dart.dart)
+- Each default kit includes LevitTasksMixin, LevitReactiveTasksMixin and
+  LevitRetryPolicy. Add entry points from the same package as needed:
+  - utilities.dart for keyed async maps, managed loops, timers, and countdowns.
+    Flutter also provides LevitLoopLifecycleMixin through this import.
+  - tasks.dart for standalone engines, groups, telemetry, and task history.
+  - levit_testing.dart for the default kit plus its isolated LevitTestScope.
+    Import utilities.dart alongside the test harness when using those helpers.
 - Kits hide low-level `Lx` and `Ls` facades; use `Levit` (`Levit.currentScope`,
   `Levit.untracked`, `Levit.batch`, `Levit.batchAsync`, `Levit.isBatching`,
   `Levit.put`/`find`).
@@ -116,7 +120,7 @@ Flutter Widgets
 - source.asValueListenable() — borrowing adapter; own outside build
 
 Kit extras (levit_flutter): showLevitDialog, showLevitModalBottomSheet,
-LevitAppLifecycleMixin, LevitLoopLifecycleMixin.
+LevitAppLifecycleMixin. Add utilities.dart for LevitLoopLifecycleMixin.
 GoRouter: shell + nested LScopedView/LView; LRouteScope for route-tied ownership.
 
 
@@ -144,8 +148,10 @@ Tasks & Utilities (levit_dart)
   runCoalesceLatest on LevitTasksMixin & LevitReactiveTasksMixin)
 - LevitTaskContext — cooperative cancellation, progress, execution metadata
 - LevitTaskMiddleware / LevitTaskTracker — structured events / aggregate state
-- scheduleIsolate / submitIsolate / runIsolateTask — explicit isolate work
-- LevitTimeMixin (elapsed-time countdowns), LevitSelectionMixin, LevitLoopMixin
+- scheduleIsolate / submitIsolate / runIsolateTask — schedule ordinary tasks that delegate to ctx.offload
+- await ctx.offload(worker, input) — native isolate step in the current task slot, with cancellation and optional progressStart / progressEnd
+- Use a controller-owned LxSet for selection and assignOne for single selection.
+- LevitTimeMixin (elapsed-time countdowns), LevitLoopMixin
 
 
 Middleware & Workspace Tooling

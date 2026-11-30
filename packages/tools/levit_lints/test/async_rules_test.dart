@@ -30,7 +30,7 @@ class Levit {
     newPackage('levit_reactive').addFile('lib/levit_reactive.dart', '''
 class LxWorker { Future<void> close() async {} }
 ''');
-    newPackage('levit_dart').addFile('lib/levit_dart.dart', '''
+    newPackage('levit_dart').addFile('lib/utilities.dart', '''
 class LevitAsyncMap { Future<void> invalidateAll() async {} }
 ''');
     newPackage('flutter').addFile('lib/widgets.dart', '''
@@ -173,7 +173,7 @@ class View extends Widget { int build() => Levit.find(); }
 class DiscardedFutureTest extends AnalysisRuleTest with ApiFixtures {
   Future<void> test_asyncMapLifecycle() async {
     const source = '''
-import 'package:levit_dart/levit_dart.dart';
+import 'package:levit_dart/utilities.dart';
 Future<void> example(LevitAsyncMap m) async {
   m.invalidateAll();
   await m.invalidateAll();

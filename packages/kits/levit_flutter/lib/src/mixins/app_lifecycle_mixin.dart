@@ -1,4 +1,4 @@
-part of '../../levit_flutter.dart';
+part of '../lifecycle_mixins.dart';
 
 FutureOr<void> _closeAfterDetaching(
   void Function() detachObserver,

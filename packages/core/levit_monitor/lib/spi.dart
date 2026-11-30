@@ -50,4 +50,5 @@ export 'src/monitor_library.dart'
         LevitScopeModel,
         LevitSnapshotDiagnostics,
         LevitSnapshotEvent,
+        LevitTaskHistory,
         LevitStateSnapshot;

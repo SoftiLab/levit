@@ -278,24 +278,35 @@ class LevitTaskEngine
     LevitTaskMetadata? metadata,
     String? debugName,
   }) {
-    return _submit<T>(
-      task,
-      runsInIsolate: false,
-      id: id,
+    _ensureUsable();
+
+    final taskId = id ?? _generateTaskId();
+    final taskMetadata = metadata ??
+        (debugName == null
+            ? LevitTaskMetadata.none
+            : LevitTaskMetadata(debugName: debugName));
+    final resolvedGroup = _resolveGroup(group);
+    final config = _TaskExecutionConfig(
+      task: task,
       priority: priority,
-      conflictPolicy: conflictPolicy,
       retryPolicy: retryPolicy,
-      group: group,
-      deadline: deadline,
+      group: resolvedGroup,
+      deadline: _earliestDeadline(deadline, resolvedGroup.deadline),
       onError: onError,
       cachePolicy: cachePolicy,
       onStart: onStart,
-      onSuccess: onSuccess,
+      onSuccess:
+          onSuccess == null ? null : (dynamic value) => onSuccess(value as T),
       onProgress: onProgress,
       onCancel: onCancel,
       onEvent: onEvent,
-      metadata: metadata,
-      debugName: debugName,
+      metadata: taskMetadata,
+    );
+
+    return _submitConfig<T>(
+      taskId: taskId,
+      config: config,
+      conflictPolicy: conflictPolicy,
     );
   }
 
@@ -349,7 +360,7 @@ class LevitTaskEngine
   ///
   /// [task] must be a top-level function or static method, and both [input] and
   /// the returned [T] must be sendable across isolate boundaries. See [submit]
-  /// for parameter semantics.
+  /// for parameter semantics. The submitted callback runs one [LevitTaskContext.offload] step.
   LevitTaskExecution<T> submitIsolate<I, T>(
     LevitIsolateTask<I, T> task,
     I input, {
@@ -369,10 +380,8 @@ class LevitTaskEngine
     LevitTaskMetadata? metadata,
     String? debugName,
   }) {
-    return _submit<T>(
-      (context) =>
-          _runInTaskIsolate(task: task, input: input, context: context),
-      runsInIsolate: true,
+    return submit<T>(
+      (context) => context.offload(task, input),
       id: id,
       priority: priority,
       conflictPolicy: conflictPolicy,
@@ -388,58 +397,6 @@ class LevitTaskEngine
       onEvent: onEvent,
       metadata: metadata,
       debugName: debugName,
-    );
-  }
-
-  LevitTaskExecution<T> _submit<T>(
-    FutureOr<T> Function(LevitTaskContext context) task, {
-    required bool runsInIsolate,
-    required String? id,
-    required LevitTaskPriority priority,
-    required LevitTaskConflictPolicy conflictPolicy,
-    required LevitRetryPolicy? retryPolicy,
-    required LevitTaskGroup? group,
-    required DateTime? deadline,
-    required void Function(Object, StackTrace)? onError,
-    required LevitTaskCachePolicy<T>? cachePolicy,
-    required void Function()? onStart,
-    required void Function(T result)? onSuccess,
-    required void Function(double progress)? onProgress,
-    required void Function()? onCancel,
-    required void Function(LevitTaskEvent event)? onEvent,
-    required LevitTaskMetadata? metadata,
-    required String? debugName,
-  }) {
-    _ensureUsable();
-
-    final taskId = id ?? _generateTaskId();
-    final taskMetadata = metadata ??
-        (debugName == null
-            ? LevitTaskMetadata.none
-            : LevitTaskMetadata(debugName: debugName));
-    final resolvedGroup = _resolveGroup(group);
-    final config = _TaskExecutionConfig(
-      task: task,
-      priority: priority,
-      retryPolicy: retryPolicy,
-      group: resolvedGroup,
-      deadline: _earliestDeadline(deadline, resolvedGroup.deadline),
-      onError: onError,
-      cachePolicy: cachePolicy,
-      onStart: onStart,
-      onSuccess:
-          onSuccess == null ? null : (dynamic value) => onSuccess(value as T),
-      onProgress: onProgress,
-      onCancel: onCancel,
-      onEvent: onEvent,
-      metadata: taskMetadata,
-      runsInIsolate: runsInIsolate,
-    );
-
-    return _submitConfig<T>(
-      taskId: taskId,
-      config: config,
-      conflictPolicy: conflictPolicy,
     );
   }
 
@@ -473,7 +430,6 @@ class LevitTaskEngine
               queueDuration: Duration.zero,
               runDuration: Duration.zero,
               outcome: LevitTaskOutcome.rejected,
-              runsInIsolate: config.runsInIsolate,
             ),
           );
           throw LevitTaskConflictException(taskId);
@@ -496,7 +452,6 @@ class LevitTaskEngine
               runDuration: Duration.zero,
               skipReason: LevitTaskSkipReason.dropped,
               outcome: LevitTaskOutcome.dropped,
-              runsInIsolate: config.runsInIsolate,
             ),
           );
           return LevitTaskExecution<T>._(
@@ -776,13 +731,28 @@ class LevitTaskEngine
           group: config.group,
           deadline: config.deadline,
           reportProgress: (value) => _reportProgress(execution, value),
+          reportIsolate: (type, step, duration, outcome) => _emitTaskEvent(
+            _eventFor(execution,
+                type: type,
+                phase: LevitTaskPhase.running,
+                isolateStep: step,
+                isolateDuration: duration,
+                isolateOutcome: outcome),
+          ),
         );
 
         try {
           context.throwIfCancelled();
           // _start already establishes the execution and group zone, including
           // the self-disposal guard, for the runner and its continuations.
-          final result = await config.task(context);
+          final dynamic result;
+          try {
+            result = await config.task(context);
+          } finally {
+            context._attemptEnded = true;
+          }
+          final pending = context._offload;
+          if (pending != null) await pending;
           if (execution.cancellation.isCancelled) {
             _completeCancelled(
               execution,
@@ -825,6 +795,18 @@ class LevitTaskEngine
           );
           return;
         } catch (error, stackTrace) {
+          final pending = context._offload;
+          if (pending != null) {
+            execution.cancellation._cancelIsolate?.call(
+              const LevitTaskCancellationReason(
+                  LevitTaskCancellationKind.parentCancelled),
+            );
+            try {
+              await pending;
+            } catch (_) {
+              // Preserve the callback failure that ended this attempt.
+            }
+          }
           if (execution.cancellation.isCancelled ||
               error is LevitTaskCancelledException) {
             if (error is! LevitTaskCancelledException) {
@@ -1085,6 +1067,9 @@ class LevitTaskEngine
     required LevitTaskEventType type,
     required LevitTaskPhase phase,
     int? attempt,
+    int? isolateStep,
+    Duration? isolateDuration,
+    LevitTaskOutcome? isolateOutcome,
     Duration? retryIn,
     double? progress,
     LevitTaskSkipReason? skipReason,
@@ -1118,28 +1103,16 @@ class LevitTaskEngine
           startedAt == null ? null : startedAt.difference(execution.queuedAt),
       runDuration:
           end == null || startedAt == null ? null : end.difference(startedAt),
+      isolateStep: isolateStep,
+      isolateDuration: isolateDuration,
+      isolateOutcome: isolateOutcome,
       retryIn: retryIn,
       progress: progress,
       skipReason: skipReason,
       outcome: outcome,
       error: error,
       stackTrace: stackTrace,
-      runsInIsolate: execution.config.runsInIsolate,
     );
-  }
-
-  /// Reports [progress] (`0.0` to `1.0`) for the latest running execution of
-  /// logical [id].
-  ///
-  /// Throws a [RangeError] if [progress] is non-finite or outside `[0.0, 1.0]`.
-  /// Does nothing if no execution for [id] is currently running.
-  void updateProgress(String id, double progress) {
-    if (!progress.isFinite || progress < 0 || progress > 1) {
-      throw RangeError.range(progress, 0, 1, 'progress');
-    }
-    final candidates = _activeExecutions.where((item) => item.taskId == id);
-    if (candidates.isEmpty) return;
-    _reportProgress(candidates.last, progress);
   }
 
   /// Dynamically updates engine configuration.
@@ -1306,15 +1279,23 @@ Future<T> _runInTaskIsolate<I, T>({
   required LevitIsolateTask<I, T> task,
   required I input,
   required LevitTaskContext context,
+  required void Function() onStarted,
+  double progressStart = 0,
+  double progressEnd = 1,
 }) async {
+  context.throwIfCancelled();
   final events = createIsolateReceivePort();
   final exited = Completer<void>();
   final result = Completer<T>();
   LevitIsolateSendPort? cancellationPort;
 
-  void sendCancellation() => cancellationPort?.send(context.cancellationReason);
-  if (context.isCancelled) sendCancellation();
-  unawaited(context.cancelled.then((_) => sendCancellation()));
+  LevitTaskCancellationReason? stopReason;
+  void cancelIsolate(LevitTaskCancellationReason reason) {
+    stopReason ??= reason;
+    cancellationPort?.send(stopReason);
+  }
+
+  context._cancellation._cancelIsolate = cancelIsolate;
 
   late final StreamSubscription<dynamic> eventSubscription;
 
@@ -1346,11 +1327,15 @@ Future<T> _runInTaskIsolate<I, T>({
     final message = raw as (Object, Object?);
     switch (message.$1) {
       case _IsolateTaskMessage.cancellationPort:
-        cancellationPort = message.$2! as LevitIsolateSendPort;
-        if (context.isCancelled) sendCancellation();
+        final port = message.$2! as LevitIsolateSendPort;
+        cancellationPort = port;
+        if (stopReason != null) port.send(stopReason);
+        onStarted();
       case _IsolateTaskMessage.progress:
-        if (!context.isCancelled) {
-          context.reportProgress(message.$2! as double);
+        if (stopReason == null) {
+          final fraction = message.$2! as double;
+          context.reportProgress(
+              progressStart + fraction * (progressEnd - progressStart));
         }
       case _IsolateTaskMessage.success:
         if (!result.isCompleted) result.complete(message.$2 as T);
@@ -1359,7 +1344,7 @@ Future<T> _runInTaskIsolate<I, T>({
           LevitTaskCancelledException(
             context.taskId,
             context.executionId,
-            reason: context.cancellationReason ??
+            reason: stopReason ??
                 const LevitTaskCancellationReason(
                   LevitTaskCancellationKind.requested,
                 ),
@@ -1390,12 +1375,16 @@ Future<T> _runInTaskIsolate<I, T>({
       errorsAreFatal: true,
       debugName: context.executionId,
     );
+    final T value;
     try {
-      return await result.future;
+      value = await result.future;
     } finally {
       await exited.future;
     }
+    context.throwIfCancelled();
+    return value;
   } finally {
+    context._cancellation._cancelIsolate = null;
     await eventSubscription.cancel();
     events.close();
   }

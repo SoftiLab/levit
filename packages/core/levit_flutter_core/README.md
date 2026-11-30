@@ -15,6 +15,8 @@ Use this package directly when you want Flutter bindings without the
 higher-level `levit_dart` utilities and overlay/lifecycle helpers bundled in
 [`levit_flutter`](https://pub.dev/packages/levit_flutter).
 
+Register dependencies in the owning `LScope.configure` callback with `scope.put<T>(builder)`. Widgets resolve the nearest registration with `context.levit.find<T>()`.
+
 ## Choosing the Right Widget
 
 | API | Use when | Prefer another API when |
@@ -75,7 +77,10 @@ void main() {
 
 Use `LRouteScope` / `LAsyncRouteScope` when a route is the lifetime boundary;
 both reset the local scope when the bound route changes and expose a reactive
-`LRouteVisibility` signal via `LRouteScope.visibilityOf(context)`:
+`LRouteVisibility` signal via `LRouteScope.visibilityOf(context)`.
+In DevTools, expand the route scope and its route widget to find
+`routeVisibility`. The widget keeps the same signal during scope replacement
+and closes it when unmounted.
 
 ```dart
 Navigator(

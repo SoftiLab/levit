@@ -145,8 +145,19 @@ enabled, its preview includes run count, last and total duration in
 microseconds, last run time, async and processing flags, and a redacted error.
 Inspection reads cached state without subscribing or forcing computation.
 
+A route visibility signal belongs to the mounted route widget. Follow its
+incoming `owns` relationship to the widget, then to the associated route
+scope. The widget keeps the same inspector node across scope replacement.
+Unmounting it removes both the signal and its ownership link.
+
 Apps using the task kit can forward `levit.tasks/transition` with
 `LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent)`. Configure
-`historyCapacity` to retain transitions for late inspectors. Reconnect
-snapshots carry transitions still in the bounded history. Consumers can use
-`executionId` to group attempts and `droppedHistoryEvents` to detect eviction.
+`historyCapacity` to retain transitions for late inspectors. The timeline and task history each keep up to
+`historyCapacity` events. Live and reconnect snapshots carry recent task
+transitions even after unrelated traffic has filled the timeline. Group them
+by `executionId` and deduplicate replay by session and sequence number.
+`droppedHistoryEvents` counts evictions from the general timeline.
+Snapshots retain confirmed `activeIsolates` independently of history capacity.
+An absent field means the producer has not advertised isolate activity. Each
+worker start carries its execution ID, attempt and step. An exit records its
+outcome and its observed duration in microseconds if startup succeeded.

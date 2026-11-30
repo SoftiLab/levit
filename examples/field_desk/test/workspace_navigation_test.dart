@@ -2,6 +2,8 @@ import 'package:field_desk/data/repository.dart';
 import 'package:field_desk/data/work_order.dart';
 import 'package:field_desk/inspection/editor.dart';
 import 'package:field_desk/main.dart';
+import 'package:field_desk/photos/queue.dart';
+import 'package:field_desk/photos/images.dart';
 import 'package:field_desk/workspace/workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -100,11 +102,14 @@ void main() {
       'reports',
     );
     scope.put<WorkRepository>(() => repo);
+    final resizer = scope.put(PhotoResizer.new);
+    final photos = scope.put(() => PhotoQueueController(repo, resizer));
     final c = scope.put(
       () => WorkspaceController(
         repo,
         filterStore.findIn(scope),
         selectionStore.findIn(scope),
+        photos,
       ),
     );
     c.toggle(seedOrders.first.id);

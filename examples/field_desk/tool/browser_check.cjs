@@ -1,4 +1,4 @@
-// cspell:words swiftshader textbox filechooser
+// cspell:words swiftshader textbox filechooser EXIF
 // Verify the release build in a fresh Chrome profile at a single origin.
 const assert = require("node:assert/strict");
 const { createServer } = require("node:http");
@@ -62,7 +62,8 @@ const server = createServer((req, res) => {
       for (let attempt = 0; attempt < 4; attempt++) {
         await field.click();
         await field.press("ControlOrMeta+a");
-        await page.keyboard.insertText(value);
+        await field.press("Backspace");
+        await field.pressSequentially(value, { delay: 15 });
         if ((await field.inputValue()) === value) return;
       }
       assert.equal(await field.inputValue(), value);
@@ -70,11 +71,15 @@ const server = createServer((req, res) => {
     async function expectStoredText(label, value) {
       const field = page.getByRole("textbox", { name: new RegExp(label) });
       await field.click();
-      const element = await field.elementHandle();
-      await page.waitForFunction(
-        ([input, expected]) => input.value === expected,
-        [element, value],
-      );
+      // Flutter can replace the semantics input when focus moves. Resolve the
+      // current input for each read instead of polling a detached element.
+      const end = Date.now() + 10000;
+      while (Date.now() < end) {
+        if ((await field.inputValue()) === value) return;
+        await field.click();
+        await new Promise(resolve => setTimeout(resolve, 75));
+      }
+      assert.equal(await field.inputValue(), value, label);
     }
     async function importReport(contents, status) {
       const picker = page.waitForEvent("filechooser");
@@ -112,6 +117,29 @@ const server = createServer((req, res) => {
         buffer: Buffer.from("pressure 23"),
       });
       await page.getByRole("group", { name: "gauge.txt" }).waitFor();
+      const photos = page.waitForEvent("filechooser");
+      await page.getByRole("button", { name: "Add photos" }).click();
+      const samples = await page.evaluate(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 8;
+        canvas.height = 4;
+        const png = canvas.toDataURL("image/png").split(",")[1];
+        canvas.width = 60;
+        canvas.height = 2400;
+        return { png, jpeg: canvas.toDataURL("image/jpeg").split(",")[1] };
+      });
+      const portrait = Buffer.from(samples.jpeg, "base64");
+      // EXIF orientation 6 rotates the stored portrait 90 degrees clockwise.
+      const orientation = Buffer.from(
+        "ffe1002245786966000049492a0008000000010012010300010000000600000000000000",
+        "hex",
+      );
+      await (await photos).setFiles([
+        { name: "valve.png", mimeType: "image/png", buffer: Buffer.from(samples.png, "base64") },
+        { name: "seal.jpg", mimeType: "image/jpeg",
+          buffer: Buffer.concat([portrait.subarray(0, 2), orientation, portrait.subarray(2)]) },
+      ]);
+      await page.getByRole("button", { name: /View seal.jpg/ }).waitFor();
       await page.getByRole("switch", { name: "Work order closed" }).click();
       await page.getByRole("button", { name: "Back", exact: true }).click();
       await openOrder("Check emergency lighting");
@@ -124,6 +152,8 @@ const server = createServer((req, res) => {
       await openOrder("Inspect circulation pumps");
       await expectStoredText("Inspection result", "Persisted inspection");
       await expectStoredText("Private technician note", "field-private");
+      await page.getByRole("button", { name: /View valve.jpg/ }).click();
+      await page.getByRole("button", { name: "Close", exact: true }).click();
       await page.getByRole("button", { name: "Back", exact: true }).click();
       await page.getByRole("textbox", { name: "Find work orders" }).waitFor();
       const snapshot = await body.ariaSnapshot();
@@ -147,6 +177,20 @@ const server = createServer((req, res) => {
         report.orders[0].attachments[0].content,
         Buffer.from("pressure 23").toString("base64"),
       );
+      const files = report.orders[0].attachments;
+      assert.deepEqual(files.map(a => a.name), ["gauge.txt", "valve.jpg", "seal.jpg"]);
+      const dimensions = [];
+      for (const photo of files.slice(1)) {
+        assert.equal(Buffer.from(photo.content, "base64").readUInt16BE(0), 0xffd8);
+        dimensions.push(await page.evaluate(async (content) => {
+          const bytes = Uint8Array.from(atob(content), char => char.charCodeAt(0));
+          const image = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+          const size = [image.width, image.height];
+          image.close();
+          return size;
+        }, photo.content));
+      }
+      assert.deepEqual(dimensions, [[8, 4], [2048, 51]]);
       assert.ok(!contents.toString().includes("field-private"));
       await importReport(contents, "1 already present");
       const original = report.orders[0];
@@ -170,7 +214,7 @@ const server = createServer((req, res) => {
       await page.getByRole("textbox", { name: "Find work orders" }).waitFor();
       assert.ok(!(await body.ariaSnapshot()).includes("Uncommitted import"));
       console.log(
-        "PASS release web · offline edits and private note survive reload · deleted seed stays deleted · attachment round trip · duplicates skipped · conflicts preserved · invalid file rejected atomically · debug lab absent",
+        "PASS release web · offline edits and private note survive reload · deleted seed stays deleted · optimized JPEG dimensions and orientation · attachment round trip · duplicates skipped · conflicts preserved · invalid file rejected atomically · debug lab absent",
       );
     } catch (e) {
       console.error(await body.ariaSnapshot());

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 import '../workspace/workspace.dart';
 import 'editor.dart';
+import '../photos/gallery.dart';
 
 class InspectionPage extends LView<InspectionController> {
   const InspectionPage({super.key});
@@ -58,65 +59,78 @@ class InspectionPage extends LView<InspectionController> {
         body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 820),
-            child: ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                Text(o.site, style: Theme.of(context).textTheme.labelLarge),
-                Text(
-                  o.title,
-                  style: Theme.of(context).textTheme.headlineMedium,
-                ),
-                const SizedBox(height: 20),
-                const _DraftFields(),
-                SwitchListTile(
-                  title: const Text('Work order closed'),
-                  value: o.closed,
-                  onChanged: (v) => c.changed(closed: v),
-                ),
-                CheckboxListTile(
-                  title: const Text('Include in field report'),
-                  value: selected.contains(o.id),
-                  onChanged: (_) =>
-                      context.levit.find<WorkspaceController>().toggle(o.id),
-                ),
-                const Divider(),
-                for (final a in o.attachments)
-                  ListTile(
-                    leading: const Icon(Icons.attach_file),
-                    title: Text(a.name),
-                    trailing: IconButton(
-                      tooltip: 'Remove attachment',
-                      icon: const Icon(Icons.close),
-                      onPressed: () => c.changed(
-                        attachments: o.attachments
-                            .where((x) => x.id != a.id)
-                            .toList(),
+            child: CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.all(24),
+                  sliver: SliverList.list(
+                    children: [
+                      Text(
+                        o.site,
+                        style: Theme.of(context).textTheme.labelLarge,
                       ),
-                    ),
-                  ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: c.attachFile,
-                    icon: const Icon(Icons.attach_file),
-                    label: const Text('Add attachment'),
+                      Text(
+                        o.title,
+                        style: Theme.of(context).textTheme.headlineMedium,
+                      ),
+                      const SizedBox(height: 20),
+                      const _DraftFields(),
+                      SwitchListTile(
+                        title: const Text('Work order closed'),
+                        value: o.closed,
+                        onChanged: (v) => c.changed(closed: v),
+                      ),
+                      CheckboxListTile(
+                        title: const Text('Include in field report'),
+                        value: selected.contains(o.id),
+                        onChanged: (_) => context.levit
+                            .find<WorkspaceController>()
+                            .toggle(o.id),
+                      ),
+                      const Divider(),
+                      Text(
+                        'Inspection evidence',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const Text(
+                        'Photos are saved locally as optimized copies for reports.',
+                      ),
+                      Wrap(
+                        spacing: 12,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: c.pickPhotos,
+                            icon: const Icon(
+                              Icons.add_photo_alternate_outlined,
+                            ),
+                            label: const Text('Add photos'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: c.attachFile,
+                            icon: const Icon(Icons.attach_file),
+                            label: const Text('Add attachment'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(c.status()),
+                      if (c.status().startsWith('Save failed'))
+                        TextButton(
+                          onPressed: () async {
+                            try {
+                              await c.flush();
+                            } catch (_) {
+                              /* Status is shown above. */
+                            }
+                          },
+                          child: const Text('Retry save'),
+                        ),
+                      if (c.refreshResult() is LxWaiting)
+                        const LinearProgressIndicator(),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                Text(c.status()),
-                if (c.status().startsWith('Save failed'))
-                  TextButton(
-                    onPressed: () async {
-                      try {
-                        await c.flush();
-                      } catch (_) {
-                        /* Status is shown above. */
-                      }
-                    },
-                    child: const Text('Retry save'),
-                  ),
-                if (c.refreshResult() is LxWaiting)
-                  const LinearProgressIndicator(),
+                const EvidenceGallery(),
               ],
             ),
           ),

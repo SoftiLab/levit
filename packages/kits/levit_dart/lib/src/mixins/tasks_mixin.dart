@@ -309,7 +309,7 @@ mixin LevitTasksMixin on LevitController {
         debugName: debugName,
       );
 
-  /// Runs a top-level/static task in a new isolate.
+  /// Calls [runTask] with one [LevitTaskContext.offload] step.
   Future<T> runIsolateTask<I, T>(
     LevitIsolateTask<I, T> task,
     I input, {
@@ -324,9 +324,8 @@ mixin LevitTasksMixin on LevitController {
     LevitTaskMetadata? metadata,
     String? debugName,
   }) {
-    return taskEngine.scheduleIsolate<I, T>(
-      task,
-      input,
+    return runTask<T>(
+      (ctx) => ctx.offload(task, input),
       id: id,
       priority: priority,
       conflictPolicy: conflictPolicy,
@@ -840,7 +839,7 @@ mixin LevitReactiveTasksMixin on LevitController {
       );
 
   /// Executes a top-level or static isolate [task] with [input] and tracks its
-  /// reactive state in [tasks].
+  /// reactive state in [tasks] through [runTask] and [LevitTaskContext.offload].
   ///
   /// Both [input] and the return value [T] must be sendable across isolate
   /// boundaries. See [runTask] for parameter and state-tracking semantics.
@@ -859,29 +858,19 @@ mixin LevitReactiveTasksMixin on LevitController {
     LevitTaskMetadata? metadata,
     String? debugName,
   }) {
-    return _runTrackedTask<T>(
+    return runTask<T>(
+      (ctx) => ctx.offload(task, input),
       id: id,
       priority: priority,
+      conflictPolicy: conflictPolicy,
+      retryPolicy: retryPolicy,
+      group: group,
+      deadline: deadline,
       weight: weight,
       onError: onError,
+      cachePolicy: cachePolicy,
       metadata: metadata,
       debugName: debugName,
-      submit: (submission) => taskEngine.submitIsolate<I, T>(
-        task,
-        input,
-        id: submission.taskId,
-        priority: priority,
-        conflictPolicy: conflictPolicy,
-        retryPolicy: retryPolicy,
-        group: group,
-        deadline: deadline,
-        cachePolicy: cachePolicy,
-        metadata: submission.metadata,
-        onEvent: submission.onEvent,
-        onSuccess: submission.onSuccess,
-        onError: submission.onFailure,
-        onCancel: submission.onCancel,
-      ),
     );
   }
 
@@ -1012,24 +1001,6 @@ mixin LevitReactiveTasksMixin on LevitController {
       if (isClosed) return;
       if (tasks[id]?.phase == LevitTaskPhase.completed) clearTask(id);
     });
-  }
-
-  /// Validates and reports progress (`0.0` to `1.0`) for the latest running
-  /// execution of [id].
-  ///
-  /// Throws a [RangeError] if [value] is non-finite or outside `[0.0, 1.0]`.
-  /// Does nothing if [id] is not tracked in [tasks].
-  void updateTaskProgress(String id, double value) {
-    if (!value.isFinite || value < 0 || value > 1) {
-      throw RangeError.range(value, 0, 1, 'value');
-    }
-    final current = tasks[id];
-    if (current == null) return;
-    taskEngine.updateProgress(id, value);
-    final updated = tasks[id];
-    if (updated != null && updated.progress != value) {
-      tasks[id] = updated.copyWith(progress: value);
-    }
   }
 
   /// Clears tracked state and cancels outstanding executions for [id].

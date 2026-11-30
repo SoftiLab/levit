@@ -17,7 +17,9 @@ const gates = new Map();
 let failure, browser, appId, app, diagnosticFrame;
 const gate = createServer((req, res) => {
   const [, key, stage] = req.url.split("/");
-  if (key !== token || !["editor", "armed", "midway"].includes(stage))
+  const knownStage = ["reading", "editor", "armed", "midway", "timeline", "timelineRolled"].includes(stage)
+    || /^worker-photo-[a-f0-9-]+$/.test(stage);
+  if (key !== token || !knownStage)
     return res.writeHead(404).end();
   console.log("App reached " + stage);
   gates.set(stage, res);
@@ -54,7 +56,7 @@ async function until(label, read, timeout = 30000) {
 
 async function main() {
   await new Promise((resolve) => gate.listen(0, "127.0.0.1", resolve));
-  let port, vm, devtools, finished;
+  let port, vm, devtools, finished, mountedThumbnails;
   const responses = new Map();
   const startRelay = (bindPort) =>
     launch(
@@ -98,6 +100,8 @@ async function main() {
   }
   await initializeRelay();
   function driverMessage(line) {
+    const mounted = line.match(/MOUNTED_THUMBNAILS ([0-9,]+)/);
+    if (mounted) mountedThumbnails = mounted[1].split(",").map(Number);
     if (line.includes("INSPECTION_DRIVER_FAILED"))
       failure = Error(
         "Field Desk driver: " + line.replaceAll(token, "[redacted]"),
@@ -168,9 +172,18 @@ async function main() {
   );
   await until(
     "Field Desk and VM Service",
-    () => vm && devtools && gates.has("editor"),
+    () => vm && devtools && gates.has("reading"),
     180000,
   );
+  const activity = async () => (await tool("inspect_task_tree")).activeIsolates;
+  await until("task telemetry while reading", async () => Array.isArray(await activity()));
+  assert.deepEqual(await activity(), []);
+  gates.get("reading").end("ready");
+  const workers = await until("two confirmed upload isolates", async () => {
+    const live = await activity();
+    if (live?.length === 2 && live.every(w => gates.has("worker-" + w.taskId)))
+      return live;
+  });
   const url = new URL(devtools);
   url.pathname = url.pathname.replace(/\/?$/, "/levit_devtools_ext");
   url.searchParams.set("uri", vm);
@@ -202,7 +215,7 @@ async function main() {
   const snapshots = new Map();
   const findInspector = () =>
     until(
-      "rendered scope explorer",
+      "rendered State Explorer",
       async () => {
         for (const f of page.frames()) {
           await f
@@ -226,7 +239,7 @@ async function main() {
           }
           if (
             await f
-              .getByRole("button", { name: "Scope explorer", exact: true })
+              .getByRole("button", { name: "State Explorer", exact: true })
               .isVisible()
           )
             return f;
@@ -236,21 +249,89 @@ async function main() {
     );
   let frame = await findInspector();
   diagnosticFrame = frame;
-  const button = (re) => frame.getByRole("button", { name: re });
+  const button = (re) => frame.getByRole("button", { name: re, exact: typeof re === "string" });
   const inspect = (args) => tool("inspect_dependencies", args);
 
   const body = () => frame.locator("body").ariaSnapshot();
-  async function select(name) {
+  async function searchObjects(text, result) {
     const input = frame.getByRole("textbox", { name: "Search objects" });
-    await input.fill(name);
-    await button(new RegExp("^Inspect " + name + ",")).click();
+    await until("explorer results for " + text, async () => {
+      await input.click();
+      // Flutter transfers focus from the semantics input to its editing host.
+      // Send the edit to the focused control for the whole sequence.
+      await page.keyboard.press("End");
+      await page.keyboard.press("Shift+Home");
+      await page.keyboard.insertText(text);
+      await page.keyboard.press("Tab");
+      return result.isVisible();
+    });
+  }
+  async function select(name) {
+    const item = button(new RegExp("^Inspect " + name + ","));
+    await searchObjects(name, item);
+    await item.click();
     await frame.getByRole("heading", { name, exact: true }).waitFor();
   }
   const link = (rel, name) => button(new RegExp("^" + rel + " " + name + ","));
   const graph = async () => tool("inspect_reactive_graph");
   const neighbors = async (id) => (await inspect({ anchor: id })).nodes;
+  const groupRow = id => button(new RegExp("(?:^|\\s)" + id + "(?:\\s|$)"));
+  const executionRow = (id, state) => button(new RegExp("^" + id + "\\s+.*" + state, "s"));
+  const [selectedUpload, siblingUpload] = workers;
+  assert.equal(selectedUpload.groupId, siblingUpload.groupId);
+  await button("Tasks").click();
+  await groupRow(selectedUpload.groupId).click();
+  for (const w of [siblingUpload, selectedUpload]) {
+    assert.equal(w.isolateStep, 1);
+    await executionRow(w.taskId, "Isolate active").click();
+    await until("live worker on its parent execution", async () => {
+      const view = await body();
+      return view.includes(w.executionId) && view.includes("Active · step 1");
+    });
+  }
+  async function assertPinnedUpload() {
+    assert.ok(await frame.getByRole("heading", {name: selectedUpload.taskId, exact: true}).isVisible());
+    assert.ok((await body()).includes(selectedUpload.executionId));
+  }
+  gates.get("worker-" + siblingUpload.taskId).end("ready");
+  await until("sibling upload finished", () => executionRow(siblingUpload.taskId, "succeeded").isVisible());
+  await assertPinnedUpload();
+  assert.ok((await body()).includes("Active · step 1"));
+  gates.get("worker-" + selectedUpload.taskId).end("ready");
+  await until("selected upload finished", () => executionRow(selectedUpload.taskId, "succeeded").isVisible());
+  await assertPinnedUpload();
+  assert.ok((await body()).includes("Inactive"));
+  console.log("Tasks kept the same photo execution selected through both completions.");
+  await until("mounted evidence gallery", () => gates.has("editor"));
+  await until("all offloads exited", async () => (await activity()).length === 0);
+  await button("State Explorer").click();
   const editor = await graph();
   const get = (g, name) => g.variables.find((v) => v.name === name);
+  const routeSignal = get(editor, "routeVisibility");
+  const routeView = (await neighbors("reactive:" + routeSignal.id))
+    .find(n => n.relation === "owns" && n.direction === "incoming");
+  assert.equal(routeView.name, "LAsyncRouteScope");
+  assert.ok((await neighbors(routeView.id)).some(n =>
+    n.kind === "scope" && n.name === "Inspection FD-1042"));
+  await select("routeVisibility");
+  await button("LAsyncRouteScope").click();
+  await frame.getByRole("heading", { name: "LAsyncRouteScope", exact: true }).waitFor();
+  const orders = get(editor, "orders");
+  assert.equal(orders.reactiveKind, "map");
+  await select("orders");
+  const orderKey = "FD-1042";
+  const orderItem = button(new RegExp("^Inspect " + orderKey + ", .*reactive:" + orders.id + "/key:" + orderKey + "$"));
+  await orderItem.click();
+  await frame.getByRole("heading", { name: orderKey, exact: true }).waitFor();
+  assert.ok((await body()).includes("Collection events"));
+  await button("orders").click();
+  await frame.getByRole("heading", { name: "orders", exact: true }).waitFor();
+  console.log("State Explorer verified the orders map, its work-order entry and breadcrumb navigation.");
+  for (const name of ["workOrderSnapshots", "evidenceFiles"]) {
+    const stream = get(editor, name);
+    assert.equal(stream?.reactiveKind, "stream", name);
+    assert.ok(stream.listenerCount > 0, name);
+  }
   const worker = get(editor, "autosaveWorker"),
     source = get(editor, "draftRevision");
   assert.equal(worker.workerSourceId, source.id);
@@ -262,6 +343,44 @@ async function main() {
       (n) => n.id === "reactive:" + worker.id,
     ),
   );
+  assert.equal(mountedThumbnails.length, 2);
+  await searchObjects("thumbnail", button(new RegExp(", reactive:" + mountedThumbnails[0] + "$")));
+  for (const thumbId of mountedThumbnails) {
+    const thumb = editor.variables.find(v => v.id === thumbId);
+    assert.ok(thumb?.name.startsWith("thumbnail["));
+    assert.equal(thumb.listenerCount, 1);
+    await button(new RegExp(", reactive:" + thumb.id + "$")).click();
+    await until("one mounted thumbnail listener", async () =>
+      /Active listeners[^\n]*1|Active listeners[^\n]*\n[^\n]*\b1\b/.test(await body()));
+  }
+  const taskEvents = (await tool("query_timeline", { category:"custom", limit:200 })).events
+    .filter(e => e.namespace === "levit.tasks");
+  const photoEvents = taskEvents.filter(e => e.attributes.taskId?.startsWith("photo-"));
+  const photoIds = [...new Set(photoEvents.map(e => e.attributes.taskId))];
+  assert.equal(photoIds.length, 2);
+  await button("Tasks").click();
+  for (const id of photoIds) {
+    const steps = photoEvents.filter(e => e.attributes.taskId === id);
+    assert.deepEqual(steps.map(e => e.attributes.transition), ["queued", "started", "progress", "isolateStarted", "progress", "progress", "isolateFinished", "progress", "progress", "finished"]);
+    assert.equal(new Set(steps.map(e => e.attributes.executionId)).size, 1);
+    const progress = steps.filter(e => e.attributes.transition === "progress").map(e => e.attributes.progress);
+    [1 / 3, 4 / 9, 5 / 9, 2 / 3, 1].forEach((expected, i) => assert.ok(Math.abs(progress[i] - expected) < 1e-9));
+    const exit = steps.find(e => e.attributes.transition === "isolateFinished").attributes;
+    assert.ok(exit.isolateDurationUs > 0);
+    assert.equal(exit.isolateOutcome, "succeeded");
+    assert.equal(exit.isolateStep, 1);
+    assert.equal(steps.at(-1).attributes.outcome, "succeeded");
+    await button(new RegExp("^" + id + "(?:\\s|$)")).first().click();
+    await until("completed resize on " + id, async () => {
+      const view = await body();
+      return view.includes(id + " · finished")
+        && view.includes("Isolate step 1 · succeeded")
+        && view.includes("Inactive")
+        && view.includes(workers.find(w => w.taskId === id).executionId);
+    });
+  }
+  console.log("DevTools and MCP verified two live upload isolates, their exits and durations, and the mounted thumbnails.");
+  await button("State Explorer").click();
   await select("autosaveWorker");
   await link("Triggered by", "draftRevision").click();
   await link("Triggers", "autosaveWorker").click();
@@ -286,12 +405,16 @@ async function main() {
   gates.get("editor").end("ready");
   await until("reports view", () => gates.has("armed"));
   const state = await graph();
+  assert.ok(!state.variables.some(v => v.id === routeSignal.id));
+  assert.ok(mountedThumbnails.every(id => !state.variables.some(v => v.id === id)));
+  await button("State Explorer").click();
+  for (const id of mountedThumbnails) assert.equal(await button(new RegExp(", reactive:" + id + "$")).count(), 0);
   const progress = get(state, "progress"),
     id = "reactive:" + progress.id;
   const watches = [];
-  await button("Scope explorer").click();
-  await select("WorkspaceController");
-  await link("Contains", "progress").click();
+  await button("State Explorer").click();
+  await select("progress");
+  await button("WorkspaceController").waitFor();
   const subscriber = async () =>
     (await neighbors(id)).find((n) => n.name === "ReportProgress");
   assert.ok(!(await subscriber()));
@@ -312,14 +435,18 @@ async function main() {
       await frame.getByRole("menuitem", { name: op, exact: true }).click();
     }
     const operand = frame.getByRole("textbox", { name: "JSON scalar" });
-    await until("focused watch operand", async () => {
+    const arm = button("Arm watch");
+    await arm.waitFor();
+    await until("watch dialog accepted operand", async () => {
       await operand.click();
       await operand.press("ControlOrMeta+a");
-      await operand.pressSequentially(String(value));
-      return (await operand.inputValue()) === String(value);
+      await operand.press("Backspace");
+      await operand.pressSequentially(String(value), { delay: 45 });
+      if ((await operand.inputValue()) !== String(value)) return false;
+      await operand.press("Tab");
+      await arm.click();
+      return button("Add watch").waitFor({ timeout: 2000 }).then(() => true, () => false);
     });
-    await button("Arm watch").click();
-    await button("Arm watch").waitFor({ state: "hidden" });
   }
   gates.get("armed").end("ready");
   await until("held halfway after changing selection", () =>
@@ -380,8 +507,7 @@ async function main() {
     [1, 2],
   );
   assert.equal(events.at(-1).attributes.outcome, "succeeded");
-  async function taskHistory() {
-    await button("Tasks").click();
+  async function assertTaskDetails() {
     await until("one rendered history for this execution", async () => {
       const text = await body();
       return (
@@ -401,6 +527,12 @@ async function main() {
         await button(new RegExp("#" + e.seq + "(?![0-9])")).count(),
         1,
       );
+  }
+  async function taskHistory() {
+    await button("Tasks").click();
+    await groupRow(events[0].attributes.groupId).click();
+    await button(/^prepare-report(?:\s|$)/).first().click();
+    await assertTaskDetails();
   }
   await taskHistory();
   await button("Refresh").click();
@@ -429,6 +561,21 @@ async function main() {
     events.map((e) => e.seq),
   );
   assert.equal(get(await graph(), "progress").id, progress.id);
+  await until("timeline rollover gate", () => gates.has("timeline"));
+  gates.get("timeline").end("ready");
+  await until("unrelated log traffic", () => gates.has("timelineRolled"));
+  await until("final marker in the live timeline", async () =>
+    (await tool("query_timeline", { category: "log", limit: 5 })).events.some(e => e.data === "Field Desk retention check 549"));
+  assert.equal((await transitions()).length, 0);
+  await assertTaskDetails();
+  await button("Refresh").click();
+  await assertTaskDetails();
+  await page.reload({ waitUntil: "commit" });
+  frame = await findInspector();
+  diagnosticFrame = frame;
+  await taskHistory();
+  gates.get("timelineRolled").end("ready");
+  console.log("All seven report transitions survived 550 unrelated logs, inspector refresh and page reload.");
   console.log(
     "PASS Field Desk · four tabs · autosave dependency · redaction · export retry · frozen selection · scoped subscription · independent watches · reconnect replay",
   );

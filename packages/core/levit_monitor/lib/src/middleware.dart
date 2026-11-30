@@ -118,11 +118,9 @@ class LevitMonitorMiddleware
       LevitSnapshotEvent(
         sessionId: sessionId,
         state: {
-          ..._stateSnapshot.toJson(),
+          ..._stateSnapshot._serialize(reconnect: true),
           'droppedEvents': droppedEvents,
           'snapshotKind': 'reconnect',
-          'recentTaskTransitions':
-              history.where(_isTaskTransition).map((e) => e.data).toList(),
           'historyComplete': false,
         },
       ).freeze(),
@@ -196,10 +194,12 @@ class LevitMonitorMiddleware
 
   static final Random _sessionRandom = Random.secure();
   static String _generateSessionId() {
+    // Use a literal because JavaScript shifts truncate to 32 bits.
+    const uint32Range = 0x100000000;
     final buffer = StringBuffer();
     for (var i = 0; i < 4; i++) {
       buffer.write(
-        _sessionRandom.nextInt(1 << 32).toRadixString(16).padLeft(8, '0'),
+        _sessionRandom.nextInt(uint32Range).toRadixString(16).padLeft(8, '0'),
       );
     }
     return buffer.toString();

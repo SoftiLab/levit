@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter/levit_flutter.dart';
+import 'package:levit_flutter/utilities.dart';
 
 class LifecycleLoopController extends LevitController
     with LevitLoopMixin, LevitLoopLifecycleMixin {}

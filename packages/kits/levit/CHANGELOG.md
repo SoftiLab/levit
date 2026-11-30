@@ -1,5 +1,8 @@
 ## 0.1.0
 
+- **Breaking** Import `package:levit/utilities.dart` for keyed async maps, managed loops, timers, and countdowns.
+
+- **Breaking** Migrate task progress to `ctx.reportProgress`, selection to `LxSet`, boolean watchers to `watchValue`, and status checks to `isSuccess` or `hasLastValue`.
 - **Breaking:** Requires Dart 3.2+.
 - Re-export the `0.1.0` ownership, async disposal, `LxReadable`, `LxStatus.when`/`maybeWhen`, controller/store `computed`/`asyncComputed`, structured task group and conflict-policy shorthand helpers (`runLatest`, `runDrop`, `runQueued`, `runJoin`, `runCoalesceLatest`), `LevitAsyncMap`, and monotonic countdown APIs from `levit_dart`, `levit_dart_core`, `levit_scope`, and `levit_reactive`.
 - Expose `package:levit/levit_testing.dart` (`LevitTestScope`) for isolated testing.

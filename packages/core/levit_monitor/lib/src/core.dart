@@ -255,7 +255,8 @@ class LevitMonitor {
   /// * [transports]: A list of destinations for monitor events. Combined with
   ///   [transport] via [LevitMultiTransport] when multiple destinations are given.
   /// * [historyCapacity]: Bounded number of [LevitEventEnvelope]s retained in
-  ///   [history]. Defaults to `0` (disabled).
+  ///   [history]. Task transitions have a separate buffer of the same size
+  ///   for snapshot inspection. Defaults to `0` (both disabled).
   /// * [maxPendingEvents]: Maximum buffered outbound events before oldest
   ///   pending events are dropped. Defaults to `1024`.
   /// * [includeStackTrace]: Captures call stacks on state-change events and

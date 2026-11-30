@@ -191,6 +191,34 @@ void main() {
     expect(jsonEncode(preview).length, lessThan(1500));
   });
 
+  test('status previews preserve successful and retained null fields', () {
+    final source = LxVar<LxStatus<int?>>(LxIdle<int?>());
+    addTearDown(source.close);
+    Map? preview() {
+      refresh();
+      return snapshot.variables[source.id]?.structuredValue?['value'] as Map?;
+    }
+
+    expect(preview(), {'state': 'idle', 'hasLastValue': false});
+    source.value = const LxSuccess<int?>(null);
+    expect(preview(), {
+      'state': 'success',
+      'hasLastValue': true,
+      'lastValue': null,
+      'value': null,
+    });
+    source.value = LxWaiting<int?>.fromPrevious(source.value);
+    expect(preview(),
+        {'state': 'waiting', 'hasLastValue': true, 'lastValue': null});
+    source.value = LxError<int?>.fromPrevious('offline', null, source.value);
+    expect(preview(), {
+      'state': 'error',
+      'hasLastValue': true,
+      'lastValue': null,
+      'error': 'offline',
+    });
+  });
+
   test(
       'previews bound cyclic and oversized values and distinguish retained null',
       () async {

@@ -22,8 +22,8 @@ import 'session_store.dart';
 /// - `inspect_reactive_graph`: Redacted reactive variables, `LxComputed`
 ///   dependency edges, and listener counts.
 /// - `query_timeline`: Filtered bounded event history with drop accounting.
-/// - `inspect_task_tree`: Structured task trees emitted via `levit.tasks/tree`
-///   custom events (depth-capped by [maxTaskTreeDepth]).
+/// - `inspect_task_tree`: Confirmed active offloads and task group trees
+///   (trees are depth-capped by [maxTaskTreeDepth]).
 /// - `diagnose_runtime`: Deterministic anomaly report via
 ///   [LevitRuntimeDiagnostics.analyze].
 ///
@@ -198,8 +198,8 @@ final class LevitMcpProtocolServer extends MCPServer
       Tool(
         name: 'inspect_task_tree',
         description:
-            'Inspect structured task trees reported via levit.tasks/tree '
-            'custom monitor events.',
+            'Inspect task group trees and confirmed active isolate steps. '
+            'Use query_timeline for step outcomes and durations.',
         inputSchema: Schema.object(
           properties: {
             'sessionId': Schema.string(
@@ -611,27 +611,35 @@ final class LevitMcpProtocolServer extends MCPServer
       maxTaskTreeDepth,
     );
 
-    final trees = session.snapshot.taskTrees;
-    if (ownerPath != null) {
-      final tree = trees[ownerPath];
-      if (tree == null) {
-        return _errorResult(
-          'Task tree for "$ownerPath" not found in session "${session.sessionId}".',
-        );
-      }
-      return _jsonResult({
-        'sessionId': session.sessionId,
-        'taskTrees': {ownerPath: _boundDepth(tree, depthLimit)},
-      });
+    final snapshot = session.snapshot;
+    final trees = snapshot.taskTrees;
+    final workers =
+        snapshot.activeIsolates.values
+            .map((e) => e.data['attributes'] as Map)
+            .where((a) => ownerPath == null || a['ownerPath'] == ownerPath)
+            .toList();
+    if (ownerPath != null &&
+        !trees.containsKey(ownerPath) &&
+        workers.isEmpty &&
+        !snapshot.events.any(
+          (e) =>
+              e.data['namespace'] == 'levit.tasks' &&
+              e.data['attributes'] is Map &&
+              e.data['attributes']['ownerPath'] == ownerPath,
+        )) {
+      return _errorResult(
+        'Task tree for "$ownerPath" not found in session "${session.sessionId}".',
+      );
     }
-
     return _jsonResult({
       'sessionId': session.sessionId,
-      'count': trees.length,
+      if (ownerPath == null) 'count': trees.length,
       'taskTrees': {
         for (final entry in trees.entries)
-          entry.key: _boundDepth(entry.value, depthLimit),
+          if (ownerPath == null || ownerPath == entry.key)
+            entry.key: _boundDepth(entry.value, depthLimit),
       },
+      'activeIsolates': snapshot.supportsIsolateActivity ? workers : null,
     });
   }
 

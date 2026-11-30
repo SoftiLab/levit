@@ -23,6 +23,7 @@ Levit `0.1.0` is a coordinated breaking release. Upgrade all Levit packages toge
 | `retries` / `retryDelay` / `useExponentialBackoff` | Explicit `LevitRetryPolicy` |
 | `package:logger` `Level` in `levit_monitor` | `LevitLogLevel` |
 | Unprefixed monitor transports/events | `Levit*` prefixed (`LevitConsoleTransport`, `LevitWebSocketTransport`, `LevitFileTransport`, `LevitMultiTransport`, `LevitMonitorEvent`, etc.) |
+| Keyed async queries, loops, timers, countdowns, and Flutter loop lifecycle from the default kit | Add `utilities.dart` from the same kit, including in tests |
 | Advanced task engine/groups/cache/middleware from default kit barrel | Import `package:levit_flutter/tasks.dart` or `package:levit/tasks.dart` |
 | Legacy `levit_devtools_ui` / custom server DevTools | Use the read-only `levit_devtools` (`LevitDevTools.attach()` over Dart VM Service), `levit_mcp`, and `levit_lints` |
 

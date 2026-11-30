@@ -24,7 +24,6 @@ class _TaskExecutionConfig {
   void Function()? onCancel;
   void Function(LevitTaskEvent event)? onEvent;
   LevitTaskMetadata metadata;
-  bool runsInIsolate;
 
   _TaskExecutionConfig({
     required this.task,
@@ -40,7 +39,6 @@ class _TaskExecutionConfig {
     required this.onCancel,
     required this.onEvent,
     required this.metadata,
-    required this.runsInIsolate,
   });
 }
 

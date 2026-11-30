@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:levit/levit.dart';
+import 'package:levit/utilities.dart';
 import 'package:levit_monitor/levit_monitor.dart';
 import 'package:test/test.dart';
 import '../../example/task_adapter.dart';

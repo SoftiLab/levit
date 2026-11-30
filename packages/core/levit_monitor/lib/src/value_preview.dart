@@ -109,7 +109,7 @@ final class _Preview {
         },
         'hasLastValue': raw.hasLastValue,
         if (raw.hasLastValue) 'lastValue': _visit(raw.lastValue, depth + 1),
-        if (raw.hasValue) 'value': _visit(raw.valueOrNull, depth + 1),
+        if (raw is LxSuccess) 'value': _visit(raw.value, depth + 1),
         if (raw.hasError) 'error': _visit(raw.errorOrNull, depth + 1),
       };
     }

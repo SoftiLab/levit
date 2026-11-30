@@ -1,4 +1,5 @@
 import 'package:levit_dart/levit_dart.dart';
+import 'package:levit_dart/utilities.dart';
 import 'package:test/test.dart';
 
 class TestTimeController extends LevitController with LevitTimeMixin {}

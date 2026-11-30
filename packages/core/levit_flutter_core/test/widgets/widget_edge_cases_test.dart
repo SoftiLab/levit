@@ -24,64 +24,29 @@ void main() {
   });
 
   group('Context registration and lookup', () {
-    testWidgets('putOrFind uses existing global instance', (tester) async {
-      final s1 = _TestService();
-      Levit.put<_TestService>(() => s1);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) {
-              final service = context.levit.putOrFind<_TestService>(
-                () => _TestService(),
-              );
-              return Text('Service: ${service == s1}');
-            },
-          ),
+    testWidgets(
+        'nested scopes share ancestor services and own local registrations',
+        (tester) async {
+      final shared = _TestService();
+      final local = _TestService();
+      late LevitScope parent;
+      await tester.pumpWidget(LScope(
+        configure: (scope) {
+          parent = scope;
+          scope.put<_TestService>(() => shared);
+        },
+        child: LScope(
+          configure: (scope) =>
+              scope.put<_TestService>(() => local, tag: 'local'),
+          child: Builder(builder: (context) {
+            expect(context.levit.find<_TestService>(), same(shared));
+            expect(context.levit.find<_TestService>(tag: 'local'), same(local));
+            return const SizedBox();
+          }),
         ),
-      );
-    });
-    testWidgets('putOrFind creates global instance if missing', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) {
-              context.levit.putOrFind<_TestService>(() => _TestService());
-              return Container();
-            },
-          ),
-        ),
-      );
-      expect(Levit.isRegistered<_TestService>(), isTrue);
-    });
-    testWidgets('putOrFind uses existing scoped instance', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: LScope(
-            configure: (s) => s.put<_TestService>(() => _TestService()),
-            child: Builder(
-              builder: (context) {
-                context.levit.putOrFind<_TestService>(() => _TestService());
-                return Container();
-              },
-            ),
-          ),
-        ),
-      );
-    });
-    testWidgets('putOrFind creates scoped instance if missing', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: LScope(
-            configure: (s) => s.put<String>(() => 'dummy'),
-            child: Builder(
-              builder: (context) {
-                context.levit.putOrFind<_TestService>(() => _TestService());
-                return Container();
-              },
-            ),
-          ),
-        ),
-      );
+      ));
+      expect(parent.findOrNull<_TestService>(tag: 'local'), isNull);
+      expect(Levit.findOrNull<_TestService>(), isNull);
     });
     testWidgets('lazyPutAsync returns a finder function', (tester) async {
       await tester.pumpWidget(

@@ -4,6 +4,32 @@ import 'package:levit_monitor/spi.dart';
 
 void main() {
   test(
+      'the default explorer shows owning route widgets and preserves genuinely unowned findings',
+      () {
+    final state = LevitStateSnapshot();
+    state.scopes[2] = LevitScopeModel(id: 2, name: 'Inspection');
+    state.variables[7] = LevitReactiveModel(
+        id: 7, name: 'routeVisibility', ownerId: 'view:2:LRouteScope#1')
+      ..views[10] = 'Consumer';
+    state.variables[8] = LevitReactiveModel(id: 8, name: 'loose');
+    final model = ExplorerModel(state);
+    List<String> rows(ExplorerFilter filter) =>
+        model.rows('', filter, 50, {}).map((row) => row.$1.id).toList();
+    expect(rows(ExplorerFilter.all),
+        ['scope:2', 'view:LRouteScope#1', 'reactive:7', 'reactive:8']);
+    expect(rows(ExplorerFilter.unowned), ['reactive:8']);
+    expect(
+        ExplorerModel.related(
+            LevitEventEnvelope({
+              'type': 'reactive_dispose',
+              'ownerId': 'view:2:LRouteScope#1'
+            }),
+            {'view:LRouteScope#1'},
+            includeChildren: true),
+        isTrue);
+  });
+
+  test(
       'ownership joins the default registration and distinguishes tagged stores and same-name reactives',
       () {
     final snapshot = LevitStateSnapshot();

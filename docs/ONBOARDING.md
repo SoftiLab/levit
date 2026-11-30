@@ -246,7 +246,7 @@ LWatch(
 ```
 
 Need keyed caching, pagination, or cooperative cancellation? See
-`LevitAsyncMap` in [Advanced Recipes](ADVANCED.md#2-caching-queries-refreshing-data-and-reconnecting-streams)
+`LevitAsyncMap` from your kit’s `utilities.dart` in [Advanced Recipes](ADVANCED.md#2-caching-queries-refreshing-data-and-reconnecting-streams)
 and [examples/async_catalog](../examples/async_catalog).
 
 ---

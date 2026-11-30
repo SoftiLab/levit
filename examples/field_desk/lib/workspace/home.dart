@@ -6,6 +6,7 @@ import '../data/work_order.dart';
 import '../inspection/editor.dart';
 import '../inspection/page.dart';
 import '../lab/lab.dart';
+import '../photos/images.dart';
 import '../reports/page.dart';
 import 'workspace.dart';
 
@@ -59,6 +60,7 @@ class OrdersPage extends LView<WorkspaceController> {
   @override
   Widget buildView(BuildContext context, WorkspaceController c) {
     final rows = c.visible();
+    final snapshot = c.orderSnapshots.status;
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -78,9 +80,10 @@ class OrdersPage extends LView<WorkspaceController> {
           ),
         ),
         const SizedBox(height: 16),
-        if (c.loading()) const LinearProgressIndicator(),
-        if (c.loadError() case final String error) Text(error),
-        if (rows.isEmpty && !c.loading())
+        if (snapshot.isLoading) const LinearProgressIndicator(),
+        if (snapshot.errorOrNull case final Object error)
+          Text(error.toString()),
+        if (rows.isEmpty && snapshot is LxSuccess)
           const Text('No matching work orders.'),
         for (final order in rows)
           LBuilder<WorkOrder?>(c.orderEntry(order.id), (current) {
@@ -94,7 +97,19 @@ class OrdersPage extends LView<WorkspaceController> {
                   ),
                 ),
                 title: Text(current.title),
-                subtitle: Text('${current.id}   /   ${current.site}'),
+                subtitle: LWatch(() {
+                  final pending = c.photos.forOrder(current.id);
+                  final attention = pending.where((j) => j.canRetry).length;
+                  return Text(
+                    [
+                      current.id,
+                      current.site,
+                      if (pending.length > attention)
+                        '${pending.length - attention} preparing',
+                      if (attention > 0) '$attention need attention',
+                    ].join('   /   '),
+                  );
+                }),
                 trailing: Icon(
                   current.closed
                       ? Icons.check_circle_outline
@@ -119,7 +134,15 @@ Future<void> openInspection(BuildContext context, WorkOrder order) async {
           final repo = scope.find<WorkRepository>();
           final current = await repo.get(order.id),
               note = await repo.note(order.id);
-          scope.put(() => InspectionController(repo, current, note));
+          scope.put(
+            () => InspectionController(
+              repo,
+              current,
+              note,
+              scope.find<WorkspaceController>().photos,
+              scope.find<PhotoResizer>(),
+            ),
+          );
         },
         loading: (_) =>
             const Scaffold(body: Center(child: CircularProgressIndicator())),

@@ -9,8 +9,14 @@ import 'data/repository.dart';
 import 'workspace/workspace.dart';
 import 'workspace/home.dart';
 import 'lab/lab.dart';
+import 'photos/queue.dart';
+import 'photos/images.dart';
 
-Future<void> main() async {
+Future<void> main() => startFieldDesk();
+
+Future<void> startFieldDesk({
+  PhotoResizer Function() createResizer = PhotoResizer.new,
+}) async {
   WidgetsFlutterBinding.ensureInitialized();
   Levit.enableAutoLinking();
   if (kDebugMode) {
@@ -31,6 +37,7 @@ Future<void> main() async {
   }
   runApp(
     FieldDesk(
+      createResizer: createResizer,
       open: () => openWorkspace(
         name: const String.fromEnvironment(
           'FIELD_DESK_WORKSPACE',
@@ -42,7 +49,12 @@ Future<void> main() async {
 }
 
 class FieldDesk extends StatelessWidget {
-  const FieldDesk({super.key, required this.open});
+  const FieldDesk({
+    super.key,
+    required this.open,
+    this.createResizer = PhotoResizer.new,
+  });
+  final PhotoResizer Function() createResizer;
   final Future<WorkRepository> Function() open;
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -75,11 +87,16 @@ class FieldDesk extends StatelessWidget {
         scopeName: 'Workspace',
         autoWatch: false,
         configure: (scope) {
+          final resizer = scope.put(createResizer);
+          scope.put(
+            () => PhotoQueueController(scope.find<WorkRepository>(), resizer),
+          );
           scope.put(
             () => WorkspaceController(
               scope.find<WorkRepository>(),
               filterStore.findIn(scope),
               selectionStore.findIn(scope),
+              scope.find<PhotoQueueController>(),
             ),
           );
           if (kDebugMode) {

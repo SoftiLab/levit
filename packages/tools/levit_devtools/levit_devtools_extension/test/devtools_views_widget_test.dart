@@ -123,7 +123,7 @@ void main() {
 
       expect(find.text('Connected (Read-Only)'), findsOneWidget);
       for (final tab in [
-        'Scope explorer',
+        'State Explorer',
         'Tasks',
         'Diagnostics',
         'Timeline'

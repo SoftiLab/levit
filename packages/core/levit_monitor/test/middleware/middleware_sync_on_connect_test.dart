@@ -6,6 +6,60 @@ import 'package:levit_monitor/spi.dart';
 
 void main() {
   group('LevitMonitorMiddleware', () {
+    test('non-task traffic rolls off the timeline without erasing task history',
+        () async {
+      final transport = MockTransport();
+      await LevitMonitor.attach(transport: transport, historyCapacity: 2);
+      addTearDown(LevitMonitor.detach);
+      for (final phase in ['queued', 'finished']) {
+        LevitMonitor.emitCustomEvent(
+            namespace: 'levit.tasks',
+            name: 'transition',
+            attributes: {'transition': phase, 'executionId': 'upload'});
+      }
+      for (var i = 0; i < 3; i++) {
+        LevitMonitor.log('update $i');
+      }
+      await LevitMonitor.flush();
+      expect(LevitMonitor.history.map((e) => e.type), ['log', 'log']);
+      final reader = LevitStateSnapshot(maxEvents: 2);
+      reader.applyEnvelope(LevitEventEnvelope(
+          {'type': 'snapshot', 'state': LevitMonitor.snapshot}));
+      final sequences = reader.taskHistory.events.map((e) => e.seq).toList();
+      expect(sequences, hasLength(2));
+      expect(reader.events, isEmpty);
+      transport.onConnectController.add(null);
+      await LevitMonitor.flush();
+      reader.applyEvent(transport.sentEvents.last);
+      expect(reader.taskHistory.events.map((e) => e.seq), sequences);
+      expect(reader.events, isEmpty);
+      expect(reader.droppedHistoryEvents, 3);
+    });
+
+    test('a selected execution has a bounded history during other task traffic',
+        () {
+      final state = LevitStateSnapshot(maxEvents: 2);
+      LevitEventEnvelope change(int seq, String id) => LevitEventEnvelope({
+            'sessionId': 's',
+            'type': 'custom',
+            'seq': seq,
+            'namespace': 'levit.tasks',
+            'name': 'transition',
+            'attributes': {'executionId': id},
+          });
+      state.retainHistory(change(1, 'a'));
+      state.taskHistory.select('a');
+      for (final seq in [3, 2, 3]) {
+        state.taskHistory.retain(change(seq, 'a'));
+      }
+      state.taskHistory.retain(change(4, 'b'));
+      state.taskHistory.retain(change(5, 'b'));
+      expect(state.taskHistory.events.map((e) => e.seq), [2, 3, 4, 5]);
+      state.taskHistory.select(null);
+      expect(state.taskHistory.events.map((e) => e.seq), [4, 5]);
+      final disabled = LevitStateSnapshot()..retainHistory(change(1, 'a'));
+      expect(disabled.taskHistory.events, isEmpty);
+    });
     test(
         'reconnecting recovers only retained transitions and reports evictions',
         () async {

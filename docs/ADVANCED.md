@@ -5,7 +5,7 @@ New to Levit? Start with [Getting Started](ONBOARDING.md) first.
 Pick the recipe for the problem you're solving—you don't need to read this guide
 top to bottom. Every recipe uses the standard kit import
 (`package:levit/levit.dart` or `package:levit_flutter/levit_flutter.dart`), plus
-`tasks.dart` when using advanced task orchestration types.
+`tasks.dart` for advanced task types or `utilities.dart` for keyed queries, loops, and timers.
 
 ---
 
@@ -21,7 +21,6 @@ cancellation, or `LevitReactiveTasksMixin` when your UI also needs reactive
 
 ```dart
 import 'package:levit/levit.dart';
-import 'package:levit/tasks.dart';
 
 class UploadController extends LevitController with LevitReactiveTasksMixin {
   UploadController(this.repository);
@@ -114,6 +113,9 @@ You give `LevitAsyncMap` a loader function once on your controller. After that:
   pull-to-refresh) while keeping the previous list visible on screen.
 
 ```dart
+import 'package:levit/levit.dart';
+import 'package:levit/utilities.dart';
+
 class ProductsController extends LevitController with LevitTasksMixin {
   ProductsController(this.repo);
   final ProductRepository repo;
@@ -411,6 +413,9 @@ pause/resume countdown timer that cancels automatically when the controller
 closes:
 
 ```dart
+import 'package:levit/levit.dart';
+import 'package:levit/utilities.dart';
+
 class QuizController extends LevitController with LevitTimeMixin {
   late final LevitCountdown timer;
 
@@ -438,9 +443,10 @@ Countdown and timer callbacks are synchronous; launch async work through
 
 ### Selection state & managed background loops
 
-- **`LevitSelectionMixin<T>`:** Use when a list or grid needs single- or
-  multi-selection tracked by stable item IDs (`select`, `deselect`, `toggle`,
-  `clearSelection`; override `allowMultiSelect => false` for single selection).
+- Keep stable item IDs in a controller-owned `LxSet`. Use `add` and `remove`
+  for multi-selection, or `assignOne(id)` for single selection. For a bulk
+  single-selection input, `if (ids.isNotEmpty) selected.assignOne(ids.last);`
+  selects the last ID and preserves the current selection on empty input.
 - **`LevitLoopMixin` / `LevitLoopLifecycleMixin`:** Use when a controller runs a
   periodic polling loop or continuous background worker tied to its lifecycle
   (and optionally paused when the Flutter app goes to the background). Always

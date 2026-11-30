@@ -25,7 +25,7 @@ Cursor, Gemini CLI, etc.).
   - `create_watch` — Supply a numeric `reactiveId`, an `operator` and a JSON scalar `value`. For example, `{"reactiveId":7,"operator":">","value":1}` records overshoots. Equality supports numbers, strings, booleans and null. Ordering requires numbers.
   - `list_watches`, `get_watch_hits`, `remove_watch` — Manage MCP's in-memory watches. Hits include up to five preceding event summaries, with 50 retained matches and an eviction count per watch. Disposing an instance ends its watch. Removing a watch discards its hits. DevTools has its own watch list.
   - `query_timeline` — Bounded filtered event history with drop accounting. Query the `custom` category for `levit.tasks/transition` and group its attributes by `executionId`.
-  - `inspect_task_tree` — Structured task hierarchies from `levit.tasks/tree` events.
+  - `inspect_task_tree` — Task group trees and `activeIsolates` for the selected session or exact `ownerPath`. An empty list means idle. A null value means the producer has not advertised isolate activity. Use `query_timeline` with `category: custom` for `isolateStarted` and `isolateFinished` transitions, `isolateStep`, `isolateOutcome`, and `isolateDurationUs`.
   - `diagnose_runtime` — Deterministic anomaly checks (unowned reactives, closing scopes, pending initializations, high listener counts, recent errors, dropped telemetry).
 - **MCP resources:** `levit://sessions` and `levit://sessions/{sessionId}/snapshot`.
 

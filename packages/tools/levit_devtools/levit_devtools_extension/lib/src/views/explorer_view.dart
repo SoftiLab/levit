@@ -23,7 +23,7 @@ class ExplorerView extends LView<LevitInspectorController> {
                     : 'This object is no longer present.'))
             : _ObjectDetail(n, key: ValueKey('detail:${n.id}')),
         showDetail: c.detailOnMobile(),
-        backLabel: 'Ownership tree',
+        backLabel: 'State tree',
         back: () => c.detailOnMobile.value = false);
   }
 }
@@ -36,7 +36,7 @@ class _OwnershipTree extends LView<LevitInspectorController> {
     final rows = c.visibleObjects;
     final searching = c.explorerSearch().trim().isNotEmpty ||
         c.explorerFilter() != ExplorerFilter.all;
-    final collapsed = c.collapsed.value;
+    final collapsed = c.collapsedBranches;
     final branches = model.children.keys.whereType<String>().toList();
     final allClosed = branches.isNotEmpty && branches.every(collapsed.contains);
     final selected = c.selectedObject?.id;
@@ -46,19 +46,13 @@ class _OwnershipTree extends LView<LevitInspectorController> {
           child: Column(children: [
             Row(children: [
               const Expanded(
-                  child: Text('Ownership tree',
+                  child: Text('State tree',
                       style: TextStyle(
                           fontSize: 16, fontWeight: FontWeight.bold))),
               TextButton(
                   onPressed: branches.isEmpty
                       ? null
-                      : () {
-                          if (allClosed) {
-                            c.collapsed.clear();
-                          } else {
-                            c.collapsed.addAll(branches);
-                          }
-                        },
+                      : () => c.expandAllBranches(allClosed),
                   child: Text(allClosed ? 'Expand all' : 'Collapse all'))
             ]),
             TextField(
@@ -120,14 +114,10 @@ class _OwnershipTree extends LView<LevitInspectorController> {
                                         if (searching) {
                                           c.filterObjects(ExplorerFilter.all);
                                           for (final p in model.path(node)) {
-                                            c.collapsed.remove(p.id);
+                                            c.expandBranch(p.id, true);
                                           }
                                         }
-                                        if (open) {
-                                          c.collapsed.add(node.id);
-                                        } else {
-                                          c.collapsed.remove(node.id);
-                                        }
+                                        c.expandBranch(node.id, !open);
                                       })
                                   : null),
                           Expanded(
@@ -210,7 +200,10 @@ class _ObjectDetail extends LView<LevitInspectorController> {
             : isLevitScalar(current['value']));
     final events = c.snapshot.events;
     final includeChildren = c.includeChildren();
-    final ids = c.explorer.familyOf(n, includeChildren);
+    final item = n.item;
+    final ids = item == null
+        ? c.explorer.familyOf(n, includeChildren && n.collectionKind == null)
+        : {item.sourceId};
     final filter = c.relatedFilter(), query = c.relatedSearch().trim();
     final related = events.reversed
         .where((e) =>
@@ -247,7 +240,12 @@ class _ObjectDetail extends LView<LevitInspectorController> {
             Row(mainAxisSize: MainAxisSize.min, children: [
               KindBadge(n.family),
               const SizedBox(width: 8),
-              Flexible(child: Text('${n.kind}  /  ${n.id}', style: mono))
+              Flexible(
+                  child: Text(
+                      item == null
+                          ? '${n.kind}  /  ${n.id}'
+                          : 'Collection item',
+                      style: mono))
             ]),
             if (canWatch)
               OutlinedButton.icon(
@@ -264,38 +262,46 @@ class _ObjectDetail extends LView<LevitInspectorController> {
                   .headlineSmall
                   ?.copyWith(fontSize: 24, fontWeight: FontWeight.w700))),
       const SizedBox(height: 12),
-      Panel(r == null
-          ? FactList({
-              if (n.kind != 'view') 'Owned objects': owned.length,
-              if (n.kind == 'view') 'Mount state': 'Mounted',
-              if (scope != null) ...{
-                'Lifecycle':
-                    scope.progress['isClosing'] == true ? 'Closing' : 'Active',
-                'Pending initializations':
-                    scope.progress['pendingInitializations'] ?? 'Unavailable',
-                'Registrations': owned
-                    .where((o) => o.registration != null || o.metadata != null)
-                    .length
-              },
-              if (registration != null || meta != null) ...{
-                'Registration': registration?.status.name ??
-                    (meta?['isInstantiated'] == true ? 'active' : 'registered'),
-                'Flags': [
-                  if (registration?.isLazy == true) 'lazy',
-                  if (registration?.isAsync == true) 'async',
-                  if (registration?.isFactory == true ||
-                      meta?['isFactory'] == true)
-                    'factory',
-                  if (meta?['permanent'] == true) 'permanent',
-                  if (registration?.isFactory != true &&
-                      meta?['isFactory'] != true)
-                    'singleton'
-                ].join(' · '),
-                if (meta?['aliasOf'] != null) 'Alias of': meta?['aliasOf'],
-              }
-            })
-          : _ReactiveValue(r,
-              details: c.snapshot.supportsReactiveDetails, events: events)),
+      Panel(item != null
+          ? _CollectionItemDetail(item)
+          : r == null
+              ? FactList({
+                  if (n.kind == 'view') 'Mount state': 'Mounted',
+                  if (scope != null) ...{
+                    'Lifecycle': scope.progress['isClosing'] == true
+                        ? 'Closing'
+                        : 'Active',
+                    'Pending initializations':
+                        scope.progress['pendingInitializations'] ??
+                            'Unavailable',
+                    'Registrations': owned
+                        .where(
+                            (o) => o.registration != null || o.metadata != null)
+                        .length
+                  },
+                  if (registration != null || meta != null) ...{
+                    'Registration': registration?.status.name ??
+                        (meta?['isInstantiated'] == true
+                            ? 'active'
+                            : 'registered'),
+                    'Flags': [
+                      if (registration?.isLazy == true) 'lazy',
+                      if (registration?.isAsync == true) 'async',
+                      if (registration?.isFactory == true ||
+                          meta?['isFactory'] == true)
+                        'factory',
+                      if (meta?['permanent'] == true) 'permanent',
+                      if (registration?.isFactory != true &&
+                          meta?['isFactory'] != true)
+                        'singleton'
+                    ].join(' · '),
+                    if (meta?['aliasOf'] != null) 'Alias of': meta?['aliasOf'],
+                  }
+                })
+              : _ReactiveValue(r,
+                  collectionKind: n.collectionKind,
+                  details: c.snapshot.supportsReactiveDetails,
+                  events: events)),
       if (r != null && !c.snapshot.supportsInspection)
         const Padding(
             padding: EdgeInsets.only(top: 8),
@@ -310,7 +316,7 @@ class _ObjectDetail extends LView<LevitInspectorController> {
                   'The scope reports opaque tags separately from live registration IDs.'),
               JsonPayload(entries)
             ]),
-      _Relationships(n),
+      if (item == null) _Relationships(n),
       if (r != null &&
           (c.watchList?.watches.any((w) => w.reactiveId == r.id) ?? false))
         Align(
@@ -319,12 +325,12 @@ class _ObjectDetail extends LView<LevitInspectorController> {
                 onPressed: Scaffold.of(context).openEndDrawer,
                 icon: const Icon(Icons.visibility_outlined, size: 16),
                 label: const Text('Watch history'))),
-      const SectionTitle('Related events'),
+      SectionTitle(item == null ? 'Related events' : 'Collection events'),
       Wrap(
           spacing: 12,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (owned.isNotEmpty)
+            if (owned.isNotEmpty && item == null && n.collectionKind == null)
               FilterChip(
                   label: const Text('Include children'),
                   selected: c.includeChildren(),
@@ -362,10 +368,6 @@ class _Relationships extends LView<LevitInspectorController> {
       }
     }
 
-    add('Owner', node.parent);
-    for (final child in model.children[node.id] ?? const <ExplorerObject>[]) {
-      add('Contains', child.id);
-    }
     add('Alias of', model.aliasTarget(node));
     if ((node.reactive != null || node.kind == 'view') &&
         model.objects.containsKey(node.id)) {
@@ -386,6 +388,7 @@ class _Relationships extends LView<LevitInspectorController> {
         if (relation != null) add(relation, id);
       }
     }
+    if (links.isEmpty) return const SizedBox.shrink();
     final query = c.relationSearch().trim().toLowerCase();
     final matches = [
       for (final entry in links.entries)
@@ -438,15 +441,44 @@ class _Relationships extends LView<LevitInspectorController> {
   }
 }
 
+class _CollectionItemDetail extends StatelessWidget {
+  const _CollectionItemDetail(this.item);
+  final CollectionItem item;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Current value', style: Theme.of(context).textTheme.labelMedium),
+          const SizedBox(height: 6),
+          JsonPayload(item.value),
+          const SizedBox(height: 10),
+          FactList({
+            'Collection': item.parentKind,
+            'Preview type': item.previewType
+          }),
+        ],
+      );
+}
+
 class _ReactiveValue extends StatelessWidget {
-  const _ReactiveValue(this.r, {required this.details, required this.events});
+  const _ReactiveValue(this.r,
+      {required this.collectionKind,
+      required this.details,
+      required this.events});
   final LevitReactiveModel r;
+  final String? collectionKind;
   final bool details;
   final List<LevitEventEnvelope> events;
   @override
   Widget build(BuildContext context) {
     final preview = r.structuredValue;
     final value = preview?['value'];
+    final count = switch (value) {
+      List() => value.length,
+      Map() => value.length,
+      _ => 0
+    };
     final worker = r.reactiveKind == 'worker';
     final stats = worker && value is Map ? value : null;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -476,6 +508,14 @@ class _ReactiveValue extends StatelessWidget {
           'Status': stats['isProcessing'] == true ? 'Processing' : 'Idle',
           'Last error': stats['error'] ?? 'None'
         })
+      ] else if (collectionKind != null) ...[
+        Text("$count ${count == 1 ? 'item' : 'items'} in preview"),
+        Material(
+            type: MaterialType.transparency,
+            child: ExpansionTile(
+                key: const PageStorageKey('collection-json'),
+                title: const Text('Preview JSON'),
+                children: [JsonPayload(value)])),
       ] else if (value is List || value is Map)
         JsonPayload(value)
       else

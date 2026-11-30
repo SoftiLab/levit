@@ -24,7 +24,7 @@ part of '../kit_library.dart';
 /// }
 /// ```
 ///
-/// {@category Loops, Timers & Selection}
+/// {@category Loops & Timers}
 mixin LevitTimeMixin on LevitController {
   final _timers = <String, Timer>{};
   final _countdowns = <LevitCountdown>[];
@@ -184,7 +184,7 @@ mixin LevitTimeMixin on LevitController {
 /// Callbacks are synchronous. [dispose] cancels timing immediately and awaits
 /// closure of [remaining]. A controller can own a standalone countdown with `own`.
 ///
-/// {@category Loops, Timers & Selection}
+/// {@category Loops & Timers}
 class LevitCountdown implements LevitDisposable {
   /// The non-negative duration of each run.
   final Duration totalDuration;

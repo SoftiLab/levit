@@ -27,6 +27,7 @@ part 'middleware.dart';
 part 'inspection.dart';
 part 'value_preview.dart';
 part 'snapshot.dart';
+part 'task_history.dart';
 part 'transports/console_transport.dart';
 part 'transports/interface.dart';
 part 'transports/multi_transport.dart';

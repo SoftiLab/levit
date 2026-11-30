@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:levit_flutter/levit_flutter.dart';
+import 'package:levit_flutter/utilities.dart';
 
 typedef CatalogKey = ({String search, int page});
 

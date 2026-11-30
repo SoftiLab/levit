@@ -2,45 +2,45 @@ import 'package:test/test.dart';
 import 'package:levit_reactive/levit_reactive.dart';
 
 void main() {
-  group('watchTrue/watchFalse/watchValue', () {
-    test('watchTrue fires when bool becomes true', () async {
+  group('watchValue', () {
+    test('watching true fires when bool becomes true', () async {
       final flag = false.lx;
       var fired = false;
 
-      LxWorker.watchTrue(flag, () => fired = true);
+      LxWorker.watchValue(flag, true, () => fired = true);
 
       flag.setTrue();
       await Future.microtask(() {});
       expect(fired, true);
     });
 
-    test('watchTrue does not fire when bool becomes false', () async {
+    test('watching true does not fire when bool becomes false', () async {
       final flag = true.lx;
       var fired = false;
 
-      LxWorker.watchTrue(flag, () => fired = true);
+      LxWorker.watchValue(flag, true, () => fired = true);
 
       flag.setFalse();
       await Future.microtask(() {});
       expect(fired, false);
     });
 
-    test('watchFalse fires when bool becomes false', () async {
+    test('watching false fires when bool becomes false', () async {
       final flag = true.lx;
       var fired = false;
 
-      LxWorker.watchFalse(flag, () => fired = true);
+      LxWorker.watchValue(flag, false, () => fired = true);
 
       flag.setFalse();
       await Future.microtask(() {});
       expect(fired, true);
     });
 
-    test('watchFalse does not fire when bool becomes true', () async {
+    test('watching false does not fire when bool becomes true', () async {
       final flag = false.lx;
       var fired = false;
 
-      LxWorker.watchFalse(flag, () => fired = true);
+      LxWorker.watchValue(flag, false, () => fired = true);
 
       flag.setTrue();
       await Future.microtask(() {});
@@ -66,18 +66,20 @@ void main() {
       final flag = false.lx;
       var fireCount = 0;
 
-      final dispose = LxWorker.watchTrue(flag, () => fireCount++);
+      final dispose = LxWorker.watchValue(flag, true, () => fireCount++);
 
       flag.setTrue();
       await Future.microtask(() {});
       expect(fireCount, 1);
 
-      dispose.close();
+      flag.refresh();
+      expect(fireCount, 2);
+      await dispose.close();
 
       flag.setFalse();
       flag.setTrue();
       await Future.microtask(() {});
-      expect(fireCount, 1); // Not fired after dispose
+      expect(fireCount, 2);
     });
   });
 }

@@ -9,6 +9,7 @@ import 'package:levit_monitor/spi.dart';
 import '../client/devtools_client.dart';
 
 import 'explorer_model.dart';
+import 'task_groups.dart';
 
 /// Owns the client-side [LevitStateSnapshot], live stream buffering, filters,
 /// navigation state, and deterministic anomaly diagnostics for the DevTools UI.
@@ -36,6 +37,7 @@ class LevitInspectorController extends LevitController {
   /// Watches are owned by this inspector and bound to the selected session.
   LevitWatchList? watchList;
   ListQueue<LevitEventEnvelope>? _duringRefresh;
+  final _overflowTasks = ListQueue<LevitEventEnvelope>();
 
   final selection = LxVar<String?>(null);
   final explorerFilter = ExplorerFilter.all.lxVar();
@@ -44,7 +46,7 @@ class LevitInspectorController extends LevitController {
       own(TextEditingController(), dispose: (c) => c.dispose());
   late final explorerFocus = own(FocusNode(), dispose: (n) => n.dispose());
   late final timelineFocus = own(FocusNode(), dispose: (n) => n.dispose());
-  final collapsed = <String>{}.lx;
+  final _branchExpansion = <String, bool>{}.lx;
   final explorerReturnTab = LxVar<int?>(null);
   final detailOnMobile = false.lx;
   final relationSearch = ''.lx;
@@ -55,6 +57,7 @@ class LevitInspectorController extends LevitController {
       own(TextEditingController(), dispose: (c) => c.dispose());
   final relatedFilter = LxVar<String?>(null);
   final includeChildren = true.lx;
+  final taskGroupSelection = LxVar<TaskGroupKey?>(null);
   final taskSelection = LxVar<String?>(null);
   final taskStatus = LxVar<String?>(null);
   final findingSelection = LxVar<String?>(null);
@@ -64,6 +67,23 @@ class LevitInspectorController extends LevitController {
     return ExplorerModel(_snapshot);
   });
   ExplorerModel get explorer => _explorer();
+  Set<String> get collapsedBranches {
+    final model = explorer;
+    final overrides = _branchExpansion.value;
+    return {
+      for (final id in model.children.keys.whereType<String>())
+        if (!(overrides[id] ?? (model.objects[id]?.collectionKind == null))) id,
+    };
+  }
+
+  void expandBranch(String id, bool expand) => _branchExpansion[id] = expand;
+
+  void expandAllBranches(bool expand) {
+    _branchExpansion.value = {
+      for (final id in explorer.children.keys.whereType<String>()) id: expand,
+    };
+  }
+
   ExplorerObject? get selectedObject {
     final model = explorer;
     final id = selection();
@@ -72,7 +92,7 @@ class LevitInspectorController extends LevitController {
 
   List<(ExplorerObject, int)> get visibleObjects => explorer
       .rows(explorerSearch(), explorerFilter(), highListenerThreshold(),
-          collapsed.value)
+          collapsedBranches)
       .toList();
 
   void openObject(String id, {bool reveal = true}) {
@@ -85,7 +105,7 @@ class LevitInspectorController extends LevitController {
       final target = explorer.objects[id];
       if (target != null) {
         for (final parent in explorer.path(target)) {
-          collapsed.remove(parent.id);
+          if (parent.id != id) expandBranch(parent.id, true);
         }
       }
       if (selection.value != id) {
@@ -147,9 +167,10 @@ class LevitInspectorController extends LevitController {
     selection.value = null;
     _clearDetailSearch();
     detailOnMobile.value = false;
-    collapsed.clear();
+    _branchExpansion.clear();
     explorerReturnTab.value = null;
-    taskSelection.value = null;
+    taskGroupSelection.value = null;
+    selectExecution(null);
     taskStatus.value = null;
     findingSelection.value = null;
     _liveWhilePaused = null;
@@ -178,7 +199,7 @@ class LevitInspectorController extends LevitController {
   /// Total dropped events reported by the target isolate.
   final droppedEvents = 0.lx.named('droppedEvents');
 
-  /// Active tab index for Scope explorer, Tasks, Diagnostics and Timeline.
+  /// Active tab index for State Explorer, Tasks, Diagnostics and Timeline.
   final activeTabIndex = 0.lx.named('activeTabIndex');
 
   /// Search query for the Timeline tab.
@@ -219,11 +240,31 @@ class LevitInspectorController extends LevitController {
     return matched;
   }, name: 'filteredTimeline');
 
-  late final _sortedTaskTrees = computed(() {
-    revision();
-    return _snapshot.taskTrees.entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-  }, name: 'sortedTaskTrees');
+  late final _taskGroups =
+      computed(() => TaskGroups(snapshot.taskTrees, executions));
+
+  TaskGroups get taskGroups => _taskGroups();
+
+  void openTaskGroup(TaskGroupKey? group) {
+    Levit.batch(() {
+      taskGroupSelection.value = group;
+      selectExecution(null);
+      taskStatus.value = null;
+    });
+  }
+
+  void openExecution(TaskGroupKey group, String executionId) {
+    Levit.batch(() {
+      taskGroupSelection.value = group;
+      selectExecution(executionId);
+    });
+  }
+
+  void selectExecution(String? id) {
+    _snapshot.taskHistory.select(id);
+    _liveWhilePaused?.taskHistory.select(id);
+    taskSelection.value = id;
+  }
 
   /// Creates an inspector controller backed by [_client].
   LevitInspectorController(this._client, {bool ownsClient = true})
@@ -245,10 +286,6 @@ class LevitInspectorController extends LevitController {
 
   /// Filtered timeline events in reverse-chronological order (newest first).
   List<LevitEventEnvelope> get filteredTimeline => _filteredTimeline();
-
-  /// Active task tree entries sorted by owner path.
-  List<MapEntry<String, Map<String, dynamic>>> get sortedTaskTrees =>
-      _sortedTaskTrees();
 
   @override
   void onInit() {
@@ -290,6 +327,7 @@ class LevitInspectorController extends LevitController {
       if (result.attached && result.snapshot != null) {
         final session = result.snapshot!['sessionId'] as String?;
         _selectSession(session);
+        nextSnapshot.taskHistory.select(taskSelection.value);
         nextSnapshot.applyEnvelope(
           LevitEventEnvelope({
             'sessionId': session ?? 'devtools',
@@ -302,6 +340,11 @@ class LevitInspectorController extends LevitController {
         );
         final history = await _client.fetchHistory(limit: maxTimelineEvents);
         if (isClosed || !identical(pending, _duringRefresh)) return;
+        nextSnapshot.taskHistory.select(taskSelection.value);
+        _mergeTaskHistory(nextSnapshot,
+            (_liveWhilePaused ?? _snapshot).taskHistory.events, session);
+        _mergeTaskHistory(nextSnapshot, _overflowTasks, session);
+        _overflowTasks.clear();
         final ordered = <int, LevitEventEnvelope>{
           for (final event in [...history, ...pending])
             if (session == null || event.sessionId == session) event.seq: event,
@@ -345,6 +388,9 @@ class LevitInspectorController extends LevitController {
     } finally {
       if (!isClosed && identical(_duringRefresh, pending)) {
         _duringRefresh = null;
+        _mergeTaskHistory(_liveWhilePaused ?? _snapshot, _overflowTasks,
+            watchList?.sessionId);
+        _overflowTasks.clear();
         for (final event in pending) {
           _handleIncomingEvent(event);
         }
@@ -353,12 +399,26 @@ class LevitInspectorController extends LevitController {
     }
   }
 
+  void _mergeTaskHistory(LevitStateSnapshot target,
+      Iterable<LevitEventEnvelope> events, String? session) {
+    for (final event in events) {
+      if (event.sessionId == session) target.taskHistory.retain(event);
+    }
+  }
+
   void _handleIncomingEvent(LevitEventEnvelope envelope) {
     if (isClosed) return;
     final pending = _duringRefresh;
     if (pending != null) {
       if (pending.length == maxTimelineEvents) {
-        watchList?.observe(pending.removeFirst());
+        final oldest = pending.removeFirst();
+        watchList?.observe(oldest);
+        if (matchesEvent(oldest, 'tasks', '')) {
+          if (_overflowTasks.length == maxTimelineEvents) {
+            _overflowTasks.removeFirst();
+          }
+          _overflowTasks.add(oldest);
+        }
       }
       pending.add(envelope);
       return;
@@ -376,7 +436,11 @@ class LevitInspectorController extends LevitController {
         ? (_liveWhilePaused ??= _copySnapshot(_snapshot, _snapshot.events))
         : _snapshot;
     if (envelope.seq <= live.lastSeq) return;
+    final priorTasks = envelope.type == 'snapshot'
+        ? live.taskHistory.events
+        : const <LevitEventEnvelope>[];
     live.applyEnvelope(envelope);
+    _mergeTaskHistory(live, priorTasks, envelope.sessionId);
     if (envelope.type == 'snapshot') watchList?.reconcile(live);
     final errorSummary = LevitSnapshotDiagnostics.extractErrorSummary(envelope);
     if (errorSummary != null) {
@@ -429,6 +493,7 @@ class LevitInspectorController extends LevitController {
   LevitStateSnapshot _copySnapshot(
       LevitStateSnapshot source, Iterable<LevitEventEnvelope> history) {
     final next = LevitStateSnapshot(maxEvents: maxTimelineEvents);
+    next.taskHistory.select(taskSelection.value);
     next.applyEnvelope(LevitEventEnvelope({
       'sessionId': watchList?.sessionId ?? 'devtools',
       'seq': 0,
@@ -483,12 +548,16 @@ class LevitInspectorController extends LevitController {
   Map<String, List<LevitEventEnvelope>> get executions {
     revision();
     final grouped = <String, List<LevitEventEnvelope>>{};
-    for (final e in snapshot.events) {
-      final attributes = e.data['attributes'];
-      if (matchesEvent(e, 'tasks', '') &&
-          attributes is Map &&
-          attributes['executionId'] is String) {
-        (grouped[attributes['executionId'] as String] ??= []).add(e);
+    for (final e in snapshot.taskHistory.events) {
+      final id = e.data['attributes']['executionId'] as String;
+      (grouped[id] ??= []).add(e);
+    }
+    for (final start in snapshot.activeIsolates.values) {
+      final id = start.data['attributes']['executionId'] as String;
+      final history = grouped.putIfAbsent(id, () => []);
+      if (!history.any((event) => event.seq == start.seq)) {
+        final index = history.indexWhere((event) => event.seq > start.seq);
+        history.insert(index < 0 ? history.length : index, start);
       }
     }
     return grouped;
@@ -502,6 +571,14 @@ class LevitInspectorController extends LevitController {
     }
     if (matchesEvent(envelope, 'tasks', '') && data['attributes'] is Map) {
       final a = data['attributes'] as Map;
+      if (a['isolateStep'] != null) {
+        final step = "Isolate step ${a['isolateStep']}";
+        final us = a['isolateDurationUs'];
+        final detail = a['transition'] == 'isolateStarted'
+            ? 'started'
+            : "${a['isolateOutcome']}${us == null ? ' before startup' : ' · $us µs'}";
+        return "${a['taskId']} · $step · $detail · attempt ${a['attempt']}";
+      }
       return "${a['taskId']} · ${a['transition']} · attempt ${a['attempt']}";
     }
     if (envelope.type == 'state_change') {

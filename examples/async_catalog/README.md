@@ -4,7 +4,7 @@ Run `flutter run -d chrome` from this package.
 Run `flutter test` for deterministic controller and lifetime regressions.
 
 The route owns `CatalogController`, which owns its repository, task engine and
-LevitAsyncMap. Query keys contain search text and page number. Search resets to
+`LevitAsyncMap` from `package:levit_flutter/utilities.dart`. Query keys contain search text and page number. Search resets to
 page zero; previous/next navigation reuses retained pages. Refresh keeps the same
 handle and shows retained rows while loading or reporting a failure.
 

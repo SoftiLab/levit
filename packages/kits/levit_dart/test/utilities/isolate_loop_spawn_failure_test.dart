@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:mirrors';
 
 import 'package:levit_dart/levit_dart.dart';
+import 'package:levit_dart/utilities.dart';
 import 'package:test/test.dart';
 
 void main() {

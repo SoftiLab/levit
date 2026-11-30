@@ -1,4 +1,21 @@
+import 'dart:convert';
 import 'package:levit_monitor/spi.dart';
+
+/// A location in the collection's bounded monitor preview.
+final class CollectionItem {
+  const CollectionItem(this.sourceId, this.parentKind, this.value);
+  final String sourceId;
+  final String parentKind;
+  final Object? value;
+  String get previewType => switch (value) {
+        Map() => 'map',
+        List() => 'list',
+        String() => 'string',
+        bool() => 'bool',
+        num() => 'number',
+        _ => 'null',
+      };
+}
 
 /// One session-local object in the ownership tree.
 final class ExplorerObject {
@@ -8,15 +25,32 @@ final class ExplorerObject {
   final LevitReactiveModel? reactive;
   final LevitDependencyModel? registration;
   final Map? metadata;
+  final CollectionItem? item;
 
   const ExplorerObject(this.id, this.name, this.kind,
       {this.parent,
       this.scope,
       this.reactive,
       this.registration,
-      this.metadata});
+      this.metadata,
+      this.item});
 
-  String get family => reactive?.reactiveKind ?? kind;
+  String get family => reactive?.reactiveKind ?? item?.previewType ?? kind;
+
+  String? get collectionKind {
+    final r = reactive;
+    if (r != null &&
+        (r.isSensitive ||
+            const {'worker', 'asyncComputed', 'future', 'stream'}
+                .contains(r.reactiveKind))) {
+      return null;
+    }
+    return switch (item?.value ?? r?.structuredValue?['value']) {
+      Map() => 'map',
+      List() => r?.reactiveKind == 'set' ? 'set' : 'list',
+      _ => null,
+    };
+  }
 }
 
 enum ExplorerFilter {
@@ -96,10 +130,18 @@ final class ExplorerModel {
     }
     for (final r in snapshot.variables.values) {
       final id = 'reactive:${r.id}';
-      final owner = 'registration:${r.ownerId}';
-      objects[id] = ExplorerObject(id, r.name, 'reactive',
+      final owner = r.ownerNodeId;
+      if (r.ownerView case final view?) {
+        objects[owner] = ExplorerObject(owner, view.label, 'view',
+            parent: 'scope:${r.scopeId}');
+      }
+      final node = ExplorerObject(id, r.name, 'reactive',
           reactive: r,
           parent: objects.containsKey(owner) ? owner : 'scope:${r.scopeId}');
+      objects[id] = node;
+      if (node.collectionKind case final kind?) {
+        _addItems(node.id, kind, id, r.structuredValue?['value']);
+      }
       for (final view in r.views.entries) {
         final vid = 'view:${view.key}';
         objects[vid] = ExplorerObject(vid, view.value, 'view');
@@ -110,6 +152,9 @@ final class ExplorerModel {
       (children[parent] ??= []).add(node);
     }
     for (final siblings in children.values) {
+      // Map insertion order, set iteration order and numeric list order come
+      // from the captured collection.
+      if (siblings.first.item != null) continue;
       siblings.sort((a, b) {
         if ((a.kind == 'scope') != (b.kind == 'scope')) {
           return a.kind == 'scope' ? -1 : 1;
@@ -117,6 +162,45 @@ final class ExplorerModel {
         final name = a.name.compareTo(b.name);
         return name != 0 ? name : a.id.compareTo(b.id);
       });
+    }
+  }
+
+  void _addItems(
+      String parentId, String kind, String sourceId, Object? preview) {
+    // Escape path separators without re-encoding potentially truncated Unicode.
+    String segmentOf(String text) =>
+        text.replaceAll('~', '~0').replaceAll('/', '~1');
+
+    void add(String segment, String label, Object? value) {
+      final id = '$parentId/$segment';
+      final node = ExplorerObject(id, label, 'item',
+          parent: parentId, item: CollectionItem(sourceId, kind, value));
+      objects[id] = node;
+      if (node.collectionKind case final nestedKind?) {
+        _addItems(id, nestedKind, sourceId, value);
+      }
+    }
+
+    if (preview is Map) {
+      for (final entry in preview.entries) {
+        final key = entry.key as String;
+        add('key:${segmentOf(key)}', key.isEmpty ? '""' : key, entry.value);
+      }
+    } else if (preview is List) {
+      if (kind == 'set') {
+        // Different application objects can produce the same display preview.
+        final occurrences = <String, int>{};
+        for (final value in preview) {
+          final member = jsonEncode(value);
+          final occurrence =
+              occurrences.update(member, (n) => n + 1, ifAbsent: () => 0);
+          add('member:${segmentOf(member)}:$occurrence', member, value);
+        }
+      } else {
+        for (var i = 0; i < preview.length; i++) {
+          add('index:$i', '[$i]', preview[i]);
+        }
+      }
     }
   }
 
@@ -157,11 +241,13 @@ final class ExplorerModel {
     if (searching) {
       for (final n in objects.values) {
         final r = n.reactive;
+        final scalar = n.collectionKind == null ? n.item?.value : null;
         if (matches(n, filter, threshold) &&
-            '${n.name} ${n.kind} ${n.family} ${n.id} #${n.id.split(':').last} ${r?.ownerId ?? ''} ${r?.valueType ?? ''}'
+            '${n.name} ${n.kind} ${n.family} ${n.id} #${n.id.split(':').last} ${r?.ownerId ?? ''} ${r?.valueType ?? ''} ${scalar ?? ''}'
                 .toLowerCase()
                 .contains(q)) {
           visible.addAll(path(n).map((p) => p.id));
+          if (n.collectionKind != null) visible.addAll(familyOf(n, true));
         }
       }
     }
@@ -175,7 +261,9 @@ final class ExplorerModel {
       if (!visited.add(n.id) || (searching && !visible.contains(n.id))) {
         continue;
       }
-      if (n.kind == 'view' && !searching) continue;
+      if (n.kind == 'view' && !searching && !children.containsKey(n.id)) {
+        continue;
+      }
       yield (n, depth);
       if (searching || !collapsed.contains(n.id)) {
         for (final child
@@ -209,9 +297,10 @@ final class ExplorerModel {
             scope.isNotEmpty &&
             ids.contains('scope:${scope.first}');
       }
+      final owner = d['ownerId'];
       return (includeChildren &&
-              d['ownerId'] != null &&
-              ids.contains('registration:${d['ownerId']}')) ||
+              owner is String &&
+              ids.contains(LevitReactiveModel.nodeForOwnerPath(owner))) ||
           ids.contains('reactive:${d['reactiveId']}') ||
           ids.contains('registration:${d['scopeId']}:${d['key']}') ||
           (d['key'] == null &&

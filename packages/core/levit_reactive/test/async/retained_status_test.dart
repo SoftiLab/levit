@@ -28,12 +28,16 @@ void main() {
   test('future replacement and failure preserve a successful null', () async {
     final source = LxFuture<String?>(Future.value(null));
     await source.wait;
+    expect(source.isSuccess, isTrue);
+    expect(source.value, isA<LxSuccess<String?>>());
     final next = Completer<String?>();
     source.restart(next.future);
+    expect(source.isSuccess, isFalse);
     expect(source.value.hasLastValue, isTrue);
     final observed = expectLater(source.wait, throwsStateError);
     next.completeError(StateError('offline'));
     await observed;
+    expect(source.isSuccess, isFalse);
     expect(source.value, isA<LxError<String?>>());
     expect(source.value.hasLastValue, isTrue);
     await source.close();

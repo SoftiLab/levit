@@ -1,5 +1,6 @@
 ## 0.1.0
 
+- **Breaking** Use `isSuccess` or a typed `LxSuccess` check for current success and `hasLastValue` for retained data. Boolean workers use `LxWorker.watchValue`.
 - **Breaking:** Requires Dart 3.2+.
 - **Breaking:** Reactive `close()` now returns `Future<void>`, drains admitted work and subscriptions, and aggregates cleanup failures in `LxCleanupException`.
 - **Breaking:** Replace `LxFamily` with borrowing map/list entries (`entry(...)`); keyed async caching lives in `LevitAsyncMap` (`levit_dart` / `levit`).

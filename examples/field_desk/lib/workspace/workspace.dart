@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 import 'package:levit_flutter/tasks.dart';
 import 'package:levit_monitor/levit_monitor.dart';
+import '../photos/queue.dart';
 import '../data/platform.dart';
 import '../data/repository.dart';
 import '../data/work_order.dart';
@@ -14,7 +15,8 @@ final filterStore = LevitStore((_) => ''.lx.named('search'));
 final selectionStore = LevitStore((_) => <String>{}.lx.named('selectedOrders'));
 
 class WorkspaceController extends LevitController with LevitTasksMixin {
-  WorkspaceController(this.repository, this.search, this.selected);
+  WorkspaceController(this.repository, this.search, this.selected, this.photos);
+  final PhotoQueueController photos;
   final WorkRepository repository;
   final LxVar<String> search;
   final orders = <String, WorkOrder>{}.lx.named('orders');
@@ -22,8 +24,12 @@ class WorkspaceController extends LevitController with LevitTasksMixin {
   final _entries = <String, LxMapEntry<WorkOrder>>{};
   LxMapEntry<WorkOrder> orderEntry(String id) =>
       _entries.putIfAbsent(id, () => orders.entry(id));
-  final loading = true.lx, reports = false.lx;
-  final loadError = LxVar<String?>(null);
+  final reports = false.lx;
+  late final orderSnapshots = own(
+    LxStream<List<WorkOrder>>.defer(
+      repository.watchOrders,
+    ).named('workOrderSnapshots'),
+  );
   final busy = false.lx.named('exporting');
   final progress = 0.0.lx.named('progress');
   final message = ''.lx.named('reportStatus');
@@ -63,21 +69,15 @@ class WorkspaceController extends LevitController with LevitTasksMixin {
   void onInit() {
     super.onInit();
     own(
-      repository.watchOrders().listen(
-        (rows) {
+      LxWorker(orderSnapshots, (snapshot) {
+        if (snapshot case LxSuccess(:final value)) {
           Levit.batch(() {
-            orders.value = {for (final row in rows) row.id: row};
+            orders.value = {for (final row in value) row.id: row};
             selected.removeWhere((id) => !orders.containsKey(id));
             _entries.removeWhere((id, _) => !orders.containsKey(id));
-            loading.value = false;
-            loadError.value = null;
           });
-        },
-        onError: (Object e) {
-          loading.value = false;
-          loadError.value = e.toString();
-        },
-      ),
+        }
+      }, name: 'indexWorkOrders'),
     );
   }
 
@@ -89,6 +89,11 @@ class WorkspaceController extends LevitController with LevitTasksMixin {
   Future<void> export() async {
     final ids = selected.toList()..sort();
     if (_export != null || ids.isEmpty) return;
+    final pending = [
+      for (final id in ids)
+        for (final job in photos.forOrder(id))
+          (order: id, id: job.id, name: job.name, completion: job.attempt),
+    ];
     final group = _export = LevitTaskGroup(
       engine: taskEngine,
       parent: taskGroup,
@@ -98,17 +103,40 @@ class WorkspaceController extends LevitController with LevitTasksMixin {
     progress.value = 0;
     message.value = 'Preparing report';
     try {
-      final prepared = await group.run(
-        (g) => g.schedule(
+      final prepared = await group.run((g) async {
+        final saved = await repository.filesFor(ids);
+        if (g.isCancelled) {
+          throw LevitTaskCancelledException(
+            g.name,
+            g.id,
+            reason: g.cancellationReason!,
+          );
+        }
+        final requiredFiles = {
+          for (final id in ids)
+            id: {
+              for (final f in saved[id]!) f.id: f.name,
+              for (final f in pending.where((f) => f.order == id)) f.id: f.name,
+            },
+        };
+        return g.schedule(
           (ctx) async {
             if (kDebugMode && _failNext) {
               _failNext = false;
               throw const _RetryExport();
             }
+            for (final photo in pending) {
+              final problem = await Future.any([
+                photo.completion,
+                ctx.cancelled.then<String?>((_) => null),
+              ]);
+              ctx.throwIfCancelled();
+              if (problem != null) throw StateError(problem);
+            }
             final records = <WorkOrder>[];
             for (final id in ids) {
               ctx.throwIfCancelled();
-              records.add(await repository.get(id));
+              records.add(await repository.reportOrder(id, requiredFiles[id]!));
               ctx.throwIfCancelled();
               final fraction = records.length / ids.length;
               ctx.reportProgress(fraction);
@@ -119,6 +147,17 @@ class WorkspaceController extends LevitController with LevitTasksMixin {
                 ctx.throwIfCancelled();
               }
             }
+            // A technician can remove an attachment while another order is being prepared.
+            final current = await repository.filesFor(ids);
+            for (final id in ids) {
+              final present = current[id]!.map((f) => f.id).toSet();
+              for (final file in requiredFiles[id]!.entries) {
+                if (!present.contains(file.key)) {
+                  throw StateError('Attachment was removed: ${file.value}');
+                }
+              }
+            }
+            ctx.throwIfCancelled();
             return encodeReport(records);
           },
           id: 'prepare-report',
@@ -128,8 +167,8 @@ class WorkspaceController extends LevitController with LevitTasksMixin {
             jitter: 0,
             shouldRetry: (e, _) => e is _RetryExport,
           ),
-        ),
-      );
+        );
+      });
       _report = prepared;
       published.value = ids;
       message.value = 'Report ready';
