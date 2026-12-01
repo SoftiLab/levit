@@ -238,7 +238,9 @@ R _scopeRunHandler<R>(
   R Function() f,
 ) {
   final previousSync = Ls._syncScope;
-  Ls._syncScope = null;
+  final clearSync = identical(zone, self) ||
+      !identical(Zone.current[LsSpi._zoneScopeKey], zone[LsSpi._zoneScopeKey]);
+  if (clearSync) Ls._syncScope = null;
   Ls._activeZoneScopeDepth++;
   try {
     return parent.run(zone, f);
@@ -256,7 +258,9 @@ R _scopeRunUnaryHandler<R, T>(
   T arg,
 ) {
   final previousSync = Ls._syncScope;
-  Ls._syncScope = null;
+  final clearSync = identical(zone, self) ||
+      !identical(Zone.current[LsSpi._zoneScopeKey], zone[LsSpi._zoneScopeKey]);
+  if (clearSync) Ls._syncScope = null;
   Ls._activeZoneScopeDepth++;
   try {
     return parent.runUnary(zone, f, arg);
@@ -275,7 +279,9 @@ R _scopeRunBinaryHandler<R, T1, T2>(
   T2 arg2,
 ) {
   final previousSync = Ls._syncScope;
-  Ls._syncScope = null;
+  final clearSync = identical(zone, self) ||
+      !identical(Zone.current[LsSpi._zoneScopeKey], zone[LsSpi._zoneScopeKey]);
+  if (clearSync) Ls._syncScope = null;
   Ls._activeZoneScopeDepth++;
   try {
     return parent.runBinary(zone, f, arg1, arg2);

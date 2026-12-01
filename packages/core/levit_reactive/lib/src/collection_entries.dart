@@ -401,9 +401,12 @@ mixin _PreciseCollection<C> on LxVar<C> {
       if (this is _KeyedCollection) {
         final elMatches = _equalElementAddresses?[address];
         if (elMatches != null) {
-          for (var i = 0; i < elMatches.length; i++) {
+          final snapshot = elMatches.length > 1
+              ? elMatches.toList(growable: false)
+              : elMatches;
+          for (var i = 0; i < snapshot.length; i++) {
             _publishChannel(
-              elMatches[i],
+              snapshot[i],
               single: single,
               address: address,
               written: written,
@@ -414,9 +417,12 @@ mixin _PreciseCollection<C> on LxVar<C> {
         }
         final memMatches = _equalMembershipAddresses?[address];
         if (memMatches != null) {
-          for (var i = 0; i < memMatches.length; i++) {
+          final snapshot = memMatches.length > 1
+              ? memMatches.toList(growable: false)
+              : memMatches;
+          for (var i = 0; i < snapshot.length; i++) {
             _publishChannel(
-              memMatches[i],
+              snapshot[i],
               single: single,
               address: address,
               written: written,
@@ -678,6 +684,7 @@ abstract base class _BorrowedEntry<V> implements LxReadable<V?> {
   /// Tracks membership changes without notifying on in-place value updates,
   /// distinguishing an absent entry from an entry storing `null`.
   bool get exists {
+    if (isClosed) throw StateError('Collection is closed.');
     _source._observe(_ReadKind.membership, _address);
     return _source._existsAt(_address);
   }

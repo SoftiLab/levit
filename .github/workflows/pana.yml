@@ -4,6 +4,9 @@ on:
   workflow_call:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   pana:
     name: Pana (${{ matrix.package }})
@@ -30,6 +33,13 @@ jobs:
             path: packages/kits/levit_dart
           - package: levit_flutter
             path: packages/kits/levit_flutter
+          # Tools
+          - package: levit_devtools
+            path: packages/tools/levit_devtools
+          - package: levit_lints
+            path: packages/tools/levit_lints
+          - package: levit_mcp
+            path: packages/tools/levit_mcp
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,32 +51,31 @@ jobs:
         with:
           pub-cache-suffix: ${{ hashFiles('**/pubspec.yaml', 'melos.yaml') }}
 
+      - name: Build DevTools web extension
+        if: matrix.package == 'levit_devtools'
+        run: dart run melos run build:devtools
+
       - name: Install Pana
-        run: dart pub global activate pana
+        run: dart pub global activate pana 0.23.17
 
       - name: Run Pana
         id: run_pana
         run: |
           cd ${{ matrix.path }}
-          # Print human-readable report for CI logs
-          echo "Generating human-readable report..."
-          dart pub global run pana .
-
-          # Generate JSON report for automated score check
           echo "Generating JSON report for score check..."
-          dart pub global run pana --json . > pana_output.json
+          dart pub global run pana --json . > "$RUNNER_TEMP/pana_output.json"
 
       - name: Check Pana Score
         run: |
-          cd ${{ matrix.path }}
-          SCORE=$(jq '.scores.grantedPoints' pana_output.json)
-          MAX=$(jq '.scores.maxPoints' pana_output.json)
+          SCORE=$(jq '.scores.grantedPoints' "$RUNNER_TEMP/pana_output.json")
+          MAX=$(jq '.scores.maxPoints' "$RUNNER_TEMP/pana_output.json")
           echo "Package: ${{ matrix.package }}"
           echo "Score: $SCORE / $MAX"
 
           if [ "$SCORE" -lt 160 ]; then
             echo "❌ Error: Pana score $SCORE is less than 160"
-            # exit 1
+            jq -r '.report.sections[] | select(.grantedPoints < .maxPoints) | "[\(.grantedPoints)/\(.maxPoints)] \(.title)\n\(.summary)\n"' "$RUNNER_TEMP/pana_output.json"
+            exit 1
           else
-            echo "✅ Pana score is 160/160!"
+            echo "✅ Pana score is $SCORE/$MAX!"
           fi

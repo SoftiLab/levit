@@ -3,6 +3,7 @@ library;
 
 import 'dart:collection';
 
+import 'package:levit_monitor/levit_monitor.dart' show LevitMonitor;
 import 'package:levit_monitor/spi.dart';
 
 /// State and telemetry metadata for one monitored Levit application session.
@@ -35,6 +36,7 @@ final class LevitMcpSession {
 
   // Bounded ring of recent error envelopes (`reactive_error` or error logs).
   final ListQueue<Map<String, dynamic>> _recentErrors = ListQueue();
+  final Set<Object> _connections = Set<Object>.identity();
 
   /// Maximum error entries retained per session.
   final int maxRecentErrors;
@@ -70,10 +72,32 @@ final class LevitMcpSession {
   ///
   /// Evicts the oldest entry when [maxRecentErrors] is already reached.
   void recordError(Map<String, dynamic> errorSummary) {
+    if (maxRecentErrors <= 0) return;
     if (_recentErrors.length == maxRecentErrors) {
       _recentErrors.removeFirst();
     }
     _recentErrors.add(errorSummary);
+  }
+
+  /// Retroactively obfuscates retained errors belonging to [reactiveId] after
+  /// sensitivity is enabled.
+  void scrubSensitiveReactive(String reactiveId) {
+    if (_recentErrors.isEmpty) return;
+    final updated = ListQueue<Map<String, dynamic>>(_recentErrors.length);
+    for (final entry in _recentErrors) {
+      if (entry['reactiveId']?.toString() == reactiveId &&
+          entry.containsKey('error')) {
+        updated.add({
+          ...entry,
+          'error': LevitMonitor.obfuscate(entry['error']),
+        });
+      } else {
+        updated.add(entry);
+      }
+    }
+    _recentErrors
+      ..clear()
+      ..addAll(updated);
   }
 
   /// Summarizes this session for `list_sessions` and `levit://sessions`.
@@ -131,10 +155,17 @@ final class LevitSessionStore {
   ///
   /// Throws [StateError] if [maxSessions] active sessions are already connected
   /// and no disconnected session can be evicted.
-  LevitMcpSession openSession(String sessionId, {String? appId}) {
+  LevitMcpSession openSession(
+    String sessionId, {
+    String? appId,
+    Object? connectionToken,
+  }) {
     final now = _clock();
     final existing = _sessions[sessionId];
     if (existing != null) {
+      if (connectionToken != null) {
+        existing._connections.add(connectionToken);
+      }
       existing.connected = true;
       existing.lastActivityAt = now;
       if (appId != null && appId.isNotEmpty) {
@@ -143,19 +174,11 @@ final class LevitSessionStore {
       return existing;
     }
 
-    if (_sessions.length >= maxSessions) {
-      String? evictKey;
-      for (final entry in _sessions.entries) {
-        if (!entry.value.connected) {
-          evictKey = entry.key;
-          break;
-        }
-      }
-      if (evictKey == null) {
-        throw StateError('Session capacity ($maxSessions) reached.');
-      }
-      _sessions.remove(evictKey);
+    final evictKey = _findEvictionCandidate();
+    if (_sessions.length >= maxSessions && evictKey == null) {
+      throw StateError('Session capacity ($maxSessions) reached.');
     }
+    if (evictKey != null) _sessions.remove(evictKey);
 
     final created = LevitMcpSession(
       sessionId: sessionId,
@@ -165,14 +188,34 @@ final class LevitSessionStore {
       historyCapacity: historyCapacity,
       maxVariables: maxVariables,
     );
+    if (connectionToken != null) {
+      created._connections.add(connectionToken);
+    }
     _sessions[sessionId] = created;
     return created;
   }
 
+  String? _findEvictionCandidate() {
+    if (_sessions.length < maxSessions) return null;
+    for (final entry in _sessions.entries) {
+      if (!entry.value.connected) return entry.key;
+    }
+    return null;
+  }
+
   /// Marks [sessionId] as disconnected while retaining its latest snapshot.
-  void markDisconnected(String sessionId) {
+  ///
+  /// When [connectionToken] is provided, the session remains connected until
+  /// its last tracked connection closes.
+  void markDisconnected(String sessionId, {Object? connectionToken}) {
     final session = _sessions[sessionId];
     if (session == null) return;
+    if (connectionToken != null) {
+      session._connections.remove(connectionToken);
+      if (session._connections.isNotEmpty) return;
+    } else {
+      session._connections.clear();
+    }
     session.connected = false;
     session.lastActivityAt = _clock();
   }
@@ -191,21 +234,72 @@ final class LevitSessionStore {
     String sessionId,
     LevitEventEnvelope envelope, {
     String? appId,
+    Object? connectionToken,
   }) {
-    final session = openSession(sessionId, appId: appId);
-    final seq = envelope.data['seq'];
-    if (seq is int && seq <= session.snapshot.lastSeq) return session;
-    session.snapshot.applyEnvelope(envelope);
-    if (envelope.type == 'snapshot') {
-      session.watchList.reconcile(session.snapshot);
+    final existing = _sessions[sessionId];
+    final isNew = existing == null;
+    final evictKey = isNew ? _findEvictionCandidate() : null;
+    if (isNew && _sessions.length >= maxSessions && evictKey == null) {
+      throw StateError('Session capacity ($maxSessions) reached.');
     }
-    if (seq is int && envelope.data['sessionId'] == sessionId) {
+
+    final now = _clock();
+    final session =
+        existing ??
+        LevitMcpSession(
+          sessionId: sessionId,
+          appId: (appId != null && appId.isNotEmpty) ? appId : null,
+          connected: true,
+          now: now,
+          historyCapacity: historyCapacity,
+          maxVariables: maxVariables,
+        );
+
+    final seq = envelope.data['seq'];
+    final isSnapshot = envelope.type == 'snapshot';
+    if (!isSnapshot && seq is int && seq <= session.snapshot.lastSeq) {
+      if (!isNew) {
+        if (connectionToken != null) session._connections.add(connectionToken);
+        session.connected = true;
+        session.lastActivityAt = now;
+      }
+      return session;
+    }
+
+    // Validate and apply envelope before committing new/evicted sessions.
+    session.snapshot.applyEnvelope(envelope);
+
+    if (isNew) {
+      if (evictKey != null) _sessions.remove(evictKey);
+      _sessions[sessionId] = session;
+    }
+    if (connectionToken != null) {
+      session._connections.add(connectionToken);
+    }
+    session.connected = true;
+    if (appId != null && appId.isNotEmpty) {
+      session.appId = appId;
+    }
+
+    final data = envelope.data;
+    if (isSnapshot) {
+      session.watchList.reconcile(session.snapshot);
+      for (final variable in session.snapshot.variables.values) {
+        if (variable.isSensitive) {
+          session.scrubSensitiveReactive(variable.id.toString());
+        }
+      }
+    } else if (envelope.type == 'reactive_metadata' &&
+        data['isSensitive'] == true &&
+        data['reactiveId'] != null) {
+      session.scrubSensitiveReactive(data['reactiveId'].toString());
+    }
+    if (seq is int && data['sessionId'] == sessionId) {
       session.watchList.observe(envelope);
     }
     session.eventCount++;
-    session.lastActivityAt = _clock();
+    session.lastActivityAt = now;
 
-    final data = envelope.data;
     final isErrorEvent =
         envelope.type == 'reactive_error' ||
         (envelope.type == 'log' &&

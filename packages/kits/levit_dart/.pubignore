@@ -1,0 +1,5 @@
+# Exclude monorepo-only configuration and local artifacts from pub.dev archives.
+analysis_options.yaml
+**/pubspec_overrides.yaml
+coverage/
+*.iml

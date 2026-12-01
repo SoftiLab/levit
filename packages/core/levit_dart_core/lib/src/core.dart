@@ -90,6 +90,9 @@ class Levit {
   /// Clears all registered state middlewares.
   static void clearStateMiddlewares() {
     Lx.clearMiddlewares();
+    if (!_autoLinkingDisabledByUser && _autoLinkMiddleware != null) {
+      Lx.addMiddleware(_autoLinkMiddleware!);
+    }
   }
 
   /// Checks if [middleware] is currently registered.
@@ -352,8 +355,12 @@ class Levit {
   static bool _autoLinkingDisabledByUser = false;
 
   static void _ensureDefaultAutoLinking() {
-    if (_autoLinkMiddleware == null && !_autoLinkingDisabledByUser) {
-      enableAutoLinking();
+    if (!_autoLinkingDisabledByUser) {
+      if (_autoLinkMiddleware == null) {
+        enableAutoLinking();
+      } else if (!Lx.containsMiddleware(_autoLinkMiddleware!)) {
+        Lx.addMiddleware(_autoLinkMiddleware!);
+      }
     }
   }
 
@@ -364,7 +371,8 @@ class Levit {
   /// unless explicitly opted out via [disableAutoLinking].
   static bool get isAutoLinkingEnabled {
     _ensureDefaultAutoLinking();
-    return _autoLinkMiddleware != null;
+    return _autoLinkMiddleware != null &&
+        Lx.containsMiddleware(_autoLinkMiddleware!);
   }
 
   /// Enables automatic linking of reactive state to [LevitController]
@@ -383,7 +391,12 @@ class Levit {
   /// `lxFuture`).
   static void enableAutoLinking() {
     _autoLinkingDisabledByUser = false;
-    if (_autoLinkMiddleware != null) return; // Already enabled
+    if (_autoLinkMiddleware != null) {
+      if (!Lx.containsMiddleware(_autoLinkMiddleware!)) {
+        Lx.addMiddleware(_autoLinkMiddleware!);
+      }
+      return;
+    }
 
     _autoLinkMiddleware = _AutoLinkMiddleware();
     _autoDisposeMiddleware = _AutoDisposeMiddleware();

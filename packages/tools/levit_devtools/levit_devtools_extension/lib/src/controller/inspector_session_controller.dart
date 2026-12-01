@@ -258,6 +258,10 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
         _recentErrors
           ..clear()
           ..addAll(result.recentErrors.take(maxRecentErrors));
+        for (final variable
+            in nextSnapshot.variables.values.where((v) => v.isSensitive)) {
+          _scrubErrorsFor(_recentErrors, variable.id.toString());
+        }
         _liveWhilePaused = null;
         _pausedErrors.clear();
 
@@ -361,23 +365,36 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
       }
 
       var redactedPaused = false;
-      if (paused.value) {
-        if (envelope.type == 'snapshot') {
-          for (final variable
-              in live.variables.values.where((v) => v.isSensitive)) {
+      if (envelope.type == 'snapshot') {
+        for (final variable
+            in live.variables.values.where((v) => v.isSensitive)) {
+          final idStr = variable.id.toString();
+          _scrubErrorsFor(_recentErrors, idStr);
+          _scrubErrorsFor(_pausedErrors, idStr);
+          if (paused.value) {
             _redactPausedVariable(variable);
             redactedPaused = true;
           }
-        } else if (envelope.type == 'reactive_metadata' &&
-            envelope.data['isSensitive'] == true) {
-          final id = int.tryParse('${envelope.data['reactiveId']}');
+        }
+      } else if (envelope.type == 'reactive_metadata' &&
+          envelope.data['isSensitive'] == true) {
+        final rawId = envelope.data['reactiveId'];
+        if (rawId != null) {
+          final idStr = rawId.toString();
+          _scrubErrorsFor(_recentErrors, idStr);
+          _scrubErrorsFor(_pausedErrors, idStr);
+        }
+        if (paused.value) {
+          final id = int.tryParse('$rawId');
           final variable = live.variables[id];
           if (variable != null) {
             _redactPausedVariable(variable);
             redactedPaused = true;
           }
         }
-        if (pausedCount.value < maxTimelineEvents) pausedCount.value++;
+      }
+      if (paused.value && pausedCount.value < maxTimelineEvents) {
+        pausedCount.value++;
       }
 
       final hasWatches = watchList?.watches.isNotEmpty ?? false;
@@ -410,6 +427,24 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
       }
       revision.value++;
     });
+  }
+
+  void _scrubErrorsFor(
+    ListQueue<Map<String, dynamic>> queue,
+    String reactiveId,
+  ) {
+    if (queue.isEmpty) return;
+    final updated = queue.map((entry) {
+      if (entry['reactiveId']?.toString() != reactiveId) return entry;
+      return <String, dynamic>{
+        ...entry,
+        if (entry.containsKey('error')) 'error': '***',
+        if (entry.containsKey('stackTrace')) 'stackTrace': '***',
+      };
+    }).toList(growable: false);
+    queue
+      ..clear()
+      ..addAll(updated);
   }
 
   void _redactPausedVariable(LevitReactiveModel live) {
@@ -484,12 +519,14 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
     final matches = switch (filter) {
       null => true,
       'tasks' => d['namespace'] == 'levit.tasks' && d['name'] == 'transition',
-      'diagnostics' => e.category == 'error' ||
+      'diagnostics' => e.type == 'reactive_error' ||
+          e.category == 'error' ||
           (e.type == 'log' &&
               (d['level'] == 'error' || d['level'] == 'fatal')) ||
           e.type == 'scope_progress' ||
           e.type == 'listener_add' ||
           e.type == 'listener_remove',
+      'error' => e.type == 'reactive_error' || e.category == 'error',
       'updates' => e.type == 'state_change' || e.type == 'batch',
       'workers' =>
         e.type == 'state_change' && d.containsKey('workerStatisticsEnabled'),

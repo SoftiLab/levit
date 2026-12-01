@@ -1066,20 +1066,50 @@ abstract class LevitTaskCacheProvider {
   Future<void> delete(String key);
 
   /// Creates a default in-memory [LevitTaskCacheProvider].
-  factory LevitTaskCacheProvider.inMemory() = _InMemoryTaskCacheProvider;
+  factory LevitTaskCacheProvider.inMemory({int maxEntries}) =
+      _InMemoryTaskCacheProvider;
 }
 
 /// A default in-memory implementation of [LevitTaskCacheProvider].
 class _InMemoryTaskCacheProvider implements LevitTaskCacheProvider {
+  _InMemoryTaskCacheProvider({this.maxEntries = 512}) {
+    if (maxEntries < 1) {
+      throw RangeError.value(maxEntries, 'maxEntries', 'Must be at least 1.');
+    }
+  }
+
+  final int maxEntries;
   final Map<String, Map<String, dynamic>> _cache = {};
 
-  @override
-  Future<void> write(String key, Map<String, dynamic> data) async {
-    _cache[key] = data;
+  static dynamic _cloneValue(dynamic value) {
+    if (value is Map) {
+      return <String, dynamic>{
+        for (final entry in value.entries)
+          entry.key.toString(): _cloneValue(entry.value),
+      };
+    }
+    if (value is List) {
+      return [for (final item in value) _cloneValue(item)];
+    }
+    return value;
   }
 
   @override
-  Future<Map<String, dynamic>?> read(String key) async => _cache[key];
+  Future<void> write(String key, Map<String, dynamic> data) async {
+    _cache.remove(key);
+    while (_cache.length >= maxEntries) {
+      _cache.remove(_cache.keys.first);
+    }
+    _cache[key] = _cloneValue(data) as Map<String, dynamic>;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> read(String key) async {
+    final stored = _cache.remove(key);
+    if (stored == null) return null;
+    _cache[key] = stored;
+    return _cloneValue(stored) as Map<String, dynamic>;
+  }
 
   @override
   Future<void> delete(String key) async {

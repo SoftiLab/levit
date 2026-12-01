@@ -623,7 +623,7 @@ final class LevitAsyncMap<K, T>
   void _armGraceTimer() {
     if (_closing || _graceTimer != null || _inactive.isEmpty) return;
     final head = _inactive.entries.first;
-    final remaining = head.value.expiresAt.difference(DateTime.now());
+    final remaining = head.value.expiresAt.difference(_now());
     _graceTimerKey = head.key;
     _graceTimer = Timer(
       remaining.isNegative ? Duration.zero : remaining,
@@ -635,7 +635,7 @@ final class LevitAsyncMap<K, T>
     _graceTimer = null;
     _graceTimerKey = null;
     if (_closing || _inactive.isEmpty) return;
-    final now = DateTime.now();
+    final now = _now();
     // Always retire at least the armed head; also drain any already-due peers.
     final head = _inactive.entries.first;
     _retire(head.key, head.value.entry).ignore();
@@ -653,7 +653,7 @@ final class LevitAsyncMap<K, T>
     if (!item.isActive && item._operations == 0) {
       _inactive[key] = (
         entry: item,
-        expiresAt: DateTime.now().add(gracePeriod),
+        expiresAt: _now().add(gracePeriod),
       );
       _armGraceTimer();
     }
@@ -667,7 +667,7 @@ final class LevitAsyncMap<K, T>
   bool isFresh(K key) {
     final item = peek(key);
     if (item == null || item.isClosed) return false;
-    final frame = item._resource._state.value;
+    final frame = Lx.untracked(() => item._resource._state.value);
     if (frame.replacing ||
         frame.failure != null ||
         !frame.hasData ||
@@ -771,8 +771,18 @@ final class LevitAsyncMap<K, T>
 
   /// Calls [invalidate] for every currently retained key.
   Future<void> invalidateAll() async {
+    Object? firstError;
+    StackTrace? firstStack;
     for (final key in keys) {
-      await invalidate(key);
+      try {
+        await invalidate(key);
+      } catch (error, stack) {
+        firstError ??= error;
+        firstStack ??= stack;
+      }
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStack!);
     }
   }
 
@@ -802,9 +812,11 @@ final class LevitAsyncMap<K, T>
     tracked = operation.then<void>(
       (_) {},
       onError: (Object e, StackTrace s) {
-        _failures.add(
-          LevitDisposalFailure(resource: item, error: e, stackTrace: s),
-        );
+        if (_failures.length < 64) {
+          _failures.add(
+            LevitDisposalFailure(resource: item, error: e, stackTrace: s),
+          );
+        }
       },
     ).whenComplete(() => _retiring.remove(tracked));
     _retiring.add(tracked);
@@ -934,7 +946,11 @@ extension LevitControllerAsyncMapExtension on LevitController {
     DateTime Function()? now,
   }) {
     final resolvedEngine = engine ??
-        (this is LevitTasksMixin ? (this as LevitTasksMixin).taskEngine : null);
+        switch (this) {
+          LevitTasksMixin(:final taskEngine) => taskEngine,
+          LevitReactiveTasksMixin(:final taskEngine) => taskEngine,
+          _ => null,
+        };
     return own(
       LevitAsyncMap<K, T>(
         load,

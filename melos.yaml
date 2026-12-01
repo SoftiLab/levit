@@ -74,15 +74,19 @@ scripts:
   build:devtools:
     run: >-
       cd packages/tools/levit_devtools/levit_devtools_extension &&
-      flutter build web --release --no-tree-shake-icons --no-web-resources-cdn --output=../extension/devtools/build
-    description: Build the DevTools web extension into the levit_devtools package
+      flutter build web --release --no-tree-shake-icons --no-web-resources-cdn --output=../extension/devtools/build &&
+      find ../extension/devtools/build -type f \( -name '*.js.symbols' -o -name '*.js.map' -o -name 'skwasm*' -o -name 'wimp*' \) -delete &&
+      dart run devtools_extensions validate --package=..
+    description: Build and validate the DevTools web extension into the levit_devtools package
 
   coverage:
     run: dart run scripts/check_coverage.dart --fail-under=100
     description: Run coverage checks
 
   publish:dry-run:
-    run: dart run melos publish --dry-run --yes
+    run: >-
+      dart run melos run build:devtools &&
+      dart run melos publish --dry-run --yes
     description: Validate unpublished publishable packages without publishing
 
   stress:

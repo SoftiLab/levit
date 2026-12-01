@@ -1,14 +1,10 @@
 part of '../levit_flutter_core.dart';
 
 T? _resolveStore<T>(BuildContext context, LevitStore<T> store, bool localOnly) {
-  try {
-    return store.findIn(
-      LScope.of(context) ?? Ls.currentScope,
-      localOnly: localOnly,
-    );
-  } catch (_) {
-    return null;
-  }
+  return store.findIn(
+    LScope.of(context) ?? Ls.currentScope,
+    localOnly: localOnly,
+  );
 }
 
 Future<T> _resolveAsyncStore<T>(
@@ -125,22 +121,22 @@ class LView<T> extends StatefulWidget {
 class _LViewState<T> extends State<LView<T>> {
   T? controller;
   LevitScope? _boundScope;
+  bool _hasResolved = false;
 
   @override
   void initState() {
     super.initState();
     LevitFlutter.ensureInitialized();
-    // Resolver is memoized per widget lifecycle to avoid rebuild-driven side effects.
-    controller = _resolveController();
-    _boundScope = LScope.of(context);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final nextScope = LScope.of(context, listen: true);
-    if (!identical(_boundScope, nextScope)) {
+    if (!_hasResolved || !identical(_boundScope, nextScope)) {
+      _hasResolved = true;
       _boundScope = nextScope;
+      // Resolver is memoized per scope/args lifecycle to avoid rebuild side effects.
       controller = _resolveController();
     }
   }
@@ -298,22 +294,22 @@ class LAsyncView<T> extends StatefulWidget {
 class _LAsyncViewState<T> extends State<LAsyncView<T>> {
   late Future<T> future;
   LevitScope? _boundScope;
+  bool _hasResolved = false;
 
   @override
   void initState() {
     super.initState();
     LevitFlutter.ensureInitialized();
-    // Future is memoized per lifecycle to avoid repeated asynchronous resolution.
-    future = _resolveFuture();
-    _boundScope = LScope.of(context);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final nextScope = LScope.of(context, listen: true);
-    if (!identical(_boundScope, nextScope)) {
+    if (!_hasResolved || !identical(_boundScope, nextScope)) {
+      _hasResolved = true;
       _boundScope = nextScope;
+      // Future is memoized per scope/args lifecycle to avoid repeated async resolution.
       future = _resolveFuture();
     }
   }

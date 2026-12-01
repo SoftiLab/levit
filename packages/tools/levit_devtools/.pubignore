@@ -2,11 +2,17 @@
 # Flutter DevTools web bundle (which the root .gitignore ignores via build/
 # and *.dart.js).
 .dart_tool/
+analysis_options.yaml
 coverage/
 pubspec.lock
-pubspec_overrides.yaml
+**/pubspec_overrides.yaml
 *.iml
 /levit_devtools_extension/
 !extension/devtools/build/
 !extension/devtools/build/**
 !extension/devtools/build/main.dart.js
+# Drop unused WASM renderers and debug maps (~20 MB savings).
+extension/devtools/build/**/*.js.symbols
+extension/devtools/build/**/*.js.map
+extension/devtools/build/canvaskit/skwasm*
+extension/devtools/build/canvaskit/wimp*

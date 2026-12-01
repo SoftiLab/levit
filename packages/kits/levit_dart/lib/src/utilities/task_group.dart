@@ -116,11 +116,9 @@ final class LevitRetryPolicy {
   ///
   /// Supply [randomValue] in `[0.0, 1.0]` for deterministic testing.
   Duration delayFor(int attempt, {double? randomValue}) {
-    final capped = math.min(
-      maxDelay.inMicroseconds.toDouble(),
-      initialDelay.inMicroseconds *
-          math.pow(2, math.min(52, math.max(0, attempt - 1))),
-    );
+    final raw = initialDelay.inMicroseconds.toDouble() *
+        math.pow(2.0, math.min(52, math.max(0, attempt - 1)));
+    final capped = math.min(maxDelay.inMicroseconds.toDouble(), raw);
     final random = randomValue ?? math.Random().nextDouble();
     final micros = (capped * (1 - jitter + 2 * jitter * random)).round();
     return Duration(microseconds: micros.clamp(0, maxDelay.inMicroseconds));
@@ -420,7 +418,15 @@ final class LevitTaskGroup
 
   void _failed(Object error, StackTrace stack) {
     if (_root) return; // Root failures belong to the individual result/outcome.
-    _failures.add(AsyncError(error, stack));
+    if (error is LevitTaskGroupException) {
+      for (final nested in error.failures) {
+        if (!_failures.any((f) => identical(f.error, nested.error))) {
+          _failures.add(nested);
+        }
+      }
+    } else if (!_failures.any((f) => identical(f.error, error))) {
+      _failures.add(AsyncError(error, stack));
+    }
     if (policy == LevitTaskGroupPolicy.cancelOnError) {
       cancel(
         const LevitTaskCancellationReason(

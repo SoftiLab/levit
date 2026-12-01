@@ -171,68 +171,101 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
       _trailingValue = value;
       return;
     }
-    final context = _newExecution(
-      cancelPrevious: concurrency == LxAsyncConcurrency.latest,
-    );
-    _executionRunning = true;
-    final monitoring = isMonitoringEnabled;
-    final clock = monitoring ? (Stopwatch()..start()) : null;
-    void finish({Object? error, bool asynchronous = false}) {
-      context._complete();
-      _executionContexts?.remove(context);
-      if (monitoring && !isDisposed && !_workCancelled) {
-        final duration = clock!.elapsed;
-        _setValueInternal(
-          LxWorkerStat(
-            runCount: _value.runCount + 1,
-            lastDuration: duration,
-            totalDuration: _value.totalDuration + duration,
-            lastRun: DateTime.now(),
-            error: error,
-            isAsync: asynchronous,
-            isProcessing: _executionContexts?.isNotEmpty ?? false,
-          ),
-        );
-      }
-      _executionRunning = false;
-      if (_trailingExecutionRequested && !_workCancelled && !isDisposed) {
-        _trailingExecutionRequested = false;
-        _requestExecution(_trailingValue);
-      }
-    }
 
-    try {
-      final result = context._run(() => _callback(value, context));
-      if (result is Future) {
-        _trackWork(
-          result.then<void>(
-            (_) => finish(asynchronous: true),
-            onError: (Object error, StackTrace stack) {
-              finish(error: error, asynchronous: true);
-              if (error is! LxCancelledException) {
-                if (_onProcessingError != null) {
-                  _onProcessingError(error, stack);
-                } else if (!monitoring) {
-                  Zone.current.handleUncaughtError(error, stack);
-                }
-              }
-            },
-          ),
-          context,
-        );
-        if (monitoring && !isDisposed && !_workCancelled) {
-          _setValueInternal(_value.copyWith(isAsync: true, isProcessing: true));
+    var currentValue = value;
+    while (!_workCancelled && !isDisposed) {
+      final context = _newExecution(
+        cancelPrevious: concurrency == LxAsyncConcurrency.latest,
+      );
+      _executionRunning = true;
+      final monitoring = isMonitoringEnabled;
+      final clock = monitoring ? (Stopwatch()..start()) : null;
+      var syncCompleted = false;
+
+      void recordFinish({Object? error, bool asynchronous = false}) {
+        context._complete();
+        _executionContexts?.remove(context);
+        if (monitoring &&
+            !isDisposed &&
+            !_workCancelled &&
+            !context.isCancelled) {
+          final duration = clock!.elapsed;
+          _setValueInternal(
+            LxWorkerStat(
+              runCount: _value.runCount + 1,
+              lastDuration: duration,
+              totalDuration: _value.totalDuration + duration,
+              lastRun: DateTime.now(),
+              error: error,
+              isAsync: asynchronous,
+              isProcessing: _executionContexts?.isNotEmpty ?? false,
+            ),
+          );
         }
-      } else {
-        finish();
+        _executionRunning = false;
       }
-    } catch (error, stack) {
-      finish(error: error);
-      if (_onProcessingError != null) {
-        _onProcessingError(error, stack);
-      } else if (error is! LxCancelledException) {
-        rethrow;
+
+      try {
+        final result = context._run(() => _callback(currentValue, context));
+        if (result is Future) {
+          _trackWork(
+            result.then<void>(
+              (_) {
+                recordFinish(asynchronous: true);
+                if (_trailingExecutionRequested &&
+                    !_workCancelled &&
+                    !isDisposed) {
+                  _trailingExecutionRequested = false;
+                  _requestExecution(_trailingValue);
+                }
+              },
+              onError: (Object error, StackTrace stack) {
+                recordFinish(error: error, asynchronous: true);
+                if (error is! LxCancelledException) {
+                  if (_onProcessingError != null) {
+                    _onProcessingError(error, stack);
+                  } else if (!monitoring) {
+                    Zone.current.handleUncaughtError(error, stack);
+                  }
+                }
+                if (_trailingExecutionRequested &&
+                    !_workCancelled &&
+                    !isDisposed) {
+                  _trailingExecutionRequested = false;
+                  _requestExecution(_trailingValue);
+                }
+              },
+            ),
+            context,
+          );
+          if (monitoring && !isDisposed && !_workCancelled) {
+            _setValueInternal(
+              _value.copyWith(isAsync: true, isProcessing: true),
+            );
+          }
+          return;
+        } else {
+          recordFinish();
+          syncCompleted = true;
+        }
+      } catch (error, stack) {
+        recordFinish(error: error);
+        if (error is! LxCancelledException) {
+          if (_onProcessingError != null) {
+            _onProcessingError(error, stack);
+          } else {
+            rethrow;
+          }
+        }
+        syncCompleted = true;
       }
+
+      if (syncCompleted && _trailingExecutionRequested) {
+        _trailingExecutionRequested = false;
+        currentValue = _trailingValue;
+        continue;
+      }
+      return;
     }
   }
 

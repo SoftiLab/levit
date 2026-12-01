@@ -292,14 +292,16 @@ bool _isAsync(DartType? type) =>
 
 bool _isLevitMember(MethodInvocation node) {
   final uri = node.methodName.element?.library?.uri;
-  return uri?.scheme == 'package' &&
+  return uri != null &&
+      uri.scheme == 'package' &&
+      uri.pathSegments.isNotEmpty &&
       const {
         'levit_scope',
         'levit_reactive',
         'levit_dart_core',
         'levit_flutter_core',
         'levit_dart',
-      }.contains(uri!.pathSegments.first);
+      }.contains(uri.pathSegments.first);
 }
 
 Iterable<String?> _declaringLevitTypes(MethodInvocation node) sync* {
@@ -308,6 +310,7 @@ Iterable<String?> _declaringLevitTypes(MethodInvocation node) sync* {
   for (final type in [owner.thisType, ...owner.allSupertypes]) {
     final uri = type.element.library.uri;
     if (uri.scheme == 'package' &&
+        uri.pathSegments.isNotEmpty &&
         const {
           'levit_scope',
           'levit_reactive',

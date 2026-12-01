@@ -110,6 +110,19 @@ class LevitVmServiceTransport extends LevitTransport {
       return;
     }
     final envelope = event.freeze().envelope;
+    if (envelope.type == 'reactive_metadata' &&
+        envelope.data['isSensitive'] == true) {
+      _scrubRecentErrorsFor(envelope.data['reactiveId']);
+    } else if (envelope.type == 'snapshot') {
+      final state = envelope.data['state'];
+      if (state is Map && state['variables'] is List) {
+        for (final variable in state['variables'] as List) {
+          if (variable is Map && variable['isSensitive'] == true) {
+            _scrubRecentErrorsFor(variable['id']);
+          }
+        }
+      }
+    }
     final errorSummary = LevitSnapshotDiagnostics.extractErrorSummary(envelope);
     if (errorSummary != null) {
       if (_recentErrors.length == maxRecentErrors) {
@@ -122,6 +135,22 @@ class LevitVmServiceTransport extends LevitTransport {
     } catch (_) {
       _droppedEvents++;
     }
+  }
+
+  void _scrubRecentErrorsFor(Object? reactiveId) {
+    if (reactiveId == null || _recentErrors.isEmpty) return;
+    final idStr = reactiveId.toString();
+    final updated = _recentErrors.map((entry) {
+      if (entry['reactiveId']?.toString() != idStr) return entry;
+      return <String, dynamic>{
+        ...entry,
+        if (entry.containsKey('error'))
+          'error': LevitMonitor.obfuscate(entry['error']),
+      };
+    }).toList(growable: false);
+    _recentErrors
+      ..clear()
+      ..addAll(updated);
   }
 
   @override
@@ -313,13 +342,18 @@ abstract final class LevitDevTools {
       return;
     }
     final transport = LevitVmServiceTransport(maxRecentErrors: maxRecentErrors);
-    await LevitMonitor.attach(
-      transports: [transport, ...extraTransports],
-      historyCapacity: historyCapacity,
-      maxPendingEvents: maxPendingEvents,
-      includeStackTrace: includeStackTrace,
-      enableWorkerStatistics: enableWorkerStatistics,
-    );
+    try {
+      await LevitMonitor.attach(
+        transports: [transport, ...extraTransports],
+        historyCapacity: historyCapacity,
+        maxPendingEvents: maxPendingEvents,
+        includeStackTrace: includeStackTrace,
+        enableWorkerStatistics: enableWorkerStatistics,
+      );
+    } catch (_) {
+      await transport.close();
+      rethrow;
+    }
   }
 
   /// Detaches [LevitMonitor] and closes the active DevTools transport.

@@ -337,9 +337,9 @@ class LevitConsoleTransport extends LevitTransport {
       LevitDependencyInstanceCreateEvent e => 'DI CREATE: ${e.key}',
       LevitDependencyInstanceReadyEvent e => 'DI INIT: ${e.key}',
       LevitReactiveListenerAddedEvent e =>
-        'LISTENER ADD: ${e.reactive.name ?? '[anon]'} (Context: ${e.context})',
+        'LISTENER ADD: ${e.reactive.name ?? '[anon]'} (Context: ${e.reactive.isSensitive ? LevitMonitor.obfuscate(e.context) : e.context})',
       LevitReactiveListenerRemovedEvent e =>
-        'Listener removed: ${e.reactive.name} (Context: ${e.context?.type})',
+        'Listener removed: ${e.reactive.name} (Context: ${e.reactive.isSensitive ? LevitMonitor.obfuscate(e.context?.type) : e.context?.type})',
       LevitReactiveErrorEvent e =>
         'ERROR: ${e.reactive?.name ?? '[anon]'} - ${safeValue(e.error, sensitive: e.reactive?.isSensitive ?? false)}',
       LevitScopeCreateEvent e =>
@@ -349,9 +349,9 @@ class LevitConsoleTransport extends LevitTransport {
       LevitCustomMonitorEvent e =>
         'CUSTOM ${e.namespace}:${e.name} ${safeValue(e.toJson()['attributes'])}'
             '${e.error != null ? '\nError: ${safeValue(e.error, sensitive: e.sensitive)}' : ''}',
-      LevitLogEvent e => 'LOG: ${safeValue(e.data)}'
-          '${e.error != null ? '\nError: ${safeValue(e.error)}' : ''}'
-          '${e.stackTrace != null ? '\nStack: \n${e.stackTrace}' : ''}',
+      LevitLogEvent e => 'LOG: ${safeValue(e.data, sensitive: e.sensitive)}'
+          '${e.error != null ? '\nError: ${safeValue(e.error, sensitive: e.sensitive)}' : ''}'
+          '${e.stackTrace != null ? '\nStack: \n${safeValue(e.stackTrace, sensitive: e.sensitive)}' : ''}',
     };
   }
 

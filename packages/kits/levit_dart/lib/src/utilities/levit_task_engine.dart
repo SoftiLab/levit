@@ -661,12 +661,14 @@ class LevitTaskEngine
     try {
       // Keep admission asynchronous even without caching, without constructing
       // an additional no-op cache future for every execution.
+      final cacheScope = config.group._root ? null : config.group.id;
       final cachedResult = await (config.cachePolicy == null
           ? null
           : _readCachedTaskResult<dynamic>(
               cacheProvider: cacheProvider,
               taskId: execution.taskId,
               cachePolicy: config.cachePolicy,
+              groupId: cacheScope,
             ));
       if (execution.config.deadline case final deadline?) {
         if (!DateTime.now().isBefore(deadline))
@@ -770,6 +772,7 @@ class LevitTaskEngine
               taskId: execution.taskId,
               cachePolicy: config.cachePolicy,
               result: result,
+              groupId: cacheScope,
             );
           }
           if (execution.cancellation.isCancelled) {
@@ -1032,6 +1035,10 @@ class LevitTaskEngine
   void _finalize(_TaskExecution execution) {
     if (execution.state == _TaskExecutionState.completed) return;
     if (execution.state == _TaskExecutionState.queued) _pendingCount--;
+    if (execution.inPriorityQueue) {
+      execution.inPriorityQueue = false;
+      _queueFor(execution.config.priority).remove(execution);
+    }
     execution.state = _TaskExecutionState.completed;
     execution.deadlineTimer?.cancel();
     execution.deadlineTimer = null;
@@ -1269,6 +1276,9 @@ class LevitTaskEngine
       try {
         await drain();
       } finally {
+        _highPriorityQueue.clear();
+        _normalPriorityQueue.clear();
+        _lowPriorityQueue.clear();
         await _taskTree?.close();
       }
     }();
@@ -1286,7 +1296,7 @@ Future<T> _runInTaskIsolate<I, T>({
   context.throwIfCancelled();
   final events = createIsolateReceivePort();
   final exited = Completer<void>();
-  final result = Completer<T>();
+  final result = Completer<T>()..future.ignore();
   LevitIsolateSendPort? cancellationPort;
 
   LevitTaskCancellationReason? stopReason;

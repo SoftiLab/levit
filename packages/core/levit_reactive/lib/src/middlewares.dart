@@ -154,6 +154,7 @@ abstract class LevitReactiveMiddleware {
   const LevitReactiveMiddleware();
 
   static final List<LevitReactiveMiddleware> _middlewares = [];
+  static List<LevitReactiveMiddleware> _middlewareSnapshot = const [];
   static final Map<Object, LevitReactiveMiddleware> _middlewaresByToken = {};
 
   static bool _hasSetMiddlewares = false;
@@ -165,6 +166,9 @@ abstract class LevitReactiveMiddleware {
   static bool _hasErrorMiddlewares = false;
 
   static void _updateFlags() {
+    _middlewareSnapshot = List<LevitReactiveMiddleware>.unmodifiable(
+      _middlewares,
+    );
     _hasSetMiddlewares = false;
     _hasBatchMiddlewares = false;
     _hasDisposeMiddlewares = false;
@@ -244,10 +248,21 @@ abstract class LevitReactiveMiddleware {
     LevitReactiveMiddleware existingByToken,
     LevitReactiveMiddleware middleware,
   ) {
-    final index = _middlewares.indexOf(existingByToken);
-    if (index >= 0) _middlewares[index] = middleware;
-    if (index < 0) _middlewares.add(middleware);
     _middlewaresByToken[token] = middleware;
+    final existingStillTokenized = _middlewaresByToken.values.any(
+      (registered) => identical(registered, existingByToken),
+    );
+    final alreadyRegistered = _middlewares.contains(middleware);
+    final index = _middlewares.indexOf(existingByToken);
+    if (existingStillTokenized) {
+      if (!alreadyRegistered) _middlewares.add(middleware);
+    } else if (alreadyRegistered) {
+      if (index >= 0) _middlewares.removeAt(index);
+    } else if (index >= 0) {
+      _middlewares[index] = middleware;
+    } else {
+      _middlewares.add(middleware);
+    }
     _updateFlags();
     return middleware;
   }
@@ -268,7 +283,9 @@ abstract class LevitReactiveMiddleware {
   static bool removeByToken(Object token) {
     final middleware = _middlewaresByToken.remove(token);
     if (middleware == null) return false;
-
+    _middlewaresByToken.removeWhere(
+      (_, registered) => identical(registered, middleware),
+    );
     return _removeByTokenizedMiddleware(middleware);
   }
 
@@ -379,7 +396,7 @@ abstract class _LevitReactiveMiddlewareChain {
     if (!LevitReactiveMiddleware._hasSetMiddlewares) return next;
 
     void Function(dynamic) current = (dynamic v) => next(v as T);
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
 
     for (var i = middlewares.length - 1; i >= 0; i--) {
       final hook = middlewares[i].onSet;
@@ -402,7 +419,7 @@ abstract class _LevitReactiveMiddlewareChain {
   ) {
     if (!LevitReactiveMiddleware._hasBatchMiddlewares) return next;
     var current = next;
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = middlewares.length - 1; i >= 0; i--) {
       final hook = middlewares[i].onBatch;
       if (hook != null) {
@@ -419,7 +436,7 @@ abstract class _LevitReactiveMiddlewareChain {
   ) {
     if (!LevitReactiveMiddleware._hasDisposeMiddlewares) return next;
     var current = next;
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = middlewares.length - 1; i >= 0; i--) {
       final hook = middlewares[i].onDispose;
       if (hook != null) {
@@ -432,7 +449,7 @@ abstract class _LevitReactiveMiddlewareChain {
   /// Notifies middlewares of a reactive object initialization.
   static void applyOnInit(LxReactive reactive) {
     if (!LevitReactiveMiddleware._hasInitMiddlewares) return;
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = 0; i < middlewares.length; i++) {
       middlewares[i].onInit?.call(reactive);
     }
@@ -444,7 +461,7 @@ abstract class _LevitReactiveMiddlewareChain {
     List<LxReactive> dependencies,
   ) {
     if (!LevitReactiveMiddleware._hasGraphChangeMiddlewares) return;
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = 0; i < middlewares.length; i++) {
       middlewares[i].onGraphChange?.call(computed, dependencies);
     }
@@ -458,7 +475,7 @@ abstract class _LevitReactiveMiddlewareChain {
     if (!LevitReactiveMiddleware._hasListenerMiddlewares) {
       return;
     }
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = 0; i < middlewares.length; i++) {
       middlewares[i].startedListening?.call(reactive, context);
     }
@@ -470,7 +487,7 @@ abstract class _LevitReactiveMiddlewareChain {
     LxListenerContext? context,
   ) {
     if (!LevitReactiveMiddleware._hasListenerMiddlewares) return;
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = 0; i < middlewares.length; i++) {
       middlewares[i].stoppedListening?.call(reactive, context);
     }
@@ -483,7 +500,7 @@ abstract class _LevitReactiveMiddlewareChain {
     LxReactive? context,
   ) {
     if (!LevitReactiveMiddleware._hasErrorMiddlewares) return;
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = 0; i < middlewares.length; i++) {
       middlewares[i].onReactiveError?.call(error, stack, context);
     }

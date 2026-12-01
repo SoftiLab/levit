@@ -11,6 +11,10 @@ import '../../levit_monitor.dart';
 /// and surfaced as [LevitMonitorException] on [flush] or [close]. Calling
 /// [send] after [close] starts throws a [StateError].
 ///
+/// For security, avoid placing logs in shared world-writable directories;
+/// symlink target paths are rejected on construction, and [maxBytes] can cap
+/// total written volume.
+///
 /// ```dart
 /// import 'package:levit_monitor/levit_monitor_io.dart';
 ///
@@ -22,13 +26,33 @@ import '../../levit_monitor.dart';
 /// {@category Middleware & Monitoring}
 class LevitFileTransport extends LevitTransport {
   final File _file;
+  final int? maxBytes;
   late final IOSink _sink;
   late final Future<void> _sinkDone;
   Future<void>? _closing;
+  int _writtenBytes = 0;
+  int _dropped = 0;
   final List<AsyncError> _failures = [];
 
   /// Creates a [LevitFileTransport] opening [filePath] in [FileMode.append].
-  LevitFileTransport(String filePath) : _file = File(filePath) {
+  ///
+  /// Throws a [FileSystemException] if [filePath] is a symbolic link.
+  /// When [maxBytes] is provided, events that would exceed the byte budget are
+  /// dropped and counted in [droppedEvents].
+  LevitFileTransport(String filePath, {this.maxBytes})
+      : _file = File(filePath) {
+    if (maxBytes != null && maxBytes! < 1) {
+      throw RangeError.value(maxBytes!, 'maxBytes', 'Must be at least 1.');
+    }
+    if (FileSystemEntity.isLinkSync(filePath)) {
+      throw FileSystemException(
+        'Refusing to open symbolic link as log target.',
+        filePath,
+      );
+    }
+    if (_file.existsSync()) {
+      _writtenBytes = _file.lengthSync();
+    }
     _sink = _file.openWrite(mode: FileMode.append);
     // Observe asynchronous IO failures immediately, even before flush/close.
     _sinkDone = _sink.done.then<void>((_) {}, onError: _recordFailure);
@@ -39,12 +63,25 @@ class LevitFileTransport extends LevitTransport {
   }
 
   @override
+  int get droppedEvents => _dropped;
+
+  @override
   Stream<void> get onConnect => const Stream<void>.empty();
 
   @override
   void send(LevitMonitorEvent event) {
     if (_closing != null) throw StateError('File transport is closing.');
-    _sink.writeln(jsonEncode(event.freeze().toJson()));
+    final line = '${jsonEncode(event.freeze().toJson())}\n';
+    final limit = maxBytes;
+    if (limit != null) {
+      final bytes = utf8.encode(line).length;
+      if (_writtenBytes + bytes > limit) {
+        _dropped++;
+        return;
+      }
+      _writtenBytes += bytes;
+    }
+    _sink.write(line);
   }
 
   @override
@@ -54,15 +91,18 @@ class LevitFileTransport extends LevitTransport {
     } catch (error, stack) {
       _recordFailure(error, stack);
     }
-    if (_failures.isNotEmpty) throw LevitMonitorException(_failures);
+    if (_failures.isNotEmpty) {
+      throw LevitMonitorException(_failures);
+    }
   }
 
   @override
   Future<void> close() => _closing ??= () async {
+        final errors = <AsyncError>[];
         try {
           await flush();
-        } catch (_) {
-          /* Recorded; still release the sink. */
+        } on LevitMonitorException catch (error) {
+          errors.addAll(error.failures);
         }
         try {
           await _sink.close();
@@ -70,6 +110,9 @@ class LevitFileTransport extends LevitTransport {
           _recordFailure(error, stack);
         }
         await _sinkDone;
-        if (_failures.isNotEmpty) throw LevitMonitorException(_failures);
+        if (_failures.isNotEmpty) {
+          errors.addAll(_failures);
+        }
+        if (errors.isNotEmpty) throw LevitMonitorException(errors);
       }();
 }

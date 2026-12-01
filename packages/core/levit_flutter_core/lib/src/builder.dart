@@ -32,8 +32,8 @@ class _LBuilderElement<T> extends ComponentElement
 
   @override
   void mount(Element? parent, Object? newSlot) {
-    super.mount(parent, newSlot);
     _attachListener((widget as LBuilder<T>).x);
+    super.mount(parent, newSlot);
   }
 
   @override
@@ -102,11 +102,31 @@ class _LSelectBuilderElement<T> extends ComponentElement
     with _LReactiveElementMixin<LSelectorBuilder<T>> {
   _LSelectBuilderElement(super.widget);
 
-  late final LxComputed<T> _computed = LxComputed<T>(
-    () => (widget as LSelectorBuilder<T>).valueBuilder(),
-    eager: true,
-  );
+  LxComputed<T>? _computed;
   bool _isUpdating = false;
+
+  T _evaluateInScope() {
+    final w = widget as LSelectorBuilder<T>;
+    final scope = _resolveNearestScope();
+    if (scope == null || identical(scope, Ls.currentScope)) {
+      return w.valueBuilder();
+    }
+    final previous = LsSpi.enterSyncScope(scope);
+    try {
+      return w.valueBuilder();
+    } finally {
+      LsSpi.exitSyncScope(previous);
+    }
+  }
+
+  LxComputed<T> _ensureComputed() {
+    final existing = _computed;
+    if (existing != null) return existing;
+    final created = LxComputed<T>(_evaluateInScope, eager: true);
+    _computed = created;
+    _attachListener(created);
+    return created;
+  }
 
   @override
   void onNotify() {
@@ -114,20 +134,15 @@ class _LSelectBuilderElement<T> extends ComponentElement
   }
 
   @override
-  void mount(Element? parent, Object? newSlot) {
-    _attachListener(_computed);
-    super.mount(parent, newSlot);
-  }
-
-  @override
   void update(LSelectorBuilder<T> newWidget) {
     final oldWidget = widget as LSelectorBuilder<T>;
     super.update(newWidget);
 
-    if (newWidget.valueBuilder != oldWidget.valueBuilder) {
+    final computed = _computed;
+    if (computed != null && newWidget.valueBuilder != oldWidget.valueBuilder) {
       _isUpdating = true;
       try {
-        _computed.refresh();
+        computed.refresh();
       } finally {
         _isUpdating = false;
       }
@@ -139,13 +154,14 @@ class _LSelectBuilderElement<T> extends ComponentElement
   @override
   Widget build() {
     final w = widget as LSelectorBuilder<T>;
+    final computed = _ensureComputed();
     final scope = _resolveNearestScope();
     if (scope == null || identical(scope, Ls.currentScope)) {
-      return w.builder(_computed.value);
+      return w.builder(computed.value);
     }
     final previous = LsSpi.enterSyncScope(scope);
     try {
-      return w.builder(_computed.value);
+      return w.builder(computed.value);
     } finally {
       LsSpi.exitSyncScope(previous);
     }
@@ -153,8 +169,12 @@ class _LSelectBuilderElement<T> extends ComponentElement
 
   @override
   void unmount() {
-    _detachListener(_computed);
-    _computed.dispose();
+    final computed = _computed;
+    _computed = null;
+    if (computed != null) {
+      _detachListener(computed);
+      unawaited(computed.close());
+    }
     super.unmount();
   }
 }
@@ -213,8 +233,8 @@ class _LStatusBuilderElement<T> extends ComponentElement
 
   @override
   void mount(Element? parent, Object? newSlot) {
-    super.mount(parent, newSlot);
     _attachListener((widget as LStatusBuilder<T>).x);
+    super.mount(parent, newSlot);
   }
 
   @override

@@ -60,10 +60,24 @@ Future<void> closeScopeLifecycleInTest(
   required Future<void> Function(Future<void> Function() callback) runAsync,
 }) async {
   var done = false;
-  final closing = lifecycle.close().whenComplete(() => done = true);
+  Object? closeError;
+  StackTrace? closeStack;
+  final closing = lifecycle.close().then<void>(
+    (_) {
+      done = true;
+    },
+    onError: (Object error, StackTrace stack) {
+      closeError = error;
+      closeStack = stack;
+      done = true;
+    },
+  );
   while (!done) {
     await runAsync(() => Future<void>.delayed(Duration.zero));
     await pump();
   }
   await closing;
+  if (closeError != null) {
+    Error.throwWithStackTrace(closeError!, closeStack!);
+  }
 }

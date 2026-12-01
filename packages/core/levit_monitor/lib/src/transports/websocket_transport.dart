@@ -146,14 +146,20 @@ class LevitWebSocketTransport extends LevitTransport {
     if (_closing) return;
     try {
       var uri = Uri.parse(_url!);
-      uri = uri.replace(
-        queryParameters: {
-          ...uri.queryParameters,
-          if (_appId != null) 'appId': _appId,
-          if (_token != null && _token.isNotEmpty) 'token': _token,
-        },
+      final includeQueryToken =
+          _connectionBuilder != null && _token != null && _token.isNotEmpty;
+      if (_appId != null || includeQueryToken) {
+        uri = uri.replace(
+          queryParameters: {
+            ...uri.queryParameters,
+            if (_appId != null) 'appId': _appId,
+            if (includeQueryToken) 'token': _token,
+          },
+        );
+      }
+      _adopt(
+        _connectionBuilder?.call(uri) ?? connectWebSocket(uri, token: _token),
       );
-      _adopt(_connectionBuilder?.call(uri) ?? connectWebSocket(uri));
     } catch (error) {
       _onError?.call(error);
       _scheduleReconnect();
@@ -195,6 +201,7 @@ class LevitWebSocketTransport extends LevitTransport {
         _pump();
       },
       onError: (Object error, StackTrace stack) {
+        if (_closing || !identical(_connection, connection)) return;
         _onError?.call(error);
         _disconnect(connection);
       },
@@ -328,8 +335,8 @@ class LevitWebSocketTransport extends LevitTransport {
       final errors = <AsyncError>[];
       try {
         await flush();
-      } catch (error, stack) {
-        errors.add(AsyncError(error, stack));
+      } on LevitMonitorException catch (error) {
+        errors.addAll(error.failures);
       }
       final connection = _connection;
       _connection = null;

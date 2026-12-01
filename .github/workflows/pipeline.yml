@@ -35,10 +35,9 @@ jobs:
     uses: ./.github/workflows/publish_dry_run.yml
 
 
-  # Call Deploy Workflow
+  # Call Deploy Workflow (requires `id-token: write` in top-level permissions)
   # call-deploy:
-  #   needs: [call-ci, call-coverage, call-spelling] # WAITS for all to succeed
+  #   needs: [call-ci, call-coverage, call-spelling, call-pana, call-publish-dry-run]
   #   # Only run deployment on push to main, not on PRs
   #   if: github.event_name == 'push' && github.ref == 'refs/heads/main'
   #   uses: ./.github/workflows/deploy.yml
-  #   secrets: inherit # Passes PUB_CREDENTIALS automatically

@@ -163,6 +163,8 @@ class _LevitReactiveCore {
 
   static bool _fastRead = true;
   static bool _fastNotify = true;
+  static int _directNotifyDepth = 0;
+  static const int _maxDirectNotifyDepth = 64;
 
   static void _updateFastRead() {
     _fastRead = _proxy == null && _asyncTrackerDepth == 0;
@@ -574,24 +576,30 @@ class LevitReactiveNotifier {
     if (_disposed) return;
     _version++;
 
-    // Direct-call fast path for zero-listener and single-listener cases.
+    // Fast path for zero-listener and bounded single-listener notifications.
     if (_LevitReactiveCore._fastNotify) {
       final listener = _singleListener;
       if (listener == null) {
         if (_setListeners == null) return;
-      } else {
-        if (LevitReactiveMiddleware._hasErrorMiddlewares) {
-          try {
+      } else if (_LevitReactiveCore._directNotifyDepth <
+          _LevitReactiveCore._maxDirectNotifyDepth) {
+        _LevitReactiveCore._directNotifyDepth++;
+        try {
+          if (LevitReactiveMiddleware._hasErrorMiddlewares) {
+            try {
+              listener();
+            } catch (e, s) {
+              _LevitReactiveMiddlewareChain.applyOnReactiveError(
+                e,
+                s,
+                this is LxReactive ? this as LxReactive : null,
+              );
+            }
+          } else {
             listener();
-          } catch (e, s) {
-            _LevitReactiveMiddlewareChain.applyOnReactiveError(
-              e,
-              s,
-              this is LxReactive ? this as LxReactive : null,
-            );
           }
-        } else {
-          listener();
+        } finally {
+          _LevitReactiveCore._directNotifyDepth--;
         }
         return;
       }
@@ -913,7 +921,10 @@ abstract class LxBase<T> extends LevitReactiveNotifier
   void _notifyListenersOnly() {
     if (_LevitReactiveCore._batchDepth > 0 &&
         _LevitReactiveCore._asyncBatchDepth == 0) {
-      if (!isDisposed) _LevitReactiveCore._enqueueBatched(this);
+      if (!isDisposed) {
+        _version++;
+        _LevitReactiveCore._enqueueBatched(this);
+      }
       return;
     }
     super.notify();
@@ -951,6 +962,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
 
   /// Internal setter for subclasses (Computed, etc.)
   void _setValueInternal(T val, {bool notifyListeners = true}) {
+    if (isDisposed) return;
     final recordBatch = LevitReactiveMiddleware._hasBatchMiddlewares &&
         _LevitReactiveCore.isBatching;
     // Fast path bypasses middleware interception.
@@ -978,6 +990,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
       stackTrace:
           _LevitReactiveCore.captureStackTrace ? StackTrace.current : null,
       restore: (v) {
+        if (isDisposed) return;
         _value = v;
         _version++;
         _controller?.add(_value);
@@ -989,6 +1002,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
 
     // Centralized setter reused by middleware wrappers.
     void performSet(T v) {
+      if (isDisposed) return;
       _value = v;
       _version++;
       _controller?.add(_value);
@@ -1049,9 +1063,22 @@ abstract class LxBase<T> extends LevitReactiveNotifier
         (LevitReactiveMiddleware.bypassMiddleware ||
             !LevitReactiveMiddleware._hasDisposeMiddlewares)) {
       super.dispose();
-      final binding = _cleanupBinding();
+      AsyncError? bindingFailure;
+      FutureOr<void> binding;
+      try {
+        binding = _cleanupBinding();
+      } catch (e, s) {
+        bindingFailure = AsyncError(e, s);
+        binding = null;
+      }
       if (binding is! Future) {
         _checkActive();
+        if (bindingFailure != null) {
+          return _closeFuture = Future<void>.error(
+            LxCleanupException([bindingFailure]),
+            bindingFailure.stackTrace,
+          );
+        }
         _closeFuture = Future<void>.value();
         return null;
       }

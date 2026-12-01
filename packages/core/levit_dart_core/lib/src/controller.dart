@@ -144,8 +144,12 @@ abstract class LevitController extends LevitScopeDisposable
       );
     }
     final owned = _ownedResourcesStorage ??= LinkedHashSet<Object>.identity();
-    if (owned.add(object) && dispose != null) {
-      (_disposers ??= Map.identity())[object] = () => dispose(resource);
+    owned.add(object);
+    if (dispose != null) {
+      (_disposers ??= Map.identity()).putIfAbsent(
+        object,
+        () => () => dispose(resource),
+      );
     }
 
     if (object is LxReactive && object.ownerId == null) {
@@ -311,7 +315,6 @@ abstract class LevitController extends LevitScopeDisposable
     for (final resource in owned) {
       if (resource is LxReactive && resource.ownerId != ownerPath) {
         resource.ownerId = ownerPath;
-        resource.refresh();
       }
     }
   }

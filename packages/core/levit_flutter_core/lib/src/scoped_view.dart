@@ -117,29 +117,60 @@ class _LScopedViewState<T> extends State<LScopedView<T>> {
       name: widget.scopeName ?? _uniqueScopeName(widget, this),
       args: widget.args,
       configure: widget.onConfigureScope,
-      child: Builder(
-        builder: (context) {
-          final resolver = widget.resolver;
-          final controller = resolver != null
-              ? resolver(context)
-              : context.levit.findOrNull<T>();
-          if (controller == null) {
-            final fallback = widget.orElse;
-            if (fallback != null) return fallback(context);
-            throw StateError(
-              'LScopedView<$T>: controller not found and no orElse provided.',
-            );
-          }
-          if (widget.autoWatch) {
-            return LWatch._view(() => widget.buildView(context, controller),
-                widget.runtimeType);
-          }
-          return LScope.runBridged(
-            context,
-            () => widget.buildView(context, controller),
-          );
-        },
-      ),
+      child: _LScopedViewBody<T>(owner: widget),
+    );
+  }
+}
+
+class _LScopedViewBody<T> extends StatefulWidget {
+  final LScopedView<T> owner;
+
+  const _LScopedViewBody({required this.owner});
+
+  @override
+  State<_LScopedViewBody<T>> createState() => _LScopedViewBodyState<T>();
+}
+
+class _LScopedViewBodyState<T> extends State<_LScopedViewBody<T>> {
+  T? _controller;
+  LevitScope? _boundScope;
+  bool _hasResolved = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextScope = LScope.of(context, listen: true);
+    if (!_hasResolved || !identical(_boundScope, nextScope)) {
+      _hasResolved = true;
+      _boundScope = nextScope;
+      _controller = _resolve();
+    }
+  }
+
+  T? _resolve() {
+    final resolver = widget.owner.resolver;
+    return resolver != null ? resolver(context) : context.levit.findOrNull<T>();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    if (controller == null) {
+      final fallback = widget.owner.orElse;
+      if (fallback != null) return fallback(context);
+      throw StateError(
+        'LScopedView<$T>: controller not found and no orElse provided.',
+      );
+    }
+    if (widget.owner.autoWatch) {
+      return LWatch._view(
+        () => widget.owner.buildView(context, controller),
+        widget.owner.runtimeType,
+      );
+    }
+    return LScope.runBridged(
+      context,
+      () => widget.owner.buildView(context, controller),
     );
   }
 }

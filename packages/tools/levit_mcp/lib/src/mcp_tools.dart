@@ -278,10 +278,12 @@ final class LevitMcpProtocolServer extends MCPServer
         ),
         (request) {
           final args = request.arguments ?? const <String, Object?>{};
-          final resolved = store.resolveSession(args['sessionId'] as String?);
-          final session = resolved.session;
-          if (session == null) return _errorResult(resolved.error!);
           try {
+            final resolved = store.resolveSession(
+              _optionalString(args, 'sessionId'),
+            );
+            final session = resolved.session;
+            if (session == null) return _errorResult(resolved.error!);
             return _jsonResult({
               'sessionId': session.sessionId,
               ...run(session, args),
@@ -305,9 +307,9 @@ final class LevitMcpProtocolServer extends MCPServer
       },
       [],
       (s, a) => s.snapshot.inspectDependencies(
-        anchor: a['anchor'] as String?,
-        query: a['query'] as String? ?? '',
-        limit: a['limit'] as int? ?? 100,
+        anchor: _optionalString(a, 'anchor'),
+        query: _optionalString(a, 'query') ?? '',
+        limit: (_optionalInt(a, 'limit') ?? 100).clamp(1, 500),
       ),
     );
     register(
@@ -360,8 +362,9 @@ final class LevitMcpProtocolServer extends MCPServer
       {'watchId': watchId},
       ['watchId'],
       (s, a) {
-        s.watchList.remove(a['watchId'] as int);
-        return {'removed': a['watchId']};
+        final id = a['watchId'] as int;
+        s.watchList.remove(id);
+        return {'removed': id};
       },
       mutating: true,
     );
@@ -406,7 +409,12 @@ final class LevitMcpProtocolServer extends MCPServer
           request.uri.length - suffix.length,
         );
         if (encodedId.isEmpty) return null;
-        final sessionId = Uri.decodeComponent(encodedId);
+        final String sessionId;
+        try {
+          sessionId = Uri.decodeComponent(encodedId);
+        } on ArgumentError {
+          return null;
+        }
         final session = store[sessionId];
         if (session == null) return null;
         return ReadResourceResult(
@@ -430,16 +438,23 @@ final class LevitMcpProtocolServer extends MCPServer
     return _jsonResult({'sessions': sessions, 'total': sessions.length});
   }
 
-  CallToolResult _handleInspectScopeTree(CallToolRequest request) {
-    final args = request.arguments ?? const <String, Object?>{};
-    final resolved = store.resolveSession(args['sessionId'] as String?);
+  CallToolResult _runValidated(
+    CallToolRequest request,
+    CallToolResult Function(Map<String, Object?> args) run,
+  ) => run(request.arguments ?? const <String, Object?>{});
+
+  CallToolResult _handleInspectScopeTree(
+    CallToolRequest request,
+  ) => _runValidated(request, (args) {
+    final resolved = store.resolveSession(_optionalString(args, 'sessionId'));
     if (resolved.session == null) {
       return _errorResult(resolved.error!);
     }
     final session = resolved.session!;
     final snapshot = session.snapshot;
-    final includeRegistrations = args['includeRegistrations'] as bool? ?? true;
-    final rootScopeId = args['rootScopeId'] as int?;
+    final includeRegistrations =
+        _optionalBool(args, 'includeRegistrations') ?? true;
+    final rootScopeId = _optionalInt(args, 'rootScopeId');
 
     final depsByScope = <int, List<Map<String, dynamic>>>{};
     if (includeRegistrations) {
@@ -501,21 +516,22 @@ final class LevitMcpProtocolServer extends MCPServer
       'scopeCount': snapshot.scopes.length,
       'roots': roots,
     });
-  }
+  });
 
-  CallToolResult _handleInspectReactiveGraph(CallToolRequest request) {
-    final args = request.arguments ?? const <String, Object?>{};
-    final resolved = store.resolveSession(args['sessionId'] as String?);
+  CallToolResult _handleInspectReactiveGraph(
+    CallToolRequest request,
+  ) => _runValidated(request, (args) {
+    final resolved = store.resolveSession(_optionalString(args, 'sessionId'));
     if (resolved.session == null) {
       return _errorResult(resolved.error!);
     }
     final session = resolved.session!;
     final snapshot = session.snapshot;
-    final ownerId = args['ownerId'] as String?;
-    final scopeId = args['scopeId'] as int?;
-    final nameContains = (args['nameContains'] as String?)?.toLowerCase();
-    final orphansOnly = args['orphansOnly'] as bool? ?? false;
-    final limit = (args['limit'] as int? ?? 100).clamp(1, 500);
+    final ownerId = _optionalString(args, 'ownerId');
+    final scopeId = _optionalInt(args, 'scopeId');
+    final nameContains = _optionalString(args, 'nameContains')?.toLowerCase();
+    final orphansOnly = _optionalBool(args, 'orphansOnly') ?? false;
+    final limit = (_optionalInt(args, 'limit') ?? 100).clamp(1, 500);
 
     final matched = <LevitReactiveModel>[];
     for (final variable in snapshot.variables.values) {
@@ -551,62 +567,65 @@ final class LevitMcpProtocolServer extends MCPServer
       'variables': sliced.map((v) => v.toJson()).toList(),
       'edges': edges,
     });
-  }
+  });
 
-  CallToolResult _handleQueryTimeline(CallToolRequest request) {
-    final args = request.arguments ?? const <String, Object?>{};
-    final resolved = store.resolveSession(args['sessionId'] as String?);
+  CallToolResult _handleQueryTimeline(CallToolRequest request) => _runValidated(
+    request,
+    (args) {
+      final resolved = store.resolveSession(_optionalString(args, 'sessionId'));
+      if (resolved.session == null) {
+        return _errorResult(resolved.error!);
+      }
+      final session = resolved.session!;
+      final snapshot = session.snapshot;
+      final category = _optionalString(args, 'category');
+      final type = _optionalString(args, 'type');
+      final scopeId = _optionalInt(args, 'scopeId');
+      final reactiveId = _optionalInt(args, 'reactiveId');
+      final sinceSeq = _optionalInt(args, 'sinceSeq');
+      final limit = (_optionalInt(args, 'limit') ?? 50).clamp(1, 200);
+
+      final filtered = <Map<String, dynamic>>[];
+      for (final envelope in snapshot.events) {
+        final data = envelope.data;
+        if (category != null && data['category'] != category) continue;
+        if (type != null && envelope.type != type) continue;
+        if (scopeId != null && data['scopeId'] != scopeId) continue;
+        if (reactiveId != null &&
+            data['reactiveId']?.toString() != '$reactiveId') {
+          continue;
+        }
+        final seq = data['seq'];
+        if (sinceSeq != null && (seq is! int || seq <= sinceSeq)) {
+          continue;
+        }
+        filtered.add(data);
+      }
+
+      final start = filtered.length > limit ? filtered.length - limit : 0;
+      final slice = filtered.sublist(start);
+
+      return _jsonResult({
+        'sessionId': session.sessionId,
+        'totalMatched': filtered.length,
+        'returned': slice.length,
+        'historyComplete': false,
+        'droppedHistoryEvents': snapshot.droppedHistoryEvents,
+        'events': slice,
+      });
+    },
+  );
+
+  CallToolResult _handleInspectTaskTree(
+    CallToolRequest request,
+  ) => _runValidated(request, (args) {
+    final resolved = store.resolveSession(_optionalString(args, 'sessionId'));
     if (resolved.session == null) {
       return _errorResult(resolved.error!);
     }
     final session = resolved.session!;
-    final snapshot = session.snapshot;
-    final category = args['category'] as String?;
-    final type = args['type'] as String?;
-    final scopeId = args['scopeId'] as int?;
-    final reactiveId = args['reactiveId'] as int?;
-    final sinceSeq = args['sinceSeq'] as int?;
-    final limit = (args['limit'] as int? ?? 50).clamp(1, 200);
-
-    final filtered = <Map<String, dynamic>>[];
-    for (final envelope in snapshot.events) {
-      final data = envelope.data;
-      if (category != null && data['category'] != category) continue;
-      if (type != null && envelope.type != type) continue;
-      if (scopeId != null && data['scopeId'] != scopeId) continue;
-      if (reactiveId != null &&
-          data['reactiveId']?.toString() != '$reactiveId') {
-        continue;
-      }
-      final seq = data['seq'];
-      if (sinceSeq != null && (seq is! int || seq <= sinceSeq)) {
-        continue;
-      }
-      filtered.add(data);
-    }
-
-    final start = filtered.length > limit ? filtered.length - limit : 0;
-    final slice = filtered.sublist(start);
-
-    return _jsonResult({
-      'sessionId': session.sessionId,
-      'totalMatched': filtered.length,
-      'returned': slice.length,
-      'historyComplete': false,
-      'droppedHistoryEvents': snapshot.droppedHistoryEvents,
-      'events': slice,
-    });
-  }
-
-  CallToolResult _handleInspectTaskTree(CallToolRequest request) {
-    final args = request.arguments ?? const <String, Object?>{};
-    final resolved = store.resolveSession(args['sessionId'] as String?);
-    if (resolved.session == null) {
-      return _errorResult(resolved.error!);
-    }
-    final session = resolved.session!;
-    final ownerPath = args['ownerPath'] as String?;
-    final depthLimit = (args['maxDepth'] as int? ?? 8).clamp(
+    final ownerPath = _optionalString(args, 'ownerPath');
+    final depthLimit = (_optionalInt(args, 'maxDepth') ?? 8).clamp(
       1,
       maxTaskTreeDepth,
     );
@@ -615,7 +634,8 @@ final class LevitMcpProtocolServer extends MCPServer
     final trees = snapshot.taskTrees;
     final workers =
         snapshot.activeIsolates.values
-            .map((e) => e.data['attributes'] as Map)
+            .map((e) => e.data['attributes'])
+            .whereType<Map>()
             .where((a) => ownerPath == null || a['ownerPath'] == ownerPath)
             .toList();
     if (ownerPath != null &&
@@ -641,30 +661,42 @@ final class LevitMcpProtocolServer extends MCPServer
       },
       'activeIsolates': snapshot.supportsIsolateActivity ? workers : null,
     });
-  }
+  });
 
-  CallToolResult _handleDiagnoseRuntime(CallToolRequest request) {
-    final args = request.arguments ?? const <String, Object?>{};
-    final resolved = store.resolveSession(args['sessionId'] as String?);
-    if (resolved.session == null) {
-      return _errorResult(resolved.error!);
-    }
-    final session = resolved.session!;
-    final threshold =
-        args['highListenerThreshold'] as int? ??
-        LevitRuntimeDiagnostics.defaultHighListenerThreshold;
-    final findings = LevitRuntimeDiagnostics.analyze(
-      session,
-      highListenerThreshold: threshold,
-    );
+  CallToolResult _handleDiagnoseRuntime(CallToolRequest request) =>
+      _runValidated(request, (args) {
+        final resolved = store.resolveSession(
+          _optionalString(args, 'sessionId'),
+        );
+        if (resolved.session == null) {
+          return _errorResult(resolved.error!);
+        }
+        final session = resolved.session!;
+        final rawThreshold =
+            _optionalInt(args, 'highListenerThreshold') ??
+            LevitRuntimeDiagnostics.defaultHighListenerThreshold;
+        final threshold = rawThreshold < 1 ? 1 : rawThreshold;
+        final findings = LevitRuntimeDiagnostics.analyze(
+          session,
+          highListenerThreshold: threshold,
+        );
 
-    return _jsonResult({
-      'sessionId': session.sessionId,
-      'healthy': findings.isEmpty,
-      'findingCount': findings.length,
-      'findings': findings.map((f) => f.toJson()).toList(),
-    });
-  }
+        return _jsonResult({
+          'sessionId': session.sessionId,
+          'healthy': findings.isEmpty,
+          'findingCount': findings.length,
+          'findings': findings.map((f) => f.toJson()).toList(),
+        });
+      });
+
+  static String? _optionalString(Map<String, Object?> args, String name) =>
+      args[name] is String ? args[name] as String : null;
+
+  static int? _optionalInt(Map<String, Object?> args, String name) =>
+      args[name] is int ? args[name] as int : null;
+
+  static bool? _optionalBool(Map<String, Object?> args, String name) =>
+      args[name] is bool ? args[name] as bool : null;
 
   static Object? _boundDepth(Object? value, int remainingDepth) {
     if (value is Map) {

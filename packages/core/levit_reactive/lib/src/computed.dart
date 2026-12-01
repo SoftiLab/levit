@@ -210,6 +210,7 @@ class LxComputed<T> extends _ComputedBase<T> {
       for (var i = 0; i < deps.length; i++) {
         final dep = deps[i];
         if (dep.isDisposed ||
+            (dep is LxComputed && !dep._isActive) ||
             (versions != null && dep._version != versions[i])) {
           stale = true;
           break;
@@ -414,6 +415,11 @@ class LxComputed<T> extends _ComputedBase<T> {
   @pragma('vm:prefer-inline')
   T get value {
     if (_isActive) {
+      if (_isComputing) {
+        // Re-entrant read of an actively computing node returns the previous
+        // cached value without recording a cyclic dependency edge.
+        return _value;
+      }
       _ensureFresh();
       return super.value;
     }
@@ -521,8 +527,10 @@ class LxComputed<T> extends _ComputedBase<T> {
     for (var i = 0; i < deps.length; i++) {
       final dep = deps[i];
       if (dep.isDisposed) return false;
-      // An active computed publishes a new version only after it recomputes.
-      if (dep is LxComputed && dep._isActive) {
+      // An active computed publishes a new version only after it recomputes;
+      // an inactive computed stops tracking upstream writes.
+      if (dep is LxComputed) {
+        if (!dep._isActive) return false;
         try {
           dep._ensureFresh();
         } catch (_) {
@@ -654,6 +662,12 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
     _executionId++; // Cancel pending
     _trailingExecutionRequested = false;
     _hasStaticGraph = false;
+    final contexts = _executionContexts;
+    if (contexts != null) {
+      for (final context in contexts) {
+        context._cancel();
+      }
+    }
     _cleanupSubscriptions();
     if (wasInFlight) {
       _failWaiters(const LxCancelledException(), StackTrace.current);
@@ -764,20 +778,26 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
 
     // Sync failures produce error status for the current execution.
     if (syncFailed) {
-      if (myExecutionId == _executionId) {
-        _hasProducedResult = true;
-        _hasStaticGraph = _staticDeps;
-        _settledExecutionId = myExecutionId;
-        _setValueInternal(
-          LxError<T>.fromPrevious(syncError!, syncStack, previous),
-        );
-        if (!_trailingExecutionRequested) {
-          _failWaiters(syncError, syncStack!);
+      try {
+        if (myExecutionId == _executionId) {
+          _hasProducedResult = true;
+          _hasStaticGraph = _staticDeps;
+          _settledExecutionId = myExecutionId;
+          try {
+            _setValueInternal(
+              LxError<T>.fromPrevious(syncError!, syncStack, previous),
+            );
+          } finally {
+            if (!_trailingExecutionRequested) {
+              _failWaiters(syncError!, syncStack!);
+            }
+          }
         }
+      } finally {
+        context._complete();
+        _executionContexts?.remove(context);
+        _finishExecution();
       }
-      context._complete();
-      _executionContexts?.remove(context);
-      _finishExecution();
       return;
     }
 
@@ -793,13 +813,16 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
               // A result listener may detach synchronously and release this graph.
               _hasStaticGraph = _staticDeps;
               _settledExecutionId = myExecutionId;
-              _applyResult(result, isInitial: isInitial);
+              try {
+                _applyResult(result, isInitial: isInitial);
 
-              if (tracker != null) {
-                _notifyDependencyGraph(tracker.reactives);
-              }
-              if (!_trailingExecutionRequested) {
-                _completeWaiters(result);
+                if (tracker != null) {
+                  _notifyDependencyGraph(tracker.reactives);
+                }
+              } finally {
+                if (!_trailingExecutionRequested) {
+                  _completeWaiters(result);
+                }
               }
             }
           } finally {
@@ -814,13 +837,16 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
               _hasProducedResult = true;
               _hasStaticGraph = _staticDeps;
               _settledExecutionId = myExecutionId;
-              _setValueInternal(LxError<T>.fromPrevious(e, st, previous));
+              try {
+                _setValueInternal(LxError<T>.fromPrevious(e, st, previous));
 
-              if (tracker != null) {
-                _notifyDependencyGraph(tracker.reactives);
-              }
-              if (!_trailingExecutionRequested) {
-                _failWaiters(e, st);
+                if (tracker != null) {
+                  _notifyDependencyGraph(tracker.reactives);
+                }
+              } finally {
+                if (!_trailingExecutionRequested) {
+                  _failWaiters(e, st);
+                }
               }
             }
           } finally {
@@ -876,7 +902,12 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
     }
     if (!_isActive) {
       void keepAlive() {}
-      addListener(keepAlive);
+      try {
+        addListener(keepAlive);
+      } catch (_) {
+        if (!_isClosed) removeListener(keepAlive);
+        rethrow;
+      }
       final future = _waitActive();
       return future.whenComplete(() {
         if (!_isClosed) removeListener(keepAlive);
@@ -1179,9 +1210,14 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
   // ---------------------------------------------------------------------------
 
   @override
+  FutureOr<void> _cleanupBinding() {
+    _cleanupSubscriptions();
+    return null;
+  }
+
+  @override
   FutureOr<void> _closeSyncOrAsync() {
     _isClosed = true;
-    _cleanupSubscriptions();
     return super._closeSyncOrAsync();
   }
 

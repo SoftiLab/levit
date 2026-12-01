@@ -341,21 +341,49 @@ class _LWatchElement extends ComponentElement
       return;
     }
 
-    // Single dependency can be swapped with constant-time checks.
+    // Single dependency can be swapped with constant-time checks while
+    // preserving an unchanged subscription across 1 <-> N transitions.
     if (nextNotifiers.length == 1) {
       final notifier = nextNotifiers[0];
-      _runCleanupAll();
+      if (_usingSinglePath && identical(_singleNotifier, notifier)) {
+        return;
+      }
+      var alreadySubscribed = false;
+      if (_usingSinglePath) {
+        final prev = _singleNotifier;
+        if (prev != null) {
+          _removeNotifierListener(prev);
+          _singleNotifier = null;
+        }
+      } else if (_notifiers != null && _notifiers!.isNotEmpty) {
+        alreadySubscribed = _notifiers!.remove(notifier);
+        for (final old in _notifiers!) {
+          _removeNotifierListener(old);
+        }
+        _notifiers!.clear();
+      }
+      _logicalReactiveIndex = null;
       _singleNotifier = notifier;
       _usingSinglePath = true;
-      _addNotifierListener(notifier);
+      if (!alreadySubscribed) {
+        _addNotifierListener(notifier);
+      }
       return;
     }
 
-    // Multi-dependency reconciliation path.
-    if (_usingSinglePath) _runCleanupAll();
+    // Multi-dependency reconciliation path: transfer any active single
+    // notifier into targetNots so it stays subscribed if still observed.
+    final targetNots = _notifiers ??= Set<LevitReactiveNotifier>.identity();
+    if (_usingSinglePath) {
+      final prev = _singleNotifier;
+      _singleNotifier = null;
+      _usingSinglePath = false;
+      if (prev != null) {
+        targetNots.add(prev);
+      }
+    }
 
     // Scratch set enables dedupe without allocating a new set each build.
-    final targetNots = _notifiers ??= Set<LevitReactiveNotifier>.identity();
     final scratch = _scratchNotifiers ??= Set<LevitReactiveNotifier>.identity();
     scratch.clear();
     final ordered = <LevitReactiveNotifier>[];

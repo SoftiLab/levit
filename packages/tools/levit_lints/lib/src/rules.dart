@@ -150,21 +150,29 @@ class _PreconstructedPutVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    if (node.methodName.name != 'put' || node.target?.toSource() != 'Levit') {
+    if (node.methodName.name != 'put') return;
+    final enclosingName = node.methodName.element?.enclosingElement?.name;
+    if (enclosingName != 'Levit' && node.target?.toSource() != 'Levit') {
       return;
     }
-    if (node.argumentList.arguments.isEmpty) return;
-    final first = node.argumentList.arguments.first;
-    if (first is! FunctionExpression ||
-        first.parameters?.parameters.isNotEmpty == true) {
+    Expression? firstPositional;
+    for (final arg in node.argumentList.arguments) {
+      if (arg is Expression && arg.beginToken.next?.lexeme != ':') {
+        firstPositional = arg;
+        break;
+      }
+    }
+    if (firstPositional is! FunctionExpression ||
+        firstPositional.parameters?.parameters.isNotEmpty == true) {
       return;
     }
 
-    final returned = _singleReturnedExpression(first.body);
-    if (returned == null ||
-        returned is! SimpleIdentifier &&
-            returned is! PrefixedIdentifier &&
-            returned is! PropertyAccess) {
+    final rawReturned = _singleReturnedExpression(firstPositional.body);
+    if (rawReturned == null) return;
+    final returned = _unwrapParentheses(rawReturned);
+    if (returned is! SimpleIdentifier &&
+        returned is! PrefixedIdentifier &&
+        returned is! PropertyAccess) {
       return;
     }
     if (!_isResourceOwnerType(returned.staticType)) return;
@@ -456,9 +464,17 @@ class _UnownedResourceVisitor extends SimpleAstVisitor<void> {
     if (expression is AssignmentExpression || _isOwnedExpression(expression)) {
       return;
     }
+    if (expression is CascadeExpression) {
+      final target = _unwrapParentheses(expression.target);
+      if (target is SimpleIdentifier ||
+          target is PrefixedIdentifier ||
+          target is PropertyAccess) {
+        return;
+      }
+    }
     final type = expression.staticType;
-    if (_isTypeNamed(type, 'StreamSubscription') ||
-        _isTypeNamed(type, 'Timer')) {
+    if (_isDartAsyncTypeNamed(type, 'StreamSubscription') ||
+        _isDartAsyncTypeNamed(type, 'Timer')) {
       rule.reportAtNode(expression);
     }
   }
@@ -493,16 +509,31 @@ Expression _unwrapParentheses(Expression expression) {
 }
 
 bool _isOwnedExpression(Expression expression) {
-  final current = _unwrapParentheses(expression);
-  if (current is! MethodInvocation) return false;
-  final name = current.methodName.name;
-  return name == 'own' ||
-      name == 'lxComputed' ||
-      name == 'lxAsyncComputed' ||
-      name == 'lxStream' ||
-      name == 'lxFuture' ||
-      name == 'lxAsyncMap' ||
-      name == 'lxValueListenable';
+  var current = _unwrapParentheses(expression);
+  while (true) {
+    if (current is CascadeExpression) {
+      current = _unwrapParentheses(current.target);
+      continue;
+    }
+    if (current is MethodInvocation) {
+      final name = current.methodName.name;
+      if (name == 'own' ||
+          name == 'lxComputed' ||
+          name == 'lxAsyncComputed' ||
+          name == 'lxStream' ||
+          name == 'lxFuture' ||
+          name == 'lxAsyncMap' ||
+          name == 'lxValueListenable') {
+        return true;
+      }
+      final target = current.target;
+      if (target != null && (name == 'named' || name == 'sensitive')) {
+        current = _unwrapParentheses(target);
+        continue;
+      }
+    }
+    return false;
+  }
 }
 
 bool _endsInStatusRead(Expression expression) {
@@ -554,7 +585,17 @@ bool _isLateOwnedResourceType(DartType? type) =>
     _isTypeNamed(type, 'LxReactive') ||
     _isTypeNamed(type, 'LxBase') ||
     _isTypeNamed(type, 'LevitAsyncMap') ||
-    _isTypeNamed(type, 'LevitValueListenable');
+    _isTypeNamed(type, 'LevitValueListenable') ||
+    _isTypeNamed(type, 'LevitDisposable');
+
+bool _isDartAsyncTypeNamed(DartType? type, String name) {
+  if (type is! InterfaceType) return false;
+  bool matches(InterfaceType candidate) =>
+      candidate.element.name == name &&
+      candidate.element.library.uri.toString() == 'dart:async';
+  if (matches(type)) return true;
+  return type.element.allSupertypes.any(matches);
+}
 
 bool _isTypeNamed(DartType? type, String name) {
   if (type is! InterfaceType) return false;

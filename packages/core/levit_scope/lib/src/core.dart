@@ -237,8 +237,20 @@ class LevitDependency<S> {
   bool get _hasFactoryWork =>
       _factoryInstances.isNotEmpty || _pendingFactories.isNotEmpty;
 
+  bool _isInstantiated;
+
   /// Whether the [instance] has been created and is currently active.
-  bool get isInstantiated => instance != null;
+  bool get isInstantiated => _isInstantiated || instance != null;
+
+  void _setInstantiated(S value) {
+    instance = value;
+    _isInstantiated = true;
+  }
+
+  void _clearInstantiated() {
+    instance = null;
+    _isInstantiated = false;
+  }
 
   /// Whether this registration uses an asynchronous builder.
   bool get isAsync => asyncBuilder != null;
@@ -251,7 +263,7 @@ class LevitDependency<S> {
     this.permanent = false,
     this.isLazy = false,
     this.isFactory = false,
-  });
+  }) : _isInstantiated = instance != null;
 }
 
 /// Typed key for dependency registrations.
@@ -419,14 +431,7 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
         _registry.containsKey(key) ||
         (_aliasStorage?.containsKey(key) ?? false)) {
       if (created != null) {
-        final cleanup = _disposeInstance(created);
-        if (cleanup is Future<void>) {
-          if (!_isClosing && !_isDisposed) {
-            unawaited(trackInitialization(cleanup));
-          } else {
-            unawaited(cleanup);
-          }
-        }
+        _cleanupAbortedInstance(created);
       }
       if (_isClosing || _isDisposed) {
         throw StateError('LevitScope($name) was disposed during put<$S>().');
@@ -436,11 +441,21 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
       );
     }
 
-    info.instance = created;
+    info._setInstantiated(created);
 
     _registerBinding(key, keyString, info, 'put', tag: tag);
 
-    _initializeInstance(info.instance, keyString, info);
+    try {
+      _initializeInstance(info.instance, keyString, info);
+    } catch (_) {
+      _registry.remove(key);
+      _invalidateLookupCaches(key);
+      info._clearInstantiated();
+      if (created != null) {
+        _cleanupAbortedInstance(created);
+      }
+      rethrow;
+    }
 
     return info.instance as S;
   }
@@ -483,6 +498,16 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     }
     if (!isFactory && existing != null && existing.isInstantiated) {
       return;
+    }
+    if (existing != null && existing.permanent) {
+      throw StateError(
+        'LevitScope($name): "$keyString" is permanent. '
+        'Await delete<$S>(tag: ${tag == null ? 'null' : "'$tag'"}, force: true) '
+        'before registering a replacement.',
+      );
+    }
+    if (existing != null) {
+      _notifyDelete(keyString, existing, 'replace');
     }
 
     final info = LevitDependency<S>(
@@ -540,6 +565,16 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     }
     if (!isFactory && existing != null && existing.isInstantiated) {
       return () => findAsync<S>(tag: tag);
+    }
+    if (existing != null && existing.permanent) {
+      throw StateError(
+        'LevitScope($name): "$keyString" is permanent. '
+        'Await delete<$S>(tag: ${tag == null ? 'null' : "'$tag'"}, force: true) '
+        'before registering a replacement.',
+      );
+    }
+    if (existing != null) {
+      _notifyDelete(keyString, existing, 'replace');
     }
 
     final info = LevitDependency<S>(
@@ -643,9 +678,9 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
 
         final info = scope._typeRegistry[S];
         if (info != null) {
-          final instance = info.instance;
-          if (instance != null && !info.isFactory) {
-            scope._instanceCache[S] = instance;
+          if (info.isInstantiated && !info.isFactory) {
+            final instance = info.instance;
+            if (instance != null) scope._instanceCache[S] = instance;
             return instance;
           }
           final result = scope._findLocal<S>(
@@ -668,7 +703,7 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
               aliasKey: aliasKey,
               canonicalKey: canonicalKey,
             );
-            scope._instanceCache[S] = result;
+            if (result != null) scope._instanceCache[S] = result;
             return result;
           }
         }
@@ -685,9 +720,8 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
       scope._ensureUsable();
       final info = scope._registry[key];
       if (info != null) {
-        final instance = info.instance;
-        if (instance != null && !info.isFactory) {
-          return instance;
+        if (info.isInstantiated && !info.isFactory) {
+          return info.instance;
         }
         return scope._findLocal<S>(
           info as LevitDependency<S>,
@@ -983,7 +1017,7 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
             keyString,
             info,
           );
-          info.instance = instance;
+          info._setInstantiated(instance);
           if (info._removed || _isClosing || _isDisposed) {
             info._pendingStorage?.remove(finished.future);
             _notifyScopeProgress();
@@ -992,7 +1026,15 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
               'LevitScope($name): Dependency "$keyString" was disposed while initializing.',
             );
           }
-          _initializeInstance(instance, keyString, info);
+          try {
+            _initializeInstance(instance, keyString, info);
+          } catch (_) {
+            info._clearInstantiated();
+            if (instance != null) {
+              _cleanupAbortedInstance(instance);
+            }
+            rethrow;
+          }
           _notifyResolve(keyString, info, 'findAsync');
           return instance;
         } finally {
@@ -1067,12 +1109,43 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
 
     // Lazy singleton instantiates once and is reused afterward.
     if (info.isLazy && !info.isInstantiated) {
-      info.instance = _createInstance<S>(info.builder!, key, info);
-      _initializeInstance(info.instance, key, info);
+      final created = _createInstance<S>(info.builder!, key, info);
+      info._setInstantiated(created);
+      try {
+        _initializeInstance(info.instance, key, info);
+      } catch (_) {
+        info._clearInstantiated();
+        if (created != null) {
+          _cleanupAbortedInstance(created);
+        }
+        rethrow;
+      }
       _notifyResolve(key, info, 'find');
     }
 
     return info.instance as S;
+  }
+
+  void _cleanupAbortedInstance(Object instance) {
+    _requestResourceCancel(instance);
+    final cleanup = _disposeInstance(instance);
+    if (cleanup is Future<void>) {
+      if (!_isClosing && !_isDisposed) {
+        unawaited(trackInitialization(cleanup));
+      } else {
+        unawaited(
+          cleanup.catchError((Object error, StackTrace stack) {
+            (_cancellationFailures ??= []).add(
+              LevitDisposalFailure(
+                resource: instance,
+                error: error,
+                stackTrace: stack,
+              ),
+            );
+          }),
+        );
+      }
+    }
   }
 
   void _trackFactoryInstance(LevitDependency info, Object? instance) {
@@ -1793,9 +1866,11 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
 
   // Global scope middleware registry.
   static final List<LevitScopeMiddleware> _middlewares = [];
+  static List<LevitScopeMiddleware> _middlewareSnapshot = const [];
   static final Map<Object, LevitScopeMiddleware> _middlewaresByToken = {};
   static List<LevitScopeProgressObserver> _progressObservers = const [];
   static void _refreshProgressObservers() {
+    _middlewareSnapshot = List<LevitScopeMiddleware>.unmodifiable(_middlewares);
     _progressObservers = _middlewares
         .whereType<LevitScopeProgressObserver>()
         .toList(growable: false);
@@ -1842,19 +1917,20 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     Object token,
     LevitScopeMiddleware middleware,
   ) {
-    _replaceOrAppendMiddleware(existingByToken, middleware);
     _middlewaresByToken[token] = middleware;
-  }
-
-  static void _replaceOrAppendMiddleware(
-    LevitScopeMiddleware existing,
-    LevitScopeMiddleware replacement,
-  ) {
-    final index = _middlewares.indexOf(existing);
-    if (index >= 0) {
-      _middlewares[index] = replacement;
+    final existingStillTokenized = _middlewaresByToken.values.any(
+      (registered) => identical(registered, existingByToken),
+    );
+    final alreadyRegistered = _middlewares.contains(middleware);
+    final index = _middlewares.indexOf(existingByToken);
+    if (existingStillTokenized) {
+      if (!alreadyRegistered) _middlewares.add(middleware);
+    } else if (alreadyRegistered) {
+      if (index >= 0) _middlewares.removeAt(index);
+    } else if (index >= 0) {
+      _middlewares[index] = middleware;
     } else {
-      _middlewares.add(replacement);
+      _middlewares.add(middleware);
     }
     _refreshProgressObservers();
   }
@@ -1872,7 +1948,11 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
   /// Removes a middleware by [token].
   static bool removeMiddlewareByToken(Object token) {
     final middleware = _middlewaresByToken.remove(token);
-    if (middleware == null || !_middlewares.remove(middleware)) return false;
+    if (middleware == null) return false;
+    _middlewaresByToken.removeWhere(
+      (_, registered) => identical(registered, middleware),
+    );
+    if (!_middlewares.remove(middleware)) return false;
     _refreshProgressObservers();
     return true;
   }
@@ -2013,7 +2093,7 @@ class _LevitScopeMiddlewareChain {
   ) {
     if (LevitScope._middlewares.isEmpty) return builder;
     var wrapped = builder;
-    for (final observer in LevitScope._middlewares) {
+    for (final observer in LevitScope._middlewareSnapshot) {
       wrapped = observer.onDependencyCreate<S>(wrapped, scope, key, info);
     }
     return wrapped;
@@ -2028,7 +2108,7 @@ class _LevitScopeMiddlewareChain {
   ) {
     if (LevitScope._middlewares.isEmpty) return onInit;
     var wrapped = onInit;
-    for (final observer in LevitScope._middlewares) {
+    for (final observer in LevitScope._middlewareSnapshot) {
       wrapped = observer.onDependencyInit<S>(
         wrapped,
         instance,
@@ -2049,7 +2129,7 @@ class _LevitScopeMiddlewareChain {
     int? parentScopeId,
   ) {
     if (LevitScope._middlewares.isEmpty) return;
-    for (final observer in LevitScope._middlewares) {
+    for (final observer in LevitScope._middlewareSnapshot) {
       observer.onDependencyRegister(
         scopeId,
         scopeName,
@@ -2070,7 +2150,7 @@ class _LevitScopeMiddlewareChain {
     int? parentScopeId,
   ) {
     if (LevitScope._middlewares.isEmpty) return;
-    for (final observer in LevitScope._middlewares) {
+    for (final observer in LevitScope._middlewareSnapshot) {
       observer.onDependencyResolve(
         scopeId,
         scopeName,
@@ -2092,7 +2172,7 @@ class _LevitScopeMiddlewareChain {
   ) {
     if (LevitScope._middlewares.isEmpty) return null;
     List<LevitDisposalFailure>? failures;
-    for (final observer in LevitScope._middlewares) {
+    for (final observer in LevitScope._middlewareSnapshot) {
       try {
         observer.onDependencyDelete(
           scopeId,
@@ -2121,7 +2201,7 @@ class _LevitScopeMiddlewareChain {
     int? parentScopeId,
   ) {
     if (LevitScope._middlewares.isEmpty) return;
-    for (final observer in LevitScope._middlewares) {
+    for (final observer in LevitScope._middlewareSnapshot) {
       observer.onScopeCreate(scopeId, scopeName, parentScopeId);
     }
   }
@@ -2129,7 +2209,7 @@ class _LevitScopeMiddlewareChain {
   static void applyOnScopeDispose(int scopeId, String scopeName) {
     if (LevitScope._middlewares.isEmpty) return;
     List<LevitDisposalFailure>? failures;
-    for (final observer in LevitScope._middlewares) {
+    for (final observer in LevitScope._middlewareSnapshot) {
       try {
         observer.onScopeDispose(scopeId, scopeName);
       } catch (error, stack) {

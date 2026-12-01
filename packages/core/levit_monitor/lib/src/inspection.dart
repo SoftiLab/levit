@@ -270,7 +270,8 @@ final class LevitWatchList {
           !rule._matches(value)) {
         continue;
       }
-      final writeSeq = data['writeSeq'] as int? ?? event.seq;
+      final rawWriteSeq = data['writeSeq'];
+      final writeSeq = rawWriteSeq is int ? rawWriteSeq : event.seq;
       if (writeSeq <= rule._armedAfter ||
           (data.containsKey('writeSeq') &&
               writeSeq <= rule._lastMatchedWrite)) {

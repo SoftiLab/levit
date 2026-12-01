@@ -113,11 +113,19 @@ final class LevitEventEnvelope {
   /// Serializes this envelope to a JSON string.
   String encode() => jsonEncode(data);
 
+  static const int _maxNestingDepth = 64;
+
   static Object? _freeze(
     Object? value,
     Set<Object> active, {
     String? category,
+    int depth = 0,
   }) {
+    if (depth > _maxNestingDepth) {
+      throw const FormatException(
+        'Envelope nesting depth exceeds maximum supported limit.',
+      );
+    }
     if (value == null ||
         value is String ||
         value is bool ||
@@ -132,13 +140,14 @@ final class LevitEventEnvelope {
             if (category != null) 'category': category,
           };
           value.forEach((key, child) {
-            copy[key] = _freeze(child, active);
+            copy[key] = _freeze(child, active, depth: depth + 1);
           });
           // The backing copy is private and never escapes independently.
           return UnmodifiableMapView<String, dynamic>(copy);
         }
         return List<Object?>.unmodifiable(
-          (value as List).map((item) => _freeze(item, active)),
+          (value as List)
+              .map((item) => _freeze(item, active, depth: depth + 1)),
         );
       } finally {
         active.remove(value);
@@ -146,7 +155,7 @@ final class LevitEventEnvelope {
     }
     // Preserve JSON's custom toJson conversion and rejection semantics for
     // uncommon values, without encoding/decoding ordinary event payloads.
-    return _freeze(jsonDecode(jsonEncode(value)), active);
+    return _freeze(jsonDecode(jsonEncode(value)), active, depth: depth + 1);
   }
 }
 

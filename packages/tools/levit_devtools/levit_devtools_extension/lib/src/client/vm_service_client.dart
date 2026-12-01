@@ -39,6 +39,12 @@ class VmServiceLevitClient extends LevitController
           _onConnectionChanged,
         ));
 
+    own(() {
+      final sub = _extensionSub;
+      _extensionSub = null;
+      return sub?.cancel();
+    });
+
     unawaited(_bindEventStream());
   }
 
@@ -56,6 +62,12 @@ class VmServiceLevitClient extends LevitController
     }
     if (connected) {
       unawaited(_bindEventStream());
+    } else {
+      final sub = _extensionSub;
+      _extensionSub = null;
+      if (sub != null) {
+        unawaited(sub.cancel());
+      }
     }
   }
 
@@ -75,26 +87,24 @@ class VmServiceLevitClient extends LevitController
       }
 
       if (task.isCancelled || isClosing || isClosed) return;
-      _extensionSub = own(
-        service.onExtensionEvent.listen((vm.Event event) {
-          if (isClosing ||
-              isClosed ||
-              event.isolate?.id != _selectedIsolateId() ||
-              event.extensionKind != LevitDevToolsProtocol.eventKind) {
-            return;
+      _extensionSub = service.onExtensionEvent.listen((vm.Event event) {
+        if (isClosing ||
+            isClosed ||
+            event.isolate?.id != _selectedIsolateId() ||
+            event.extensionKind != LevitDevToolsProtocol.eventKind) {
+          return;
+        }
+        final raw = event.extensionData?.data;
+        if (raw == null) return;
+        try {
+          final envelope = LevitEventEnvelope(Map<String, dynamic>.from(raw));
+          if (!_eventsController.isClosed) {
+            _eventsController.add(envelope);
           }
-          final raw = event.extensionData?.data;
-          if (raw == null) return;
-          try {
-            final envelope = LevitEventEnvelope(Map<String, dynamic>.from(raw));
-            if (!_eventsController.isClosed) {
-              _eventsController.add(envelope);
-            }
-          } catch (_) {
-            // Ignore malformed frames without disrupting live inspection.
-          }
-        }),
-      );
+        } catch (_) {
+          // Ignore malformed frames without disrupting live inspection.
+        }
+      });
     });
   }
 
@@ -131,8 +141,13 @@ class VmServiceLevitClient extends LevitController
             : const [],
         droppedEvents: (json['droppedEvents'] as num?)?.toInt() ?? 0,
       );
-    } catch (_) {
-      return const LevitRemoteSnapshotResult.unattached();
+    } on vm.RPCError catch (error) {
+      if (error.code == vm.RPCErrorKind.kMethodNotFound.code ||
+          error.message.contains('Extension') ||
+          error.message.contains('not found')) {
+        return const LevitRemoteSnapshotResult.unattached();
+      }
+      rethrow;
     }
   }
 
@@ -152,10 +167,16 @@ class VmServiceLevitClient extends LevitController
       if (json == null || json['attached'] != true) return const [];
       final rawEvents = json['events'];
       if (rawEvents is! List) return const [];
-      return [
-        for (final item in rawEvents)
-          if (item is Map) LevitEventEnvelope(Map<String, dynamic>.from(item)),
-      ];
+      final envelopes = <LevitEventEnvelope>[];
+      for (final item in rawEvents) {
+        if (item is! Map) continue;
+        try {
+          envelopes.add(LevitEventEnvelope(Map<String, dynamic>.from(item)));
+        } catch (_) {
+          // Skip individual malformed envelopes instead of discarding history.
+        }
+      }
+      return envelopes;
     } catch (_) {
       return const [];
     }

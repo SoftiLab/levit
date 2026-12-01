@@ -38,13 +38,17 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
   /// Applies an in-place [mutator] to the current value and notifies listeners
   /// via [refresh].
   void mutate(void Function(T value) mutator) {
+    if (isDisposed) return;
     mutator(_value);
     refresh();
   }
 
   /// Replaces the current value with the result of [fn], reading the current
   /// value without registering a reactive dependency.
-  void updateValue(T Function(T val) fn) => _setValueInternal(fn(_value));
+  void updateValue(T Function(T val) fn) {
+    if (isDisposed) return;
+    _setValueInternal(fn(_value));
+  }
 
   Stream<T>? _boundStream;
   // Cancelled in _cancelBinding() on rebind, unbind, or close.

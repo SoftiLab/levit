@@ -20,11 +20,13 @@ final class LevitWebSocketRelay {
   final HttpServer _server;
   final Map<Object, Future<void> Function([int? code])> _activeConnections = {};
   final Set<StreamSubscription<dynamic>> _subscriptions = {};
+  int _upgradingConnections = 0;
   bool _closed = false;
+  Future<void>? _closeFuture;
   int _fallbackSessionCounter = 0;
 
   LevitWebSocketRelay._(this.config, this.store, this._server) {
-    _server.listen(_handleRequest);
+    _server.listen(_handleRequest, onError: (_) {});
   }
 
   /// Starts listening on `127.0.0.1` at [LevitMcpConfig.port].
@@ -95,7 +97,8 @@ final class LevitWebSocketRelay {
       return;
     }
 
-    if (_activeConnections.length >= config.maxConnections) {
+    if (_activeConnections.length + _upgradingConnections >=
+        config.maxConnections) {
       await _reject(
         response,
         HttpStatus.serviceUnavailable,
@@ -114,12 +117,14 @@ final class LevitWebSocketRelay {
     }
 
     final appId = request.uri.queryParameters['appId'];
+    _upgradingConnections++;
     final WebSocket socket;
     try {
       socket = await WebSocketTransformer.upgrade(request);
-    } catch (_) {
-      return;
+    } finally {
+      _upgradingConnections--;
     }
+    socket.pingInterval = const Duration(seconds: 30);
 
     attachProducerStream(
       stream: socket,
@@ -153,30 +158,38 @@ final class LevitWebSocketRelay {
     required Future<void> Function([int? code]) closeConnection,
     String? appId,
   }) {
+    if (_closed) {
+      _safeClose(closeConnection, WebSocketStatus.goingAway);
+      return;
+    }
     final connectionKey = Object();
     _activeConnections[connectionKey] = closeConnection;
     String? boundSessionId;
     var released = false;
 
+    late final StreamSubscription<dynamic> sub;
     void release([int? code]) {
       if (released) return;
       released = true;
       _activeConnections.remove(connectionKey);
+      _subscriptions.remove(sub);
       if (boundSessionId != null) {
-        store.markDisconnected(boundSessionId!);
+        store.markDisconnected(boundSessionId!, connectionToken: connectionKey);
       }
+      unawaited(sub.cancel().catchError((_) {}));
       _safeClose(closeConnection, code);
     }
 
-    late final StreamSubscription<dynamic> sub;
     sub = stream.listen(
       (message) {
+        if (released) return;
         if (message is! String) {
-          _safeClose(closeConnection, WebSocketStatus.unsupportedData);
+          release(WebSocketStatus.unsupportedData);
           return;
         }
-        if (utf8.encode(message).length > config.maxMessageBytes) {
-          _safeClose(closeConnection, WebSocketStatus.messageTooBig);
+        if (message.length > config.maxMessageBytes ||
+            utf8.encode(message).length > config.maxMessageBytes) {
+          release(WebSocketStatus.messageTooBig);
           return;
         }
         try {
@@ -188,29 +201,36 @@ final class LevitWebSocketRelay {
             Map<String, dynamic>.from(decoded),
           );
           final incomingSessionId = envelope.data['sessionId'];
-          final resolvedId =
-              (incomingSessionId is String && incomingSessionId.isNotEmpty)
-                  ? incomingSessionId
-                  : (boundSessionId ??= 'session-${++_fallbackSessionCounter}');
+          final String resolvedId;
+          if (incomingSessionId is String && incomingSessionId.isNotEmpty) {
+            if (boundSessionId != null && boundSessionId != incomingSessionId) {
+              throw const FormatException(
+                'Connection cannot switch sessionId.',
+              );
+            }
+            resolvedId = incomingSessionId;
+          } else {
+            resolvedId =
+                boundSessionId ??= 'session-${++_fallbackSessionCounter}';
+          }
+          store.applyEnvelope(
+            resolvedId,
+            envelope,
+            appId: appId,
+            connectionToken: connectionKey,
+          );
           boundSessionId = resolvedId;
-          store.applyEnvelope(resolvedId, envelope, appId: appId);
 
           final seq = envelope.data['seq'];
           if (seq is int) {
             _safeSend(send, closeConnection, jsonEncode({'ack': seq}));
           }
         } catch (_) {
-          _safeClose(closeConnection, WebSocketStatus.policyViolation);
+          release(WebSocketStatus.policyViolation);
         }
       },
-      onError: (_) {
-        _subscriptions.remove(sub);
-        release();
-      },
-      onDone: () {
-        _subscriptions.remove(sub);
-        release();
-      },
+      onError: (_) => release(),
+      onDone: release,
       cancelOnError: false,
     );
     _subscriptions.add(sub);
@@ -221,9 +241,13 @@ final class LevitWebSocketRelay {
     int statusCode,
     String body,
   ) async {
-    response.statusCode = statusCode;
-    response.write(body);
-    await response.close();
+    try {
+      response.statusCode = statusCode;
+      response.write(body);
+      await response.close();
+    } catch (_) {
+      // Ignore socket disconnects while rejecting HTTP handshakes.
+    }
   }
 
   static void _safeSend(
@@ -254,19 +278,21 @@ final class LevitWebSocketRelay {
   /// Idempotent: subsequent calls return immediately. Active producer
   /// connections are closed with `WebSocketStatus.goingAway` (`1001`) before
   /// cancelling subscriptions and closing the underlying `HttpServer`.
-  Future<void> close() async {
-    if (_closed) return;
+  Future<void> close() {
+    if (_closeFuture != null) return _closeFuture!;
     _closed = true;
-    final closers = _activeConnections.values.toList();
-    _activeConnections.clear();
-    for (final closeConnection in closers) {
-      _safeClose(closeConnection, WebSocketStatus.goingAway);
-    }
-    final subs = _subscriptions.toList();
-    _subscriptions.clear();
-    for (final sub in subs) {
-      await sub.cancel();
-    }
-    await _server.close(force: true);
+    return _closeFuture = () async {
+      final closers = _activeConnections.values.toList();
+      _activeConnections.clear();
+      for (final closeConnection in closers) {
+        _safeClose(closeConnection, WebSocketStatus.goingAway);
+      }
+      final subs = _subscriptions.toList();
+      _subscriptions.clear();
+      for (final sub in subs) {
+        await sub.cancel();
+      }
+      await _server.close(force: true);
+    }();
   }
 }

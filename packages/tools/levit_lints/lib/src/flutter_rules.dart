@@ -228,6 +228,19 @@ class _UnscopedOverlayVisitor extends SimpleAstVisitor<void> {
         }
       }
     }
+    final library = root.declaredFragment?.element;
+    if (library != null) {
+      for (final fragment in library.fragments) {
+        for (final import in fragment.libraryImports) {
+          final uri = import.importedLibrary?.uri.toString();
+          if (uri != null &&
+              (uri.startsWith('package:levit_flutter/') ||
+                  uri.startsWith('package:levit_flutter_core/'))) {
+            return true;
+          }
+        }
+      }
+    }
     return false;
   }
 
@@ -236,7 +249,36 @@ class _UnscopedOverlayVisitor extends SimpleAstVisitor<void> {
     if (builder == null) return false;
     final visitor = _ScopeCaptureCallVisitor();
     builder.accept(visitor);
-    return visitor.found;
+    if (visitor.found) return true;
+    final unwrapped = _unwrapParentheses(builder);
+    if (unwrapped is! FunctionExpression) return false;
+    final rawReturned = _singleReturnedExpression(unwrapped.body);
+    if (rawReturned == null) return false;
+    final returned = _unwrapParentheses(rawReturned);
+    if (returned is! SimpleIdentifier) return false;
+    final targetElement = returned.element;
+    if (targetElement == null) return false;
+    AstNode? current = node.parent;
+    while (current != null) {
+      if (current is Block) {
+        for (final statement in current.statements) {
+          if (statement is VariableDeclarationStatement) {
+            for (final variable in statement.variables.variables) {
+              if (variable.declaredFragment?.element == targetElement) {
+                final init = variable.initializer;
+                if (init != null) {
+                  final initVisitor = _ScopeCaptureCallVisitor();
+                  init.accept(initVisitor);
+                  return initVisitor.found;
+                }
+              }
+            }
+          }
+        }
+      }
+      current = current.parent;
+    }
+    return false;
   }
 }
 
@@ -258,6 +300,7 @@ class _ScopeCaptureCallVisitor extends RecursiveAstVisitor<void> {
     return member?.enclosingElement?.name == 'LScope' &&
         uri != null &&
         uri.scheme == 'package' &&
+        uri.pathSegments.isNotEmpty &&
         const {
           'levit_flutter_core',
           'levit_flutter',
@@ -292,6 +335,7 @@ bool _isLevitAutoWatchViewType(DartType? type) {
   for (final candidate in [type, ...type.element.allSupertypes]) {
     final uri = candidate.element.library.uri;
     if (uri.scheme == 'package' &&
+        uri.pathSegments.isNotEmpty &&
         const {
           'levit_flutter_core',
           'levit_flutter',
@@ -315,6 +359,7 @@ bool _isLWatchCreation(Expression expression) {
   final uri = type.element.library.uri;
   return type.element.name == 'LWatch' &&
       uri.scheme == 'package' &&
+      uri.pathSegments.isNotEmpty &&
       const {
         'levit_flutter_core',
         'levit_flutter',

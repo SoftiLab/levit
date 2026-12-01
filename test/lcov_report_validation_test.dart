@@ -126,4 +126,31 @@ end_of_record
       unorderedEquals([publicPkg.path, privatePkg.path]),
     );
   });
+
+  test('reports zero percent when an LCOV file has no instrumented lines', () {
+    final lcov = File('${directory.path}/empty.info')..writeAsStringSync('');
+    final stats = coverage.parseLcov(lcov, 'empty_pkg');
+    expect(stats.totalLines, 0);
+    expect(stats.coveragePercent, 0.0);
+  });
+
+  test('anchors library matching to packagePrefix when provided', () {
+    final lcov = File('${directory.path}/anchored.info')
+      ..writeAsStringSync('''
+SF:packages/core/sample/lib/core.dart
+DA:1,1
+end_of_record
+SF:/var/lib/runner/work/packages/core/sample/test/core_test.dart
+DA:1,0
+end_of_record
+''');
+    final stats = coverage.parseLcov(
+      lcov,
+      'sample',
+      packagePrefix: 'packages/core/sample',
+    );
+    expect(stats.totalLines, 1);
+    expect(stats.coveredLines, 1);
+    expect(stats.coveragePercent, 100.0);
+  });
 }

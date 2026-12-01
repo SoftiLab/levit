@@ -31,9 +31,10 @@ library;
 
 import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
 
 export 'package:levit_dart_core/levit_dart_core.dart';
-import 'package:flutter/widgets.dart';
 import 'package:levit_dart_core/levit_dart_core.dart';
 import 'package:levit_dart_core/spi.dart';
 

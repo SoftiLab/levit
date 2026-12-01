@@ -79,7 +79,7 @@ class _RouteBindingState extends State<_RouteBinding> {
       _route = route;
       _subscribeToRoute();
     }
-    _syncVisibility();
+    _syncVisibility(allowDefer: true);
   }
 
   void _subscribeToRoute() {
@@ -115,7 +115,7 @@ class _RouteBindingState extends State<_RouteBinding> {
     _syncVisibility();
   }
 
-  void _syncVisibility() {
+  void _syncVisibility({bool allowDefer = false}) {
     final next = switch (_route) {
       null => LRouteVisibility.inactive,
       final route when !route.isActive => LRouteVisibility.inactive,
@@ -123,9 +123,19 @@ class _RouteBindingState extends State<_RouteBinding> {
       _ => LRouteVisibility.covered,
     };
 
-    if (_visibility.value != next) {
-      _visibility.value = next;
+    if (_visibility.value == next) return;
+    if (allowDefer &&
+        _visibility.hasListener &&
+        SchedulerBinding.instance.schedulerPhase ==
+            SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _visibility.value != next) {
+          _visibility.value = next;
+        }
+      });
+      return;
     }
+    _visibility.value = next;
   }
 
   @override

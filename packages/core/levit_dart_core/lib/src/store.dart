@@ -199,18 +199,31 @@ class LevitStore<T> {
     final instanceKey =
         tag != null ? _LevitStoreKey(this, tag, name: name) : _defaultKey;
 
-    final instance = (localOnly &&
-                !scope.isRegisteredLocally<_LevitStoreInstance>(
-                  tag: instanceKey,
-                )
-            ? null
-            : scope.findOrNull<_LevitStoreInstance>(tag: instanceKey)) ??
+    final existing = localOnly &&
+            !scope.isRegisteredLocally<_LevitStoreInstance>(
+              tag: instanceKey,
+            )
+        ? null
+        : scope.findOrNull<_LevitStoreInstance>(tag: instanceKey);
+    final created = existing == null;
+    final instance = existing ??
         scope.put<_LevitStoreInstance>(
           () => _LevitStoreInstance(_builder),
           tag: instanceKey,
         );
 
-    return instance.value as T;
+    try {
+      return instance.value as T;
+    } catch (_) {
+      if (created && !instance._builderRun && !instance._isBuilding) {
+        unawaited(
+          scope
+              .delete<_LevitStoreInstance>(tag: instanceKey, force: true)
+              .catchError((Object _, StackTrace __) => false),
+        );
+      }
+      rethrow;
+    }
   }
 
   /// Deletes the store instance from [scope].
@@ -349,37 +362,68 @@ class _LevitStoreInstance extends LevitController implements LevitRef {
 
   dynamic _value;
   bool _builderRun = false;
+  bool _isBuilding = false;
 
   _LevitStoreInstance(this._builder);
 
   @override
   LevitScope get scope => super.scope!;
 
+  void _releaseFailedBuildOwned() {
+    final owned = _ownedResourcesStorage;
+    if (owned == null || owned.isEmpty) return;
+    final items = owned.toList(growable: false).reversed;
+    final disposers = _disposers;
+    owned.clear();
+    _disposers = null;
+    for (final item in items) {
+      final custom = disposers?[item];
+      try {
+        final result =
+            custom != null ? custom() : Levit._levitDisposeItem(item);
+        if (result is Future) {
+          unawaited(result.catchError((Object _, StackTrace __) {}));
+        }
+      } catch (_) {}
+    }
+  }
+
   dynamic get value {
     if (!_builderRun) {
-      // Capture builder-created reactives so store-owned state is auto-disposed.
-      // `_builderRun` stays false on failure, allowing a retry on next read.
-      _value = _AutoLinkScope.runCaptured(
-        () => _runInitialization(() => _builder(this)),
-        (captured, _) {
-          for (final reactive in captured) {
-            _adoptCaptured(reactive);
-          }
-        },
-        ownerId: ownerPath,
-        onSettled: _trackCapturedInitialization,
-      );
-      if (_value is Future && !scope.isClosing && !scope.isDisposed) {
-        unawaited(
-          scope.trackInitialization(
-            (_value as Future).then<void>(
-              (_) {},
-              onError: (Object _, StackTrace __) {},
-            ),
-          ),
-        );
+      if (_isBuilding) {
+        throw StateError('Circular LevitStore dependency detected.');
       }
-      _builderRun = true;
+      _isBuilding = true;
+      try {
+        // Capture builder-created reactives so store-owned state is auto-disposed.
+        // `_builderRun` stays false on failure, allowing a retry on next read.
+        _value = _AutoLinkScope.runCaptured(
+          () => _runInitialization(() => _builder(this)),
+          (captured, _) {
+            for (final reactive in captured) {
+              _adoptCaptured(reactive);
+            }
+          },
+          ownerId: ownerPath,
+          onSettled: _trackCapturedInitialization,
+        );
+        if (_value is Future && !scope.isClosing && !scope.isDisposed) {
+          unawaited(
+            scope.trackInitialization(
+              (_value as Future).then<void>(
+                (_) {},
+                onError: (Object _, StackTrace __) {},
+              ),
+            ),
+          );
+        }
+        _builderRun = true;
+      } catch (_) {
+        _releaseFailedBuildOwned();
+        rethrow;
+      } finally {
+        _isBuilding = false;
+      }
     }
     return _value;
   }

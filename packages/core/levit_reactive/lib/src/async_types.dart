@@ -140,12 +140,17 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
       (data) {
         if (_bindEpoch != epoch || isDisposed || _workCancelled) return;
         _setValueInternal(LxSuccess<T>(data));
-        _valueController?.add(data);
+        if (_bindEpoch == epoch && !isDisposed && !_workCancelled) {
+          _valueController?.add(data);
+        }
       },
       onError: (Object error, StackTrace stackTrace) {
         if (_bindEpoch != epoch || isDisposed || _workCancelled) return;
         _setValueInternal(LxError<T>.fromPrevious(error, stackTrace, _value));
-        if (_valueController?.hasListener ?? false) {
+        if (_bindEpoch == epoch &&
+            !isDisposed &&
+            !_workCancelled &&
+            (_valueController?.hasListener ?? false)) {
           _valueController!.addError(error, stackTrace);
         }
       },
@@ -153,7 +158,11 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
         if (_bindEpoch != epoch || isDisposed || _workCancelled) return;
         _activeSubscription = null;
         if (completionPolicy == LxStreamCompletionPolicy.close) {
-          close();
+          unawaited(
+            close().catchError((Object error, StackTrace stack) {
+              Zone.current.handleUncaughtError(error, stack);
+            }),
+          );
           return;
         }
 
@@ -174,14 +183,10 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
       throw StateError('No source stream bound or stream has been closed.');
     }
     _valueController ??= StreamController<T>.broadcast(
-      onListen: () {
-        _checkActive();
-        _checkPendingBind();
-      },
+      onListen: _checkActive,
       onCancel: _checkActive,
     );
-    _checkPendingBind();
-    return _valueController!.stream;
+    return _LazyValueStream<T>(_valueController!.stream, _checkPendingBind);
   }
 
   @override
@@ -318,10 +323,12 @@ class LxFuture<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
         );
 
   Future<T>? _activeFuture;
+  int _runEpoch = 0;
 
   void _run(Future<T> future, {bool isRefresh = false}) {
     if (_workCancelled || isDisposed) throw StateError('Future is closing.');
     _activeFuture = future;
+    final epoch = ++_runEpoch;
     final previous = _value;
 
     if (isRefresh || _value is! LxSuccess<T>) {
@@ -331,12 +338,12 @@ class LxFuture<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
     _trackWork(
       future.then<void>(
         (val) {
-          if (_activeFuture == future && !isDisposed && !_workCancelled) {
+          if (_runEpoch == epoch && !isDisposed && !_workCancelled) {
             _setValueInternal(LxSuccess<T>(val));
           }
         },
         onError: (Object error, StackTrace stackTrace) {
-          if (_activeFuture == future && !isDisposed && !_workCancelled) {
+          if (_runEpoch == epoch && !isDisposed && !_workCancelled) {
             _setValueInternal(
               LxError<T>.fromPrevious(error, stackTrace, previous),
             );
@@ -405,4 +412,30 @@ extension LxStreamExtension<T> on Stream<T> {
 extension LxFutureExtension<T> on Future<T> {
   /// Converts this [Future] into a reactive [LxFuture].
   LxFuture<T> get lx => LxFuture<T>(this);
+}
+
+final class _LazyValueStream<T> extends Stream<T> {
+  _LazyValueStream(this._inner, this._onBeforeListen);
+
+  final Stream<T> _inner;
+  final void Function() _onBeforeListen;
+
+  @override
+  bool get isBroadcast => _inner.isBroadcast;
+
+  @override
+  StreamSubscription<T> listen(
+    void Function(T event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    _onBeforeListen();
+    return _inner.listen(
+      onData,
+      onError: onError,
+      onDone: onDone,
+      cancelOnError: cancelOnError,
+    );
+  }
 }
