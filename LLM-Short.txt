@@ -67,8 +67,10 @@ Dependency Injection
   owns disposable factory results; await releaseFactoryInstance for early close)
 - permanent: true — survives non-forced reset only; scope dispose() force-clears
 - createScope owns child scopes by default (ownedByParent: true)
-- LevitStore / LevitAsyncStore — portable per-scope recipes; inherit by default
-  (pass localOnly: true for local state); override with scope.applyOverrides
+- LevitStore / LevitAsyncStore — portable per-scope recipes (optional `name:`
+  for diagnostics); resolve via `scope.findStore`, `ref.findStore`, or
+  `context.levit.findStore`; inherit by default (pass localOnly: true for local
+  state); override with scope.applyOverrides
 - Always await Levit.delete, Levit.reset, scope.dispose, and Levit.runInScope
 - Delete and await an instantiated registration before replacing it
 
@@ -136,9 +138,12 @@ Testing & Pure Dart
 -------------------
 
 - Unit/widget harness: LevitTestScope(overrides: [...]) from levit_testing.dart
-  with addTearDown(harness.close), harness.track(...), await harness.settle()
+  (supports direct put/lazyPut/find/findStore, addTearDown(harness.close),
+  harness.track(...), await harness.settle(); `levit_flutter/levit_testing.dart`
+  auto-initializes `LevitFlutter.ensureInitialized()`)
 - Widget unmount teardown: attach LevitScopeLifecycleController to LScope,
-  unmount, and await lifecycle.close()
+  unmount, and await lifecycle.close() (or `closeScopeLifecycleInTest` when
+  owned broadcast `StreamSubscription`s close inside `FakeAsync`)
 - Short pure Dart work: await Levit.runInScope(() => ...)
 - Long-lived Dart scope: Levit.createScope + await scope.dispose()
 
@@ -152,8 +157,9 @@ Tasks & Utilities (levit_dart)
   (coordinate in group bodies; only leaf tasks occupy worker slots)
 - LevitRetryPolicy(shouldRetry: ..., maxRetries: ...) — bounded backoff retries
 - LevitTaskConflictPolicy — reject (default), join, drop, restart, enqueue,
-  coalesceLatest (or shorthand runLatest / runDrop / runQueued / runJoin /
-  runCoalesceLatest on LevitTasksMixin & LevitReactiveTasksMixin)
+  coalesceLatest (or shorthand runLatest / runLatestOrNull / runDrop /
+  runQueued / runJoin / runCoalesceLatest on LevitTasksMixin &
+  LevitReactiveTasksMixin)
 - LevitTaskContext — cooperative cancellation, progress, execution metadata
 - LevitTaskMiddleware / LevitTaskTracker — structured events / aggregate state
 - scheduleIsolate / submitIsolate / runIsolateTask — schedule ordinary tasks that delegate to ctx.offload

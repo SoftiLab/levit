@@ -31,14 +31,13 @@ void main() {
 
     final testScope = LevitTestScope(name: 'watch_refresh');
     addTearDown(testScope.close);
-    final scope = testScope.scope;
-    final client = scope.put<FakeDevToolsClient>(
+    final client = testScope.put<FakeDevToolsClient>(
       () => FakeDevToolsClient(snapshotResult: remote('first')),
     );
-    configureInspectorScope(scope, client: client);
+    configureInspectorScope(testScope.scope, client: client);
 
-    final session = scope.find<InspectorSessionController>();
-    final timeline = scope.find<TimelineController>();
+    final session = testScope.find<InspectorSessionController>();
+    final timeline = testScope.find<TimelineController>();
 
     await Future<void>.delayed(Duration.zero);
     session.armWatch(7, '>', '1');

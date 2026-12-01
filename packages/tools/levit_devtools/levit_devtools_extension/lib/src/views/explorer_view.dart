@@ -94,17 +94,16 @@ class _OwnershipTree extends StatelessWidget {
                   }),
                 ],
               ),
-              TextField(
+              ClearableSearchField(
                 controller: explorer.searchInput,
+                query: explorer.search,
                 focusNode: explorer.searchFocus,
                 onChanged: (v) => explorer.search.value = v,
-                decoration: const InputDecoration(
-                  labelText: 'Search objects',
-                  hintText: 'Name, type, owner or #ID',
-                  prefixIcon: Icon(Icons.search, size: 18),
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
+                onClear: explorer.clearSearch,
+                labelText: 'Search objects',
+                hintText: 'Name, type, owner or #ID',
+                prefixIcon: Icons.search,
+                outlined: true,
               ),
               LBuilder<ExplorerFilter>(
                 explorer.filter,
@@ -238,10 +237,34 @@ class _TreeRow extends StatelessWidget {
                           style: const TextStyle(fontSize: 13),
                         ),
                       ),
+                      if (explorer.inlinePreviewOf(node) case final preview?)
+                        Flexible(
+                          flex: 0,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 112),
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 6),
+                              child: Text(
+                                preview,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: mono.copyWith(
+                                  fontSize: 11,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       if (expandable)
-                        Text(
-                          '$childCount',
-                          style: Theme.of(context).textTheme.labelSmall,
+                        Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: Text(
+                            '$childCount',
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
                         ),
                     ],
                   ),
@@ -475,14 +498,13 @@ class _ObjectDetail extends StatelessWidget {
               ),
             ),
             SizedBox(
-              width: 180,
-              child: TextField(
+              width: 196,
+              child: ClearableSearchField(
                 controller: explorer.relatedInput,
+                query: explorer.relatedSearch,
                 onChanged: (v) => explorer.relatedSearch.value = v,
-                decoration: const InputDecoration(
-                  labelText: 'Search related events',
-                  isDense: true,
-                ),
+                onClear: explorer.clearRelatedSearch,
+                labelText: 'Search related events',
               ),
             ),
           ],
@@ -521,14 +543,13 @@ class _Relationships extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SectionTitle('Relationships'),
-          TextField(
+          ClearableSearchField(
             controller: explorer.relationInput,
+            query: explorer.relationSearch,
             onChanged: (v) => explorer.relationSearch.value = v,
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search, size: 16),
-              labelText: 'Search relationships',
-              isDense: true,
-            ),
+            onClear: explorer.clearRelationSearch,
+            labelText: 'Search relationships',
+            prefixIcon: Icons.search,
           ),
           if (matches.isEmpty)
             const Padding(

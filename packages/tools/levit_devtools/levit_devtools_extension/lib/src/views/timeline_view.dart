@@ -115,16 +115,15 @@ class TimelineView extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               SizedBox(
-                width: 220,
-                child: TextField(
+                width: 240,
+                child: ClearableSearchField(
                   controller: timeline.searchInput,
+                  query: timeline.search,
                   focusNode: timeline.searchFocus,
                   onChanged: (v) => timeline.search.value = v,
-                  decoration: const InputDecoration(
-                    labelText: 'Search events',
-                    prefixIcon: Icon(Icons.search, size: 16),
-                    isDense: true,
-                  ),
+                  onClear: timeline.clearSearch,
+                  labelText: 'Search events',
+                  prefixIcon: Icons.search,
                 ),
               ),
               LBuilder<String?>(

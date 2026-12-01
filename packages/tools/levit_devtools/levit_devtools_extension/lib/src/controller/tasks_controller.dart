@@ -51,6 +51,11 @@ class TasksController extends LevitController {
     name: 'hasTaskData',
   );
 
+  late final _runningCount = lxComputed(
+    () => taskGroups.byKey.values.fold<int>(0, (sum, g) => sum + g.running),
+    name: 'runningTaskCount',
+  );
+
   late final _selectedGroup = lxComputed<InspectedTaskGroup?>(() {
     final groups = taskGroups;
     final key = groupSelection();
@@ -98,6 +103,9 @@ class TasksController extends LevitController {
 
   /// Whether any task groups exist or a group selection is currently active.
   bool get hasTaskData => _hasTaskData();
+
+  /// Total number of currently running executions across all task groups.
+  int get runningCount => _runningCount();
 
   /// Currently selected task group (defaults to the first group when unselected).
   InspectedTaskGroup? get selectedGroup => _selectedGroup();

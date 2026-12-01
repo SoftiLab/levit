@@ -5,7 +5,7 @@
 [![Pub Version](https://img.shields.io/pub/v/levit_flutter)](https://pub.dev/packages/levit_flutter)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
 [![CodeFactor](https://www.codefactor.io/repository/github/softilab/levit/badge)](https://www.codefactor.io/repository/github/softilab/levit)
-[![codecov](https://codecov.io/gh/atoumbre/levit/graph/badge.svg?token=AESOtS4YPg)](https://codecov.io/gh/atoumbre/levit)
+[![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=AESOtS4YPg)](https://codecov.io/gh/softilab/levit)
 
 ---
 

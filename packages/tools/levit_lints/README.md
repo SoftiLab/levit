@@ -3,6 +3,7 @@
 [![Pub Version](https://img.shields.io/pub/v/levit_lints)](https://pub.dev/packages/levit_lints)
 [![Platforms](https://img.shields.io/badge/platforms-dart-blue)](https://pub.dev/packages/levit_lints)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
+[![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=AESOtS4YPg&flags=levit_lints)](https://codecov.io/gh/softilab/levit)
 
 Native Dart analyzer rules for Levit lifecycle, reactive-state, and widget
 scoping usage, with no Levit runtime dependency. Run the plugin with Dart 3.10+

@@ -332,19 +332,36 @@ class _ExecutionList extends StatelessWidget {
                   key: ValueKey(e.id),
                   dense: true,
                   selected: e.id == selected,
-                  title: Text(
-                    e.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  title: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          e.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      StatusPill(
+                        e.status,
+                        color: taskStatusColor(context, e.status),
+                      ),
+                    ],
                   ),
-                  subtitle: Text(
-                    [
-                      e.status,
-                      if (progress != null) '${(progress * 100).round()}%',
-                      if (active) 'Isolate active',
-                      if (data.repeatedNames.contains(e.name)) e.id,
-                    ].join(' · '),
-                  ),
+                  subtitle: [
+                    if (progress != null) '${(progress * 100).round()}%',
+                    if (active) 'Isolate active',
+                    if (data.repeatedNames.contains(e.name)) e.id,
+                  ].isEmpty
+                      ? null
+                      : Text(
+                          [
+                            if (progress != null)
+                              '${(progress * 100).round()}%',
+                            if (active) 'Isolate active',
+                            if (data.repeatedNames.contains(e.name)) e.id,
+                          ].join(' · '),
+                        ),
                   onTap: () => tasks.openExecution(group.key, e.id),
                 );
               },
@@ -393,19 +410,47 @@ class _ExecutionDetail extends StatelessWidget {
       key: PageStorageKey(('execution', execution.id)),
       padding: panePadding,
       children: [
-        Semantics(
-          header: true,
-          container: true,
-          child: Text(
-            execution.name,
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                container: true,
+                child: Text(
+                  execution.name,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            StatusPill(
+              execution.status,
+              color: taskStatusColor(context, execution.status),
+            ),
+          ],
         ),
+        if (execution.progress case final num progress) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: progress.toDouble().clamp(0.0, 1.0),
+                    minHeight: 6,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text('${(progress * 100).round()}%', style: mono),
+            ],
+          ),
+        ],
         const SizedBox(height: 12),
         Panel(
           FactList({
             'Execution ID': execution.id,
-            'Status': execution.status,
             if (history.isNotEmpty) ...{
               'Isolate': isolate != null
                   ? "Active · step ${isolate.data['attributes']['isolateStep']}"

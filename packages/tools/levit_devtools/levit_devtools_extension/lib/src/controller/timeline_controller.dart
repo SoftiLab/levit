@@ -34,8 +34,22 @@ class TimelineController extends LevitController {
     return matched;
   }, name: 'filteredTimeline');
 
+  late final _retainedCount = lxComputed(() {
+    session.timelineRevision();
+    return session.snapshot.events.length;
+  }, name: 'retainedTimelineCount');
+
   /// Filtered timeline events in reverse-chronological order (newest first).
   List<LevitEventEnvelope> get filteredTimeline => _filteredTimeline();
+
+  /// Total number of retained events in the current session timeline.
+  int get retainedCount => _retainedCount();
+
+  /// Clears the Timeline search query and text field.
+  void clearSearch() {
+    searchInput.clear();
+    search.value = '';
+  }
 
   /// Clears search text, sets [nextCategory], and switches to the Timeline tab.
   void openForCategory(String? nextCategory) {

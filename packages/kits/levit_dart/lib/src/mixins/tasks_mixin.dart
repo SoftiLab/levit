@@ -196,6 +196,41 @@ mixin LevitTasksMixin on LevitController {
         debugName: debugName,
       );
 
+  /// Runs a keyed [task] under [LevitTaskConflictPolicy.restart] and returns
+  /// `null` instead of throwing when superseded or cancelled.
+  ///
+  /// Ideal for UI-driven refresh or search actions where cancelling an earlier
+  /// request is expected behavior.
+  Future<T?> runLatestOrNull<T>(
+    String id,
+    FutureOr<T> Function(LevitTaskContext context) task, {
+    LevitTaskPriority priority = LevitTaskPriority.normal,
+    LevitRetryPolicy? retryPolicy,
+    LevitTaskGroup? group,
+    DateTime? deadline,
+    void Function(Object, StackTrace)? onError,
+    LevitTaskCachePolicy<T>? cachePolicy,
+    LevitTaskMetadata? metadata,
+    String? debugName,
+  }) async {
+    try {
+      return await runLatest<T>(
+        id,
+        task,
+        priority: priority,
+        retryPolicy: retryPolicy,
+        group: group,
+        deadline: deadline,
+        onError: onError,
+        cachePolicy: cachePolicy,
+        metadata: metadata,
+        debugName: debugName,
+      );
+    } on LevitTaskCancelledException {
+      return null;
+    }
+  }
+
   /// Runs a keyed [task] under [LevitTaskConflictPolicy.drop], dropping new
   /// submissions while [id] is already active.
   Future<T> runDrop<T>(
@@ -713,6 +748,41 @@ mixin LevitReactiveTasksMixin on LevitController {
         metadata: metadata,
         debugName: debugName,
       );
+
+  /// Runs a keyed [task] under [LevitTaskConflictPolicy.restart] while tracking
+  /// reactive state in [tasks], returning `null` instead of throwing when
+  /// superseded or cancelled.
+  Future<T?> runLatestOrNull<T>(
+    String id,
+    FutureOr<T> Function(LevitTaskContext context) task, {
+    LevitTaskPriority priority = LevitTaskPriority.normal,
+    LevitRetryPolicy? retryPolicy,
+    LevitTaskGroup? group,
+    DateTime? deadline,
+    double weight = 1.0,
+    void Function(Object error, StackTrace stackTrace)? onError,
+    LevitTaskCachePolicy<T>? cachePolicy,
+    LevitTaskMetadata? metadata,
+    String? debugName,
+  }) async {
+    try {
+      return await runLatest<T>(
+        id,
+        task,
+        priority: priority,
+        retryPolicy: retryPolicy,
+        group: group,
+        deadline: deadline,
+        weight: weight,
+        onError: onError,
+        cachePolicy: cachePolicy,
+        metadata: metadata,
+        debugName: debugName,
+      );
+    } on LevitTaskCancelledException {
+      return null;
+    }
+  }
 
   /// Runs a keyed [task] under [LevitTaskConflictPolicy.drop], dropping new
   /// submissions while [id] is active and tracking reactive state in [tasks].

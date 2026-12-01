@@ -37,3 +37,33 @@ final class LevitTestScope extends dart_testing.LevitTestScope {
 
   LevitTestScope._({super.name, super.overrides});
 }
+
+/// Closes [lifecycle] cleanly inside Flutter's `testWidgets` (`FakeAsync`)
+/// when owned resources await `StreamSubscription.cancel()` or other futures
+/// that complete outside the `FakeAsync` microtask queue.
+///
+/// Pass `tester.pump` and `tester.runAsync` from a `WidgetTester`:
+///
+/// ```dart
+/// await tester.pumpWidget(const SizedBox.shrink());
+/// await closeScopeLifecycleInTest(
+///   lifecycle,
+///   pump: tester.pump,
+///   runAsync: tester.runAsync,
+/// );
+/// ```
+///
+/// {@category Testing}
+Future<void> closeScopeLifecycleInTest(
+  LevitScopeLifecycleController lifecycle, {
+  required Future<void> Function() pump,
+  required Future<void> Function(Future<void> Function() callback) runAsync,
+}) async {
+  var done = false;
+  final closing = lifecycle.close().whenComplete(() => done = true);
+  while (!done) {
+    await runAsync(() => Future<void>.delayed(Duration.zero));
+    await pump();
+  }
+  await closing;
+}

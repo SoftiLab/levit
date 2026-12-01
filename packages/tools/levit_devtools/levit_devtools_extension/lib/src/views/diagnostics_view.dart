@@ -116,7 +116,16 @@ class _FindingsListPane extends StatelessWidget {
                   selected: current?.code == f.code,
                   onTap: () => diagnostics.selectFinding(f.code),
                   title: Text(DiagnosticsView.title(f)),
-                  subtitle: Text(f.severity.name),
+                  subtitle: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: StatusPill(
+                        f.severity.name,
+                        color: severityColor(context, f.severity),
+                      ),
+                    ),
+                  ),
                 ),
               if (findings.isEmpty)
                 const Text('No findings match this selection.'),
@@ -150,9 +159,19 @@ class _FindingDetailPane extends StatelessWidget {
       return ListView(
         padding: panePadding,
         children: [
-          Text(
-            DiagnosticsView.title(current),
-            style: Theme.of(context).textTheme.headlineSmall,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  DiagnosticsView.title(current),
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+              ),
+              StatusPill(
+                current.severity.name,
+                color: severityColor(context, current.severity),
+              ),
+            ],
           ),
           Text(current.code, style: mono),
           const SizedBox(height: 12),

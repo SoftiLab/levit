@@ -145,13 +145,17 @@ abstract class LevitRef {
 class LevitStore<T> {
   final T Function(LevitRef ref) _builder;
 
+  /// Optional human-readable name used in diagnostics and DevTools.
+  final String? name;
+
   /// Creates a scoped store definition from the given builder function.
   ///
   /// The builder runs once per scope/tag instance on first successful
   /// resolution; if it throws synchronously, subsequent resolutions retry it.
-  LevitStore(this._builder);
+  LevitStore(this._builder, {this.name});
 
-  late final _LevitStoreKey _defaultKey = _LevitStoreKey(this, null);
+  late final _LevitStoreKey _defaultKey =
+      _LevitStoreKey(this, null, name: name);
 
   /// Overrides this recipe in a receiving scope, before its first local lookup.
   ///
@@ -161,7 +165,8 @@ class LevitStore<T> {
   /// the target scope.
   LevitOverride overrideWith(T Function(LevitRef ref) builder, {Object? tag}) {
     Levit._ensureDefaultAutoLinking();
-    final key = tag == null ? _defaultKey : _LevitStoreKey(this, tag);
+    final key =
+        tag == null ? _defaultKey : _LevitStoreKey(this, tag, name: name);
     return _LevitStoreOverride<T>._((scope) {
       if (scope.isRegisteredLocally<_LevitStoreInstance>(tag: key)) {
         throw StateError(
@@ -176,8 +181,11 @@ class LevitStore<T> {
   ///
   /// Returns a [LevitAsyncStore] typed over `T` (rather than `Future<T>`) for
   /// async lookup and widget APIs such as `findAsyncStore` and `LAsyncView.store`.
-  static LevitAsyncStore<T> async<T>(Future<T> Function(LevitRef ref) builder) {
-    return LevitAsyncStore<T>(builder);
+  static LevitAsyncStore<T> async<T>(
+    Future<T> Function(LevitRef ref) builder, {
+    String? name,
+  }) {
+    return LevitAsyncStore<T>(builder, name: name);
   }
 
   /// Finds or creates the store instance within [scope].
@@ -188,7 +196,8 @@ class LevitStore<T> {
   /// Throws any error thrown while building the store value.
   T findIn(LevitScope scope, {Object? tag, bool localOnly = false}) {
     Levit._ensureDefaultAutoLinking();
-    final instanceKey = tag != null ? _LevitStoreKey(this, tag) : _defaultKey;
+    final instanceKey =
+        tag != null ? _LevitStoreKey(this, tag, name: name) : _defaultKey;
 
     final instance = (localOnly &&
                 !scope.isRegisteredLocally<_LevitStoreInstance>(
@@ -210,7 +219,8 @@ class LevitStore<T> {
   ///
   /// Returns `true` when an instance registration was removed.
   Future<bool> deleteIn(LevitScope scope, {Object? tag, bool force = false}) {
-    final instanceKey = tag != null ? _LevitStoreKey(this, tag) : _defaultKey;
+    final instanceKey =
+        tag != null ? _LevitStoreKey(this, tag, name: name) : _defaultKey;
     return scope.delete<_LevitStoreInstance>(tag: instanceKey, force: force);
   }
 
@@ -218,7 +228,8 @@ class LevitStore<T> {
   ///
   /// Returns `true` when registration metadata exists, even if not instantiated.
   bool isRegisteredIn(LevitScope scope, {Object? tag}) {
-    final instanceKey = tag != null ? _LevitStoreKey(this, tag) : _defaultKey;
+    final instanceKey =
+        tag != null ? _LevitStoreKey(this, tag, name: name) : _defaultKey;
     return scope.isRegistered<_LevitStoreInstance>(tag: instanceKey);
   }
 
@@ -226,7 +237,8 @@ class LevitStore<T> {
   ///
   /// Returns `true` when the store value has already been built.
   bool isInstantiatedIn(LevitScope scope, {Object? tag}) {
-    final instanceKey = tag != null ? _LevitStoreKey(this, tag) : _defaultKey;
+    final instanceKey =
+        tag != null ? _LevitStoreKey(this, tag, name: name) : _defaultKey;
     return scope.isInstantiated<_LevitStoreInstance>(tag: instanceKey);
   }
 
@@ -248,7 +260,8 @@ class LevitStore<T> {
       deleteIn(Ls.currentScope, tag: tag, force: force);
 
   @override
-  String toString() => 'LevitStore<$T>(id: $hashCode)';
+  String toString() =>
+      name != null ? 'LevitStore<$T>($name)' : 'LevitStore<$T>(id: $hashCode)';
 }
 
 /// A specialized store recipe for asynchronous initialization.
@@ -270,11 +283,14 @@ class LevitStore<T> {
 class LevitAsyncStore<T> {
   final LevitStore<Future<T>> _inner;
 
+  /// Optional human-readable name used in diagnostics and DevTools.
+  String? get name => _inner.name;
+
   /// Creates an asynchronous store definition from [builder].
   ///
   /// [builder] is evaluated lazily per scope/tag instance.
-  LevitAsyncStore(Future<T> Function(LevitRef ref) builder)
-      : _inner = LevitStore<Future<T>>(builder);
+  LevitAsyncStore(Future<T> Function(LevitRef ref) builder, {String? name})
+      : _inner = LevitStore<Future<T>>(builder, name: name);
 
   /// Provides an asynchronous replacement in the receiving scope.
   LevitOverride overrideWith(
@@ -322,7 +338,9 @@ class LevitAsyncStore<T> {
       deleteIn(Ls.currentScope, tag: tag, force: force);
 
   @override
-  String toString() => 'LevitAsyncStore<$T>(id: $hashCode)';
+  String toString() => name != null
+      ? 'LevitAsyncStore<$T>($name)'
+      : 'LevitAsyncStore<$T>(id: $hashCode)';
 }
 
 /// The actual holder of a [LevitStore] instance within a [LevitScope].
@@ -482,6 +500,24 @@ extension LevitScopeStoreOverrides on LevitScope {
     }
   }
 
+  /// Resolves [store] in this scope (inheriting from ancestors unless
+  /// [localOnly] is `true`).
+  T findStore<T>(
+    LevitStore<T> store, {
+    Object? tag,
+    bool localOnly = false,
+  }) =>
+      store.findIn(this, tag: tag, localOnly: localOnly);
+
+  /// Asynchronously resolves [store] in this scope (inheriting from ancestors
+  /// unless [localOnly] is `true`).
+  Future<T> findAsyncStore<T>(
+    LevitAsyncStore<T> store, {
+    Object? tag,
+    bool localOnly = false,
+  }) =>
+      store.findIn(this, tag: tag, localOnly: localOnly);
+
   /// Overrides [store] locally in this scope with [builder] (optionally scoped
   /// to [tag]).
   ///
@@ -510,11 +546,12 @@ extension LevitScopeStoreOverrides on LevitScope {
 final class _LevitStoreKey {
   static final int _variantSalt = math.Random.secure().nextInt(0x7fffffff);
 
-  _LevitStoreKey(this.definition, this.variant)
+  _LevitStoreKey(this.definition, this.variant, {this.name})
       : _hashCode = Object.hash(identityHashCode(definition), variant);
 
   final Object definition;
   final Object? variant;
+  final String? name;
   final int _hashCode;
 
   @override
@@ -535,6 +572,9 @@ final class _LevitStoreKey {
             _variantSalt,
             variant,
           ).toUnsigned(32).toRadixString(16);
-    return 'store#${identityHashCode(definition)}:$variantLabel';
+    final base = name == null
+        ? 'store#${identityHashCode(definition)}'
+        : 'store:$name#${identityHashCode(definition)}';
+    return '$base:$variantLabel';
   }
 }

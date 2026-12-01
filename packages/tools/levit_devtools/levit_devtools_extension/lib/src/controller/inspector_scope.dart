@@ -20,7 +20,7 @@ void configureInspectorScope(
   LevitFlutter.ensureInitialized();
 
   final resolvedClient = client ?? scope.find<LevitDevToolsClient>();
-  final preferences = inspectorPreferencesStore.findIn(scope);
+  final preferences = scope.findStore(inspectorPreferencesStore);
 
   final session = scope.put(
     () => InspectorSessionController(resolvedClient),

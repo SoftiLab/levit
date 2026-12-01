@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_devtools_extension/src/client/devtools_client.dart';
 import 'package:levit_devtools_extension/src/views/levit_devtools_screen.dart';
-import 'package:levit_flutter/levit_flutter.dart';
+import 'package:levit_flutter/levit_testing.dart';
 import 'package:levit_monitor/spi.dart';
 
 import '../../inspector_controller_test.dart';
@@ -461,13 +461,11 @@ void main() {
         expect(scopedClient.disposed, isFalse);
 
         await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
-        var closed = false;
-        lifecycle.close().whenComplete(() => closed = true);
-        while (!closed) {
-          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-          await tester.pump();
-        }
-        await lifecycle.close();
+        await closeScopeLifecycleInTest(
+          lifecycle,
+          pump: tester.pump,
+          runAsync: tester.runAsync,
+        );
 
         expect(scopedClient.disposed, isTrue);
       },

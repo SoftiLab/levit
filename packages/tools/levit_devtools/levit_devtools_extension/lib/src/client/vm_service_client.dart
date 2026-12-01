@@ -61,46 +61,41 @@ class VmServiceLevitClient extends LevitController
 
   Future<void> _bindEventStream() async {
     if (isClosing || isClosed) return;
-    try {
-      await runLatest('bind-stream', (task) async {
-        final service = serviceManager.service;
-        if (service == null || task.isCancelled) return;
+    await runLatestOrNull('bind-stream', (task) async {
+      final service = serviceManager.service;
+      if (service == null || task.isCancelled) return;
 
-        await _extensionSub?.cancel();
-        _extensionSub = null;
+      await _extensionSub?.cancel();
+      _extensionSub = null;
 
-        try {
-          await service.streamListen(vm.EventStreams.kExtension);
-        } catch (_) {
-          // Stream may already be subscribed by DevTools host.
-        }
+      try {
+        await service.streamListen(vm.EventStreams.kExtension);
+      } catch (_) {
+        // Stream may already be subscribed by DevTools host.
+      }
 
-        if (task.isCancelled || isClosing || isClosed) return;
-        _extensionSub = own(
-          service.onExtensionEvent.listen((vm.Event event) {
-            if (isClosing ||
-                isClosed ||
-                event.isolate?.id != _selectedIsolateId() ||
-                event.extensionKind != LevitDevToolsProtocol.eventKind) {
-              return;
+      if (task.isCancelled || isClosing || isClosed) return;
+      _extensionSub = own(
+        service.onExtensionEvent.listen((vm.Event event) {
+          if (isClosing ||
+              isClosed ||
+              event.isolate?.id != _selectedIsolateId() ||
+              event.extensionKind != LevitDevToolsProtocol.eventKind) {
+            return;
+          }
+          final raw = event.extensionData?.data;
+          if (raw == null) return;
+          try {
+            final envelope = LevitEventEnvelope(Map<String, dynamic>.from(raw));
+            if (!_eventsController.isClosed) {
+              _eventsController.add(envelope);
             }
-            final raw = event.extensionData?.data;
-            if (raw == null) return;
-            try {
-              final envelope =
-                  LevitEventEnvelope(Map<String, dynamic>.from(raw));
-              if (!_eventsController.isClosed) {
-                _eventsController.add(envelope);
-              }
-            } catch (_) {
-              // Ignore malformed frames without disrupting live inspection.
-            }
-          }),
-        );
-      });
-    } on LevitTaskCancelledException {
-      // Superseded by a newer connection/isolate change or controller teardown.
-    }
+          } catch (_) {
+            // Ignore malformed frames without disrupting live inspection.
+          }
+        }),
+      );
+    });
   }
 
   String? _selectedIsolateId() =>

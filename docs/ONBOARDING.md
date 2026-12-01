@@ -291,7 +291,7 @@ void main() {
     );
     addTearDown(harness.close);
 
-    final count = harness.run(() => counterStore.find());
+    final count = harness.findStore(counterStore);
     expect(count.value, 10);
     count.value++;
     expect(count.value, 11);
@@ -299,9 +299,16 @@ void main() {
 }
 ```
 
+> In non-widget Flutter unit tests where a controller owns Flutter
+> `ChangeNotifier` resources (such as `TextEditingController` or `FocusNode`),
+> import `LevitTestScope` from `package:levit_flutter/levit_testing.dart` (it
+> calls `LevitFlutter.ensureInitialized()` automatically).
+
 For Flutter widget tests where you want to verify async unmount cleanup, pass a
 `LevitScopeLifecycleController` to `LScope` and `await lifecycle.close()` after
-unmounting:
+unmounting (if any controller owns a broadcast `StreamSubscription`, use
+`closeScopeLifecycleInTest(lifecycle, pump: tester.pump, runAsync: tester.runAsync)`
+so Dart's subscription cancellation flushes cleanly inside `FakeAsync`):
 
 ```dart
 import 'package:flutter/material.dart';

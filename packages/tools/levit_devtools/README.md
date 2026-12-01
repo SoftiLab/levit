@@ -3,6 +3,7 @@
 [![Pub Version](https://img.shields.io/pub/v/levit_devtools)](https://pub.dev/packages/levit_devtools)
 [![Platforms](https://img.shields.io/badge/platforms-flutter%20%7C%20dart-blue)](https://pub.dev/packages/levit_devtools)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
+[![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=AESOtS4YPg&flags=levit_devtools)](https://codecov.io/gh/softilab/levit)
 
 Read-only Flutter DevTools extension and Dart VM Service transport for live
 Levit runtime inspection. Requires Dart 3.4+.

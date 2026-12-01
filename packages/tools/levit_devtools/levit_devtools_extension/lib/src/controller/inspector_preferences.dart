@@ -15,8 +15,9 @@ final class InspectorPreferences {
   final includeChildren = true.lx.named('includeChildren');
 }
 
-/// Scoped preference recipe resolved via `inspectorPreferencesStore.findIn(scope)`
+/// Scoped preference recipe resolved via `scope.findStore(inspectorPreferencesStore)`
 /// or `context.levit.findStore(inspectorPreferencesStore)`.
 final inspectorPreferencesStore = LevitStore<InspectorPreferences>(
   (_) => InspectorPreferences(),
+  name: 'inspectorPreferences',
 );

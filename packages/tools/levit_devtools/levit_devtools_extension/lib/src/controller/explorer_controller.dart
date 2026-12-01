@@ -276,6 +276,53 @@ class ExplorerController extends LevitController {
     });
   }
 
+  /// Clears the object tree search query and input field.
+  void clearSearch() {
+    searchInput.clear();
+    search.value = '';
+  }
+
+  /// Clears the relationship search query and input field.
+  void clearRelationSearch() {
+    relationInput.clear();
+    relationSearch.value = '';
+  }
+
+  /// Clears the related-events search query and input field.
+  void clearRelatedSearch() {
+    relatedInput.clear();
+    relatedSearch.value = '';
+  }
+
+  /// Compact inline preview string for reactive and collection-item tree rows.
+  String? inlinePreviewOf(ExplorerObject node) {
+    final item = node.item;
+    if (item != null) {
+      if (node.collectionKind != null) return null;
+      final raw = item.value;
+      final formatted = raw is String ? '"$raw"' : '$raw';
+      return '= $formatted';
+    }
+    final r = node.reactive;
+    if (r == null) return null;
+    if (r.isSensitive) return '= ***';
+    final preview = r.structuredValue;
+    final value = preview?['value'];
+    if (r.reactiveKind == 'worker') {
+      if (r.workerStatisticsEnabled == false) return null;
+      if (value is Map && value['runCount'] != null) {
+        final runs = value['runCount'];
+        return '= $runs ${runs == 1 ? 'run' : 'runs'}';
+      }
+      return null;
+    }
+    if (node.collectionKind != null) return null;
+    if (value is List || value is Map) return null;
+    final raw = preview != null ? '$value' : r.value?.toString();
+    if (raw == null || raw.isEmpty) return null;
+    return '= $raw';
+  }
+
   /// Closes the narrow-viewport detail pane to return to the state tree.
   void closeMobileDetail() => detailOnMobile.value = false;
 

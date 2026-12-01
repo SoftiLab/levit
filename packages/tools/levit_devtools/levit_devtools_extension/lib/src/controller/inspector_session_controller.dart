@@ -128,6 +128,9 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
     unawaited(refresh());
   }
 
+  /// Dismisses the active refresh error banner.
+  void dismissError() => errorMessage.value = null;
+
   /// Keeps retained task history pinned to the currently inspected execution.
   void selectExecutionHistory(String? id) {
     _selectedExecutionId = id;
@@ -172,135 +175,131 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
 
   /// Hydrates the client snapshot and history from the connected target isolate.
   ///
-  /// Uses [LevitTasksMixin.runLatest] so overlapping refreshes cancel stale
-  /// fetches cooperatively and controller teardown drains in-flight work.
+  /// Uses [LevitTasksMixin.runLatestOrNull] so overlapping refreshes cancel
+  /// stale fetches cooperatively and controller teardown drains in-flight work.
   Future<void> refresh() async {
     if (isClosing || isClosed) return;
-    try {
-      await runLatest('refresh', (task) async {
-        final pending = ListQueue<LevitEventEnvelope>.from(
-          _duringRefresh ?? const <LevitEventEnvelope>[],
-        );
-        _duringRefresh = pending;
-        Levit.batch(() {
-          loading.value = true;
-          errorMessage.value = null;
-        });
+    await runLatestOrNull('refresh', (task) async {
+      final pending = ListQueue<LevitEventEnvelope>.from(
+        _duringRefresh ?? const <LevitEventEnvelope>[],
+      );
+      _duringRefresh = pending;
+      Levit.batch(() {
+        loading.value = true;
+        errorMessage.value = null;
+      });
 
-        try {
-          final result = await _client.fetchSnapshot();
+      try {
+        final result = await _client.fetchSnapshot();
+        if (task.isCancelled ||
+            isClosing ||
+            isClosed ||
+            !identical(pending, _duringRefresh)) {
+          return;
+        }
+
+        final nextSnapshot = _createEmptySnapshot();
+        String? session;
+        if (result.attached && result.snapshot != null) {
+          session = result.snapshot!['sessionId'] as String?;
+          _selectSession(session);
+          nextSnapshot.taskHistory.select(_selectedExecutionId);
+          nextSnapshot.applyEnvelope(
+            LevitEventEnvelope({
+              'sessionId': session ?? 'devtools',
+              'seq': 0,
+              'timestamp': DateTime.now().toUtc().toIso8601String(),
+              'type': 'snapshot',
+              'category': 'system',
+              'state': result.snapshot,
+            }),
+          );
+          final history = await _client.fetchHistory(
+            limit: maxTimelineEvents,
+          );
           if (task.isCancelled ||
               isClosing ||
               isClosed ||
               !identical(pending, _duringRefresh)) {
             return;
           }
+          nextSnapshot.taskHistory.select(_selectedExecutionId);
+          _mergeTaskHistory(
+            nextSnapshot,
+            (_liveWhilePaused ?? _snapshot).taskHistory.events,
+            session,
+          );
+          _mergeTaskHistory(nextSnapshot, _overflowTasks, session);
+          _overflowTasks.clear();
 
-          final nextSnapshot = _createEmptySnapshot();
-          String? session;
-          if (result.attached && result.snapshot != null) {
-            session = result.snapshot!['sessionId'] as String?;
-            _selectSession(session);
-            nextSnapshot.taskHistory.select(_selectedExecutionId);
-            nextSnapshot.applyEnvelope(
-              LevitEventEnvelope({
-                'sessionId': session ?? 'devtools',
-                'seq': 0,
-                'timestamp': DateTime.now().toUtc().toIso8601String(),
-                'type': 'snapshot',
-                'category': 'system',
-                'state': result.snapshot,
-              }),
-            );
-            final history = await _client.fetchHistory(
-              limit: maxTimelineEvents,
-            );
-            if (task.isCancelled ||
-                isClosing ||
-                isClosed ||
-                !identical(pending, _duringRefresh)) {
-              return;
+          final ordered = <int, LevitEventEnvelope>{
+            for (final event in [...history, ...pending])
+              if (session == null || event.sessionId == session)
+                event.seq: event,
+          };
+          final snapshotSeq = nextSnapshot.lastSeq;
+          final events = ordered.values.toList()
+            ..sort((a, b) => a.seq.compareTo(b.seq));
+          for (final event in events) {
+            final seq = event.seq;
+            watchList?.observe(event);
+            if (seq > snapshotSeq &&
+                (snapshotSeq >= 0 || pending.contains(event))) {
+              nextSnapshot.applyEnvelope(event);
+            } else {
+              nextSnapshot.retainHistory(event);
             }
-            nextSnapshot.taskHistory.select(_selectedExecutionId);
-            _mergeTaskHistory(
-              nextSnapshot,
-              (_liveWhilePaused ?? _snapshot).taskHistory.events,
-              session,
-            );
-            _mergeTaskHistory(nextSnapshot, _overflowTasks, session);
-            _overflowTasks.clear();
-
-            final ordered = <int, LevitEventEnvelope>{
-              for (final event in [...history, ...pending])
-                if (session == null || event.sessionId == session)
-                  event.seq: event,
-            };
-            final snapshotSeq = nextSnapshot.lastSeq;
-            final events = ordered.values.toList()
-              ..sort((a, b) => a.seq.compareTo(b.seq));
-            for (final event in events) {
-              final seq = event.seq;
-              watchList?.observe(event);
-              if (seq > snapshotSeq &&
-                  (snapshotSeq >= 0 || pending.contains(event))) {
-                nextSnapshot.applyEnvelope(event);
-              } else {
-                nextSnapshot.retainHistory(event);
-              }
-            }
-            watchList?.reconcile(nextSnapshot);
-            pending.clear();
           }
-
-          _snapshot = nextSnapshot;
-          _recentErrors
-            ..clear()
-            ..addAll(result.recentErrors.take(maxRecentErrors));
-          _liveWhilePaused = null;
-          _pausedErrors.clear();
-
-          Levit.batch(() {
-            attached.value = result.attached;
-            droppedEvents.value = result.droppedEvents;
-            pausedCount.value = 0;
-            graphRevision.value++;
-            timelineRevision.value++;
-            taskRevision.value++;
-            watchRevision.value++;
-            revision.value++;
-            refreshRevision.value++;
-          });
-        } catch (error) {
-          if (!task.isCancelled &&
-              !isClosing &&
-              !isClosed &&
-              identical(_duringRefresh, pending)) {
-            errorMessage.value = '$error';
-          }
-        } finally {
-          if (!task.isCancelled &&
-              !isClosing &&
-              !isClosed &&
-              identical(_duringRefresh, pending)) {
-            _duringRefresh = null;
-            _mergeTaskHistory(
-              _liveWhilePaused ?? _snapshot,
-              _overflowTasks,
-              watchList?.sessionId,
-            );
-            _overflowTasks.clear();
-            Levit.batch(() {
-              for (final event in pending) {
-                _handleIncomingEvent(event);
-              }
-              loading.value = false;
-            });
-          }
+          watchList?.reconcile(nextSnapshot);
+          pending.clear();
         }
-      });
-    } on LevitTaskCancelledException {
-      // Superseded by a newer refresh or controller teardown.
-    }
+
+        _snapshot = nextSnapshot;
+        _recentErrors
+          ..clear()
+          ..addAll(result.recentErrors.take(maxRecentErrors));
+        _liveWhilePaused = null;
+        _pausedErrors.clear();
+
+        Levit.batch(() {
+          attached.value = result.attached;
+          droppedEvents.value = result.droppedEvents;
+          pausedCount.value = 0;
+          graphRevision.value++;
+          timelineRevision.value++;
+          taskRevision.value++;
+          watchRevision.value++;
+          revision.value++;
+          refreshRevision.value++;
+        });
+      } catch (error) {
+        if (!task.isCancelled &&
+            !isClosing &&
+            !isClosed &&
+            identical(_duringRefresh, pending)) {
+          errorMessage.value = '$error';
+        }
+      } finally {
+        if (!task.isCancelled &&
+            !isClosing &&
+            !isClosed &&
+            identical(_duringRefresh, pending)) {
+          _duringRefresh = null;
+          _mergeTaskHistory(
+            _liveWhilePaused ?? _snapshot,
+            _overflowTasks,
+            watchList?.sessionId,
+          );
+          _overflowTasks.clear();
+          Levit.batch(() {
+            for (final event in pending) {
+              _handleIncomingEvent(event);
+            }
+            loading.value = false;
+          });
+        }
+      }
+    });
   }
 
   void _mergeTaskHistory(

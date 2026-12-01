@@ -9,10 +9,12 @@ import '../controller/explorer_controller.dart';
 import '../controller/inspector_navigation_controller.dart';
 import '../controller/inspector_scope.dart';
 import '../controller/inspector_session_controller.dart';
+import '../controller/tasks_controller.dart';
 import '../controller/timeline_controller.dart';
 import 'diagnostics_view.dart';
 import 'explorer_view.dart';
 import 'inspection_view.dart';
+import 'inspector_widgets.dart';
 import 'task_tree_view.dart';
 import 'timeline_view.dart';
 
@@ -138,6 +140,7 @@ class _LevitDevToolsShell extends StatelessWidget {
                         ? const _UnattachedEmptyState()
                         : Column(
                             children: [
+                              const _AttachedErrorBanner(),
                               const _InspectorTabBar(),
                               const Divider(height: 1),
                               Expanded(
@@ -164,6 +167,47 @@ class _LevitDevToolsShell extends StatelessWidget {
   }
 }
 
+class _AttachedErrorBanner extends StatelessWidget {
+  const _AttachedErrorBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final session = context.levit.find<InspectorSessionController>();
+    final colors = Theme.of(context).colorScheme;
+    return LBuilder<String?>(
+      session.errorMessage,
+      (error) {
+        if (error == null) return const SizedBox.shrink();
+        return Container(
+          width: double.infinity,
+          color: colors.errorContainer.withAlpha(110),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Row(
+            children: [
+              Icon(Icons.error_outline, size: 16, color: colors.error),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Refresh error: $error',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: colors.error),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Dismiss error',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.close, size: 16, color: colors.error),
+                onPressed: session.dismissError,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _InspectorTabBar extends StatelessWidget {
   const _InspectorTabBar();
 
@@ -172,6 +216,9 @@ class _InspectorTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final navigation = context.levit.find<InspectorNavigationController>();
+    final tasks = context.levit.find<TasksController>();
+    final diagnostics = context.levit.find<DiagnosticsController>();
+    final timeline = context.levit.find<TimelineController>();
     final colors = Theme.of(context).colorScheme;
     return ColoredBox(
       color: colors.surfaceContainerLow,
@@ -204,14 +251,61 @@ class _InspectorTabBar extends StatelessWidget {
                             ),
                           ),
                         ),
-                        child: Text(
-                          tabs[i],
-                          style: TextStyle(
-                            color: index == i
-                                ? colors.primary
-                                : colors.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              tabs[i],
+                              style: TextStyle(
+                                color: index == i
+                                    ? colors.primary
+                                    : colors.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (i == 1)
+                              LWatch(() {
+                                final running = tasks.runningCount;
+                                if (running == 0) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Padding(
+                                  padding: const EdgeInsets.only(left: 6),
+                                  child: StatusPill(
+                                    '$running',
+                                    color: colors.primary,
+                                  ),
+                                );
+                              }),
+                            if (i == 2)
+                              LWatch(() {
+                                final count = diagnostics.findingsCount;
+                                if (count == 0) {
+                                  return const SizedBox.shrink();
+                                }
+                                final color = diagnostics.hasErrorFindings
+                                    ? colors.error
+                                    : warningColor(context);
+                                return Padding(
+                                  padding: const EdgeInsets.only(left: 6),
+                                  child: StatusPill('$count', color: color),
+                                );
+                              }),
+                            if (i == 3)
+                              LWatch(() {
+                                final count = timeline.retainedCount;
+                                if (count == 0) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Padding(
+                                  padding: const EdgeInsets.only(left: 6),
+                                  child: StatusPill(
+                                    '$count',
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                );
+                              }),
+                          ],
                         ),
                       ),
                     ),
@@ -274,19 +368,45 @@ class _HeaderToolbar extends StatelessWidget {
                 LWatch(() {
                   final paused = session.paused();
                   final sessionId = session.sessionId;
+                  final statusColor = !connected
+                      ? colors.error
+                      : (paused ? warningColor(context) : colors.primary);
                   return Tooltip(
                     message: sessionId ?? 'No connected session',
-                    child: Text(
-                      connected
-                          ? (paused ? 'Paused' : 'Connected (Read-Only)')
-                          : 'Not Attached',
-                      style: TextStyle(
-                        color: connected ? colors.primary : colors.error,
-                      ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        StatusDot(statusColor),
+                        const SizedBox(width: 6),
+                        Text(
+                          connected
+                              ? (paused ? 'Paused' : 'Connected (Read-Only)')
+                              : 'Not Attached',
+                          style: TextStyle(color: statusColor),
+                        ),
+                      ],
                     ),
                   );
                 }),
                 if (connected) ...[
+                  LBuilder<int>(
+                    session.droppedEvents,
+                    (dropped) => dropped == 0
+                        ? const SizedBox.shrink()
+                        : Tooltip(
+                            message:
+                                '$dropped events dropped by target monitor buffer',
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              child: StatusPill(
+                                '$dropped dropped',
+                                color: warningColor(context),
+                              ),
+                            ),
+                          ),
+                  ),
                   LWatch(() {
                     final count = session.watchCount;
                     return OutlinedButton.icon(
