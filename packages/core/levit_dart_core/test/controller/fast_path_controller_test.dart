@@ -102,6 +102,7 @@ class ErrorInitController extends LevitController {
 
 void main() {
   test('Fast Path with Controller', () {
+    Levit.disableAutoLinking();
     Lx.clearMiddlewares();
     final controller = Levit.put(() => MyController());
     expect(controller.count.ownerId, isNull);

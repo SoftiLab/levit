@@ -37,23 +37,35 @@ class _RouteScopeProvider extends InheritedWidget {
 
 class _RouteBinding extends StatefulWidget {
   final List<Object?>? args;
+  final String ownerLabel;
   final Widget Function(
     BuildContext context,
     ModalRoute<dynamic>? route,
-    LxReactive<LRouteVisibility> visibility,
+    void Function(LevitScope) bindScope,
     List<Object?> scopeArgs,
   ) builder;
 
-  const _RouteBinding({this.args, required this.builder});
+  const _RouteBinding(
+      {this.args, required this.ownerLabel, required this.builder});
 
   @override
   State<_RouteBinding> createState() => _RouteBindingState();
 }
 
 class _RouteBindingState extends State<_RouteBinding> {
-  final LxVar<LRouteVisibility> _visibility = LxVar(
-    LRouteVisibility.inactive,
-  ).named('routeVisibility');
+  static int _nextBindingId = 0;
+  late final String _viewKey = '${widget.ownerLabel}#${_nextBindingId++}';
+  String _ownerPath(int? scopeId) => 'view:${scopeId ?? ''}:$_viewKey';
+  late final LxVar<LRouteVisibility> _visibility = LxSpi.runWithOwner(
+    _ownerPath(null),
+    () => LxVar(LRouteVisibility.inactive, name: 'routeVisibility')
+        .ownedBy(_ownerPath(null)),
+  );
+
+  // The binding survives an async initialization failure or scope replacement.
+  // Move its inspector link while keeping the same signal for mounted listeners.
+  void _bindScope(LevitScope scope) =>
+      _visibility.ownerId = _ownerPath(scope.id);
   ModalRoute<dynamic>? _route;
   Animation<double>? _routeAnimation;
   Animation<double>? _secondaryAnimation;
@@ -119,7 +131,7 @@ class _RouteBindingState extends State<_RouteBinding> {
   @override
   void dispose() {
     _unsubscribeFromRoute();
-    _visibility.dispose();
+    unawaited(_visibility.close().catchError(_reportScopeCleanupError));
     super.dispose();
   }
 
@@ -131,7 +143,7 @@ class _RouteBindingState extends State<_RouteBinding> {
     return _RouteScopeProvider(
       route: route,
       visibility: _visibility,
-      child: widget.builder(context, route, _visibility, scopeArgs),
+      child: widget.builder(context, route, _bindScope, scopeArgs),
     );
   }
 }
@@ -268,6 +280,7 @@ class LRouteScope extends StatelessWidget {
   ///
   /// Observe this with [LBuilder] or [LWatch] when route visibility matters.
   /// Set [listen] to `true` to rebuild if the route scope instance changes.
+  /// The route widget owns the signal and closes it when unmounted.
   static LxReactive<LRouteVisibility>? visibilityOf(
     BuildContext context, {
     bool listen = false,
@@ -287,14 +300,18 @@ class LRouteScope extends StatelessWidget {
   Widget build(BuildContext context) {
     return _RouteBinding(
       args: args,
-      builder: (context, route, visibility, scopeArgs) {
+      ownerLabel: 'LRouteScope',
+      builder: (context, route, bindScope, scopeArgs) {
         final resolvedName = name ??
             route?.settings.name ??
             _uniqueScopeName('LRouteScope', context);
         return LScope(
           name: resolvedName,
           args: scopeArgs,
-          configure: configure,
+          configure: (scope) {
+            bindScope(scope);
+            configure?.call(scope);
+          },
           child: child,
         );
       },
@@ -372,14 +389,18 @@ class LAsyncRouteScope extends StatelessWidget {
   Widget build(BuildContext context) {
     return _RouteBinding(
       args: args,
-      builder: (context, route, visibility, scopeArgs) {
+      ownerLabel: 'LAsyncRouteScope',
+      builder: (context, route, bindScope, scopeArgs) {
         final resolvedName = name ??
             route?.settings.name ??
             _uniqueScopeName('LAsyncRouteScope', context);
         return LAsyncScope(
           name: resolvedName,
           args: scopeArgs,
-          configure: configure,
+          configure: (scope) {
+            bindScope(scope);
+            return configure(scope);
+          },
           loading: loading,
           error: error,
           child: child,

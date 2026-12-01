@@ -51,6 +51,12 @@ final class _OwnerInitialization {
 /// {@category Controllers & Stores}
 abstract class LevitController extends LevitScopeDisposable
     implements LevitDrainable, LevitExecutionBoundary {
+  /// Creates a lifecycle-aware controller and ensures default auto-linking is
+  /// active unless explicitly disabled via [Levit.disableAutoLinking].
+  LevitController() {
+    Levit._ensureDefaultAutoLinking();
+  }
+
   bool _initialized = false;
   bool _resourceClosing = false;
   bool _resourceDisposed = false;
@@ -152,9 +158,9 @@ abstract class LevitController extends LevitScopeDisposable
   ///
   /// Enables concise derived fields without an [onInit] override:
   /// ```dart
-  /// late final fullName = computed(() => '${firstName()} ${lastName()}');
+  /// late final fullName = lxComputed(() => '${firstName()} ${lastName()}');
   /// ```
-  LxComputed<T> computed<T>(
+  LxComputed<T> lxComputed<T>(
     T Function() compute, {
     bool Function(T previous, T current)? equals,
     bool staticDeps = false,
@@ -175,9 +181,9 @@ abstract class LevitController extends LevitScopeDisposable
   ///
   /// Enables concise async derived fields without an [onInit] override:
   /// ```dart
-  /// late final results = asyncComputed(() => api.search(query()));
+  /// late final results = lxAsyncComputed(() => api.search(query()));
   /// ```
-  LxAsyncComputed<T> asyncComputed<T>(
+  LxAsyncComputed<T> lxAsyncComputed<T>(
     Future<T> Function() compute, {
     bool Function(T previous, T current)? equals,
     bool showWaiting = false,
@@ -197,6 +203,41 @@ abstract class LevitController extends LevitScopeDisposable
           concurrency: concurrency,
         ),
       );
+
+  /// Creates a deferred [LxStream] and registers it with [own].
+  ///
+  /// Enables concise lazy stream fields referencing instance dependencies
+  /// without an [onInit] override:
+  /// ```dart
+  /// late final orders = lxStream(() => repo.watchOrders(), name: 'orders');
+  /// ```
+  LxStream<T> lxStream<T>(
+    Stream<T> Function() factory, {
+    T? initial,
+    LxStreamCompletionPolicy completionPolicy = LxStreamCompletionPolicy.close,
+    String? name,
+  }) =>
+      own(
+        LxStream<T>.defer(
+          factory,
+          initial: initial,
+          completionPolicy: completionPolicy,
+        )..name = name,
+      );
+
+  /// Creates an [LxFuture] and registers it with [own].
+  ///
+  /// Enables concise lazy future fields referencing instance dependencies
+  /// without an [onInit] override:
+  /// ```dart
+  /// late final profile = lxFuture(repo.loadProfile(userId), name: 'profile');
+  /// ```
+  LxFuture<T> lxFuture<T>(
+    Future<T> future, {
+    T? initial,
+    String? name,
+  }) =>
+      own(LxFuture<T>(future, initial: initial)..name = name);
 
   R _runInitialization<R>(R Function() initialize) {
     final execution = _OwnerInitialization(this);

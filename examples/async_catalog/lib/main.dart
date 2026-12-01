@@ -1,9 +1,9 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 import 'catalog.dart';
 
 void main() {
-  Levit.enableAutoLinking();
   runApp(const AsyncCatalogApp());
 }
 

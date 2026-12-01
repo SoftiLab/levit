@@ -14,6 +14,7 @@ import 'package:levit_dart_core/levit_dart_core.dart';
 import 'package:levit_dart_core/spi.dart';
 
 import '../levit_monitor_protocol.dart';
+import 'iso_timestamp.dart';
 import 'transports/websocket_connection.dart';
 import 'transports/websocket_connector.dart';
 
@@ -24,7 +25,10 @@ part 'core.dart';
 part 'diagnostics.dart';
 part 'event.dart';
 part 'middleware.dart';
+part 'inspection.dart';
+part 'value_preview.dart';
 part 'snapshot.dart';
+part 'task_history.dart';
 part 'transports/console_transport.dart';
 part 'transports/interface.dart';
 part 'transports/multi_transport.dart';

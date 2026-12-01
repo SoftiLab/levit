@@ -1,8 +1,8 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 
 void main() {
-  Levit.enableAutoLinking();
   runApp(const ScopePlaygroundApp());
 }
 
@@ -23,12 +23,6 @@ class WorkspaceCounterController extends LevitController {
   final count = 0.lx;
 
   WorkspaceCounterController(this.label);
-
-  @override
-  void onInit() {
-    super.onInit();
-    own(count);
-  }
 
   void increment() {
     count.value++;

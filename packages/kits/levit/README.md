@@ -3,24 +3,25 @@
 [![Pub Version](https://img.shields.io/pub/v/levit)](https://pub.dev/packages/levit)
 [![Platforms](https://img.shields.io/badge/platforms-dart-blue)](https://pub.dev/packages/levit)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
-[![codecov](https://codecov.io/gh/atoumbre/levit/graph/badge.svg?token=AESOtS4YPg&flags=levit)](https://codecov.io/github/atoumbre/levit)
+[![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=O8WLU54V7O&flags=levit)](https://codecov.io/gh/softilab/levit)
 
 ## Purpose & Scope
 
-`levit` is the recommended single import for pure Dart applications (CLI tools,
-servers, background workers, and shared domain packages).
+**Scoped dependency lifetime, fine-grained reactivity, and cancellable async work for pure Dart—with zero code generation.**
 
-It re-exports the complete Dart-side Levit stack without redefining runtime
-semantics. Add `levit_monitor` separately when you need runtime telemetry; the
-kit keeps observability opt-in.
+`levit` is the recommended single import for pure Dart applications (CLI tools,
+servers, background workers, and shared domain packages). It provides the same
+runtime model as [`levit_flutter`](https://pub.dev/packages/levit_flutter) with
+no Flutter dependency. Runtime telemetry (`levit_monitor`) stays opt-in.
 
 ## What's Included
 
 | Entry point | Provides |
 | :-- | :-- |
-| `package:levit/levit.dart` | `Levit` facade, hierarchical `LevitScope`, `LevitController`, `LevitStore` / `LevitAsyncStore`, reactive values (`LxVar`, `LxComputed`, `LxFuture`, `LxStream`, `LxWorker`, collections), `LevitAsyncMap`, and controller mixins (`LevitTasksMixin`, `LevitReactiveTasksMixin`, `LevitTimeMixin`, `LevitSelectionMixin`, `LevitLoopMixin`). |
-| `package:levit/tasks.dart` | Advanced task orchestration types: `LevitTaskGroup`, `LevitRetryPolicy`, `LevitTaskMiddleware`, `LevitTaskTracker`, and task cache/engine APIs. |
-| `package:levit/levit_testing.dart` | `LevitTestScope` for isolated store overrides, explicit async tracking (`track` / `settle`), and awaited teardown. |
+| `package:levit/levit.dart` | Scopes, controllers, stores, reactive state, `lx*` shorthands (`lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`), `LevitTasksMixin`, `LevitReactiveTasksMixin`, and `LevitRetryPolicy`. |
+| `package:levit/utilities.dart` | Keyed queries (`lxAsyncMap`, `LevitAsyncMap`, `LevitAsyncMapEntry`), managed loops (`LevitLoopEngine`, `LevitLoopService`, `LevitLoopMixin`), and timers (`LevitTimeMixin`, `LevitCountdown`). |
+| `package:levit/tasks.dart` | Standalone `LevitTaskEngine`, groups, isolates, caching, middleware, telemetry, and history (`LevitTaskTracker`, `LevitTaskExecutionSummary`). |
+| `package:levit/levit_testing.dart` | Default kit plus `LevitTestScope` for isolated overrides, async tracking, and awaited teardown. |
 
 ## Getting Started
 
@@ -34,13 +35,7 @@ import 'package:levit/levit.dart';
 
 class CounterController extends LevitController {
   final count = 0.lx;
-
-  @override
-  void onInit() {
-    super.onInit();
-    // Explicit ownership when Levit.enableAutoLinking() is not enabled.
-    own(count);
-  }
+  late final doubled = lxComputed(() => count() * 2);
 
   void increment() => count.value++;
 }
@@ -49,14 +44,27 @@ Future<void> main() async {
   final scope = Levit.createScope('app');
 
   try {
-    final controller = scope.put(() => CounterController());
+    final controller = scope.put(CounterController.new);
     controller.increment();
-    print(controller.count.value);
+    print('${controller.count()} × 2 = ${controller.doubled()}');
   } finally {
     await scope.dispose();
   }
 }
 ```
+
+Auto-linking is enabled by default—reactive fields created in a controller's
+constructor or `onInit()` (and inside `LevitStore` builders) close automatically
+when `scope.dispose()` runs, and `lx*` shorthands own lazy fields. Reserve
+`own(...)` for external disposables such as timers, stream subscriptions, and
+custom clients.
+
+## Companion Tooling
+
+- [`levit_lints`](https://pub.dev/packages/levit_lints) — native Dart 3.10+ analyzer plugin with 10 lifecycle and ownership rules.
+- [`levit_devtools`](https://pub.dev/packages/levit_devtools) — read-only Dart VM Service inspector.
+- [`levit_mcp`](https://pub.dev/packages/levit_mcp) — read-only live runtime MCP server for AI coding agents.
+- [`levit_monitor`](https://pub.dev/packages/levit_monitor) — opt-in runtime telemetry, redaction, and custom transports.
 
 ## Design Principles
 
@@ -64,5 +72,5 @@ Future<void> main() async {
 - **Pure Dart boundary:** no Flutter dependency.
 - **Production default:** built for shared domain logic, CLIs, and backend services.
 
-Continue with [ownership-first onboarding](https://github.com/softilab/levit/blob/main/docs/ONBOARDING.md) and
-[advanced helpers](https://github.com/softilab/levit/blob/main/docs/ADVANCED.md). The runtime requires Dart 3.2.0+. We recommend Dart 3.10.0+ for new apps using all Levit tools.
+Continue with [Getting Started](https://github.com/softilab/levit/blob/main/docs/ONBOARDING.md) and
+[Advanced Recipes](https://github.com/softilab/levit/blob/main/docs/ADVANCED.md). The runtime requires Dart 3.2.0+. We recommend Dart 3.10.0+ for new apps using all Levit tools.

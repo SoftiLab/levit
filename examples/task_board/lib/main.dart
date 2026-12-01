@@ -1,8 +1,8 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 
 void main() {
-  Levit.enableAutoLinking();
   runApp(const TaskBoardExampleApp());
 }
 
@@ -38,34 +38,21 @@ class TaskBoardController extends LevitController {
   final tasks = LxList<TaskItem>().named('tasks');
   final query = ''.lx.named('query');
 
-  late final TextEditingController addController = own(
-    TextEditingController(),
-    dispose: (value) => value.dispose(),
-  );
-  late final TextEditingController searchController = own(
-    TextEditingController(),
-    dispose: (value) => value.dispose(),
-  );
+  late final addController = own(TextEditingController());
+  late final searchController = own(TextEditingController());
 
-  late final LxComputed<List<TaskItem>> filteredTasks;
+  late final filteredTasks = lxComputed(() {
+    final search = query.value.trim().toLowerCase();
+    if (search.isEmpty) return tasks.toList(growable: false);
+    return tasks
+        .where((item) => item.title.toLowerCase().contains(search))
+        .toList(growable: false);
+  }, name: 'filteredTasks');
   int _nextId = 1;
 
   @override
   void onInit() {
     super.onInit();
-    own(tasks);
-    own(query);
-
-    filteredTasks = own(
-      LxComputed(() {
-        final search = query.value.trim().toLowerCase();
-        if (search.isEmpty) return tasks.toList(growable: false);
-        return tasks
-            .where((item) => item.title.toLowerCase().contains(search))
-            .toList(growable: false);
-      }).named('filteredTasks'),
-    );
-
     add('Plan milestone 0.1.0');
     add('Polish docs and examples');
     add('Publish benchmark report');

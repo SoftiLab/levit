@@ -16,8 +16,12 @@ final class LevitEventEnvelope {
   final Map<String, dynamic> data;
   LevitEventEnvelope._(this.data);
 
+  /// Shared UTF-16 code unit budget for strings in one structured preview.
+  static const maxPreviewStringLength = 1024;
+
   /// Captures a scalar state update using a shared immutable field layout.
-  /// Values are already redacted strings; no application object is retained.
+  /// Display values are already redacted. A non-sensitive JSON scalar in
+  /// [typedValue] preserves its original type for inspector comparisons.
   factory LevitEventEnvelope.stateChange({
     required String sessionId,
     required int seq,
@@ -29,26 +33,38 @@ final class LevitEventEnvelope {
     required String? oldValue,
     required String? newValue,
     required String valueType,
+    Object? typedValue = _absent,
     String? stackTrace,
-  }) =>
-      LevitEventEnvelope._(
-        _StateChangeFields([
-          seq,
-          timestamp,
-          sessionId,
-          reactiveId,
-          name,
-          ownerId,
-          isSensitive,
-          'state_change',
-          oldValue,
-          newValue,
-          valueType,
-          false,
-          'state',
-          if (stackTrace != null) stackTrace,
-        ]),
-      );
+  }) {
+    final hasScalar = !isSensitive && isLevitScalar(typedValue);
+    return LevitEventEnvelope._(
+      _StateChangeFields([
+        seq,
+        timestamp,
+        sessionId,
+        reactiveId,
+        name,
+        ownerId,
+        isSensitive,
+        'state_change',
+        oldValue,
+        newValue,
+        valueType,
+        false,
+        'state',
+        if (hasScalar) typedValue,
+        if (hasScalar)
+          typedValue is String && typedValue.length > maxPreviewStringLength
+              ? Map<String, Object?>.unmodifiable({
+                  'value':
+                      '${typedValue.substring(0, maxPreviewStringLength)}<truncated>',
+                  'truncated': true
+                })
+              : _ScalarPreview(typedValue),
+        if (stackTrace != null) stackTrace,
+      ], hasScalar),
+    );
+  }
 
   /// Copies and deeply freezes [data]. [category] supplies a default only when
   /// the input has no category, without constructing an intermediate map.
@@ -134,6 +150,15 @@ final class LevitEventEnvelope {
   }
 }
 
+const _absent = Object();
+
+/// Whether a value can be compared as a JSON scalar without losing information.
+bool isLevitScalar(Object? value) =>
+    value == null ||
+    value is String ||
+    value is bool ||
+    value is num && value.isFinite;
+
 final class _StateChangeFields extends UnmodifiableMapBase<String, dynamic> {
   static const _plainKeys = [
     'seq',
@@ -151,6 +176,8 @@ final class _StateChangeFields extends UnmodifiableMapBase<String, dynamic> {
     'category',
   ];
   static const _stackKeys = [..._plainKeys, 'stackTrace'];
+  static const _typedKeys = [..._plainKeys, 'typedValue', 'structuredValue'];
+  static const _typedStackKeys = [..._typedKeys, 'stackTrace'];
   static const _indices = {
     'seq': 0,
     'timestamp': 1,
@@ -165,32 +192,81 @@ final class _StateChangeFields extends UnmodifiableMapBase<String, dynamic> {
     'valueType': 10,
     'isBatch': 11,
     'category': 12,
-    'stackTrace': 13,
+    'typedValue': 13,
+    'structuredValue': 14,
+    'stackTrace': 15,
   };
   final List<Object?> _values;
-  _StateChangeFields(this._values);
+  final bool _hasScalar;
+  _StateChangeFields(this._values, this._hasScalar);
   @override
-  Iterable<String> get keys => _values.length == 13 ? _plainKeys : _stackKeys;
+  List<String> get keys => _hasScalar
+      ? (_values.length == 15 ? _typedKeys : _typedStackKeys)
+      : (_values.length == 13 ? _plainKeys : _stackKeys);
   @override
   int get length => _values.length;
   @override
   dynamic operator [](Object? key) {
-    final index = _indices[key];
+    final index = _index(key);
     return index == null || index >= _values.length ? null : _values[index];
+  }
+
+  int? _index(Object? key) {
+    // Callers almost always pass the canonical literal keys.
+    final index = _identicalIndex(key) ?? _indices[key];
+    if (index == null || index < 13) return index;
+    // Scalar fields precede an optional stack trace.
+    if (index == 15) return _hasScalar ? 15 : 13;
+    return _hasScalar ? index : null;
+  }
+
+  static int? _identicalIndex(Object? key) {
+    if (identical(key, 'seq')) return 0;
+    if (identical(key, 'timestamp')) return 1;
+    if (identical(key, 'sessionId')) return 2;
+    if (identical(key, 'reactiveId')) return 3;
+    if (identical(key, 'name')) return 4;
+    if (identical(key, 'ownerId')) return 5;
+    if (identical(key, 'isSensitive')) return 6;
+    if (identical(key, 'type')) return 7;
+    if (identical(key, 'oldValue')) return 8;
+    if (identical(key, 'newValue')) return 9;
+    if (identical(key, 'valueType')) return 10;
+    if (identical(key, 'isBatch')) return 11;
+    if (identical(key, 'category')) return 12;
+    if (identical(key, 'typedValue')) return 13;
+    if (identical(key, 'structuredValue')) return 14;
+    if (identical(key, 'stackTrace')) return 15;
+    return null;
   }
 
   @override
   bool containsKey(Object? key) {
-    final index = _indices[key];
+    final index = _index(key);
     return index != null && index < _values.length;
   }
 
   @override
   void forEach(void Function(String, dynamic) action) {
     for (var i = 0; i < _values.length; i++) {
-      action(_stackKeys[i], _values[i]);
+      action(keys[i], _values[i]);
     }
   }
+}
+
+// The single-entry `{'value': scalar}` preview without copying a map.
+final class _ScalarPreview extends UnmodifiableMapBase<String, Object?> {
+  _ScalarPreview(this._value);
+  final Object? _value;
+  static const _keys = ['value'];
+  @override
+  Object? operator [](Object? key) => key == 'value' ? _value : null;
+  @override
+  Iterable<String> get keys => _keys;
+  @override
+  int get length => 1;
+  @override
+  bool containsKey(Object? key) => key == 'value';
 }
 
 final class _EnvelopeFields extends MapBase<String, dynamic> {

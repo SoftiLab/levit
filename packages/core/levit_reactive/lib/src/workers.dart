@@ -248,35 +248,8 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
     if (cancellation != null) _trackWork(cancellation);
   }
 
-  /// Triggers [callback] on every notification where boolean [source] is `true`.
-  ///
-  /// Unlike [onRising], this also runs if [source] re-notifies while already
-  /// `true` (for example via `refresh()`).
-  static LxWorker<bool> watchTrue(
-    LxReadable<bool> source,
-    FutureOr<void> Function() callback, {
-    Function(Object error, StackTrace stackTrace)? onProcessingError,
-  }) {
-    return LxWorker<bool>(source, (value) {
-      if (value) return callback();
-    }, onProcessingError: onProcessingError);
-  }
-
-  /// Triggers [callback] on every notification where boolean [source] is `false`.
-  ///
-  /// Unlike [onFalling], this also runs if [source] re-notifies while already
-  /// `false` (for example via `refresh()`).
-  static LxWorker<bool> watchFalse(
-    LxReadable<bool> source,
-    FutureOr<void> Function() callback, {
-    Function(Object error, StackTrace stackTrace)? onProcessingError,
-  }) {
-    return LxWorker<bool>(source, (value) {
-      if (!value) return callback();
-    }, onProcessingError: onProcessingError);
-  }
-
-  /// Triggers [callback] when [source] equals [targetValue].
+  /// Triggers [callback] on each notification where [source] equals [targetValue],
+  /// including repeated notifications from `refresh()`.
   static LxWorker<T> watchValue<T>(
     LxReadable<T> source,
     T targetValue,

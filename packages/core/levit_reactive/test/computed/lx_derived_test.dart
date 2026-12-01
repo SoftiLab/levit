@@ -8,7 +8,6 @@ void main() {
     test('LxIdle has correct properties', () {
       final status = LxIdle<int>();
       expect(status.isLoading, false);
-      expect(status.hasValue, false);
       expect(status.hasError, false);
       expect(status.valueOrNull, null);
       expect(status.errorOrNull, null);
@@ -18,7 +17,6 @@ void main() {
     test('LxWaiting has correct properties', () {
       final status = LxWaiting<int>();
       expect(status.isLoading, true);
-      expect(status.hasValue, false);
       expect(status.hasError, false);
       expect(status.valueOrNull, null);
       expect(status.errorOrNull, null);
@@ -28,7 +26,6 @@ void main() {
     test('LxSuccess has correct properties', () {
       const status = LxSuccess<int>(42);
       expect(status.isLoading, false);
-      expect(status.hasValue, true);
       expect(status.hasError, false);
       expect(status.value, 42);
       expect(status.valueOrNull, 42);
@@ -40,7 +37,6 @@ void main() {
     test('LxError has correct properties', () {
       final status = LxError<int>('error', StackTrace.current);
       expect(status.isLoading, false);
-      expect(status.hasValue, false);
       expect(status.hasError, true);
       expect(status.error, 'error');
       expect(status.stackTrace, isNotNull);
@@ -95,7 +91,6 @@ void main() {
       expect(future.status, isA<LxSuccess<String>>());
       expect(future.isSuccess, true);
       expect(future.valueOrNull, 'Result');
-      expect(future.hasValue, true);
     });
 
     test('transitions to error on failure', () async {
@@ -368,6 +363,7 @@ void main() {
       LxSpi.proxy = _MockObserver(streams);
 
       // Access status to trigger registration
+      // ignore: unnecessary_statements
       future.status;
 
       expect((LxSpi.proxy as _MockObserver).notifiers.length, 1);
@@ -484,7 +480,6 @@ void main() {
       await Future.delayed(Duration.zero);
 
       expect(stream.isSuccess, true);
-      expect(stream.hasValue, true);
       expect(stream.isLoading, false);
       expect(stream.isIdle, false);
       expect(stream.isError, false);

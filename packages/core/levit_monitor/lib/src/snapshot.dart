@@ -5,6 +5,15 @@ part of 'monitor_library.dart';
 ///
 /// {@category SPI}
 class LevitStateSnapshot {
+  /// Whether this producer reports view subscriptions and typed changes.
+  bool supportsInspection = true;
+
+  /// Whether the producer supports reactive kinds, previews and worker inspection.
+  bool supportsReactiveDetails = true;
+
+  /// Sequence of the latest applied delta.
+  int lastSeq = -1;
+
   /// Active scopes keyed by scope ID.
   final scopes = <int, LevitScopeModel>{};
 
@@ -18,9 +27,19 @@ class LevitStateSnapshot {
   /// (bounded FIFO at 256 entries; removed when `closed == true`).
   final taskTrees = <String, Map<String, dynamic>>{};
 
+  /// Whether a task producer has advertised offload lifecycle reporting.
+  bool supportsIsolateActivity = false;
+
+  /// Confirmed running workers keyed by parent execution ID. At most one
+  /// offload per execution is active. Starts survive timeline eviction.
+  final activeIsolates = <String, LevitEventEnvelope>{};
+
   /// Maximum number of [LevitEventEnvelope]s retained in [events] (`0` disables
   /// history retention).
   final int maxEvents;
+
+  /// Independently retained task transitions with the same capacity as [events].
+  late final taskHistory = LevitTaskHistory._(maxEvents);
 
   /// Maximum number of reactive variable models retained before evicting oldest
   /// entries.
@@ -45,11 +64,24 @@ class LevitStateSnapshot {
   }
 
   /// Serializes the current shadow state into a JSON-compatible map.
-  Map<String, dynamic> toJson() => {
+  Map<String, dynamic> toJson() => _serialize(reconnect: false);
+
+  Map<String, dynamic> _serialize({required bool reconnect}) => {
+        'inspectionVersion': supportsInspection ? 1 : 0,
+        if (supportsReactiveDetails) 'reactiveDetailsVersion': 1,
+        'lastSeq': lastSeq,
         'scopes': scopes.values.map((e) => e.toJson()).toList(),
         'dependencies': dependencies.values.map((e) => e.toJson()).toList(),
         'variables': variables.values.map((e) => e.toJson()).toList(),
         'taskTrees': taskTrees,
+        // Older readers replay recentTaskTransitions into their timeline.
+        // Reserve that field for reconnects so a normal history fetch is unique.
+        if (reconnect || taskHistory._recent.isNotEmpty)
+          (reconnect ? 'recentTaskTransitions' : 'taskTransitions'):
+              taskHistory.events.map((e) => e.data).toList(),
+        if (reconnect) 'timelineFirstSeq': _eventCache.firstOrNull?.seq,
+        if (supportsIsolateActivity)
+          'activeIsolates': activeIsolates.values.map((e) => e.data).toList(),
         'historyComplete': false,
         'historyCapacity': maxEvents,
         'droppedHistoryEvents': droppedHistoryEvents,
@@ -62,6 +94,7 @@ class LevitStateSnapshot {
 
   /// Redacts retained history entries for [reactiveId] after sensitivity is enabled.
   void scrubSensitiveReactive(String reactiveId) {
+    variables[int.tryParse(reactiveId)]?.structuredValue = null;
     if (_eventCache.isEmpty) return;
     final updated = ListQueue<LevitEventEnvelope>(_eventCache.length);
     for (final envelope in _eventCache) {
@@ -81,10 +114,15 @@ class LevitStateSnapshot {
         throw const FormatException('Invalid snapshot state payload.');
       }
       _restore(Map<String, dynamic>.from(rawState));
+      if (rawState['snapshotKind'] == 'reconnect' && data['seq'] is int) {
+        lastSeq = max(lastSeq, envelope.seq);
+      }
       return;
     }
-    final scopeId = data['scopeId'] as int?;
-    final key = data['key'] as String?;
+    if (data['seq'] case final int seq) lastSeq = max(lastSeq, seq);
+    // Only scope and dependency events carry these fields.
+    late final scopeId = data['scopeId'] as int?;
+    late final key = data['key'] as String?;
     late final depKey = '$scopeId:$key';
     switch (envelope.type) {
       case 'scope_progress':
@@ -111,7 +149,10 @@ class LevitStateSnapshot {
       case 'scope_dispose':
         scopes.remove(scopeId);
         dependencies.removeWhere((_, value) => value.scopeId == scopeId);
-        variables.removeWhere((_, value) => value.scopeId == scopeId);
+        // A mounted route widget can outlive its DI scope during replacement
+        // or while rendering an initialization error. Its close event retires it.
+        variables.removeWhere(
+            (_, value) => value.scopeId == scopeId && value.ownerView == null);
       case 'di_register':
         scopes.putIfAbsent(
           scopeId!,
@@ -141,6 +182,22 @@ class LevitStateSnapshot {
           };
         }
       case 'custom':
+        if (_isTaskTransition(envelope)) {
+          final a = data['attributes'];
+          if (a is Map &&
+              a['isolateActivityVersion'] == 1 &&
+              a['executionId'] is String) {
+            supportsIsolateActivity = true;
+            final id = a['executionId'] as String;
+            if (a['transition'] == 'isolateStarted') {
+              activeIsolates[id] = envelope;
+            } else if (a['transition'] == 'isolateFinished' ||
+                a['phase'] == 'completed' ||
+                a['phase'] == 'retryWaiting') {
+              activeIsolates.remove(id);
+            }
+          }
+        }
         if (data['namespace'] == 'levit.tasks' &&
             data['name'] == 'tree' &&
             data['attributes'] is Map) {
@@ -165,6 +222,12 @@ class LevitStateSnapshot {
       default:
         if (data['reactiveId'] != null) _applyVariable(data, envelope.type);
     }
+    retainHistory(envelope);
+  }
+
+  /// Adds a historical event already represented by the hydrated snapshot.
+  void retainHistory(LevitEventEnvelope envelope) {
+    taskHistory.retain(envelope);
     if (maxEvents > 0) {
       if (_eventCache.length == maxEvents) {
         _eventCache.removeFirst();
@@ -284,7 +347,14 @@ class LevitStateSnapshot {
       }
     }
     model.isSensitive = data['isSensitive'] as bool? ?? model.isSensitive;
+    model.reactiveKind = data['reactiveKind'] as String? ?? model.reactiveKind;
+    model.workerSourceId =
+        data['workerSourceId'] as int? ?? model.workerSourceId;
+    model.workerStatisticsEnabled = data['workerStatisticsEnabled'] as bool? ??
+        model.workerStatisticsEnabled;
     if (type == 'reactive_metadata' && model.isSensitive) {
+      model.views.clear();
+      scrubSensitiveReactive(id.toString());
       if (model.value != null) {
         model.value = LevitMonitor.obfuscate(model.value);
       }
@@ -297,13 +367,37 @@ class LevitStateSnapshot {
               ? LevitMonitor.obfuscate(incoming)
               : incoming;
       model.valueType = data['valueType'] as String?;
+      model.structuredValue = model.isSensitive
+          ? null
+          : data['structuredValue'] as Map? ??
+              (supportsReactiveDetails && data.containsKey('typedValue')
+                  ? Map<String, Object?>.unmodifiable(
+                      {'value': data['typedValue']})
+                  : null);
     } else if (type == 'graph_change') {
       model.dependencies = (data['dependencies'] as List)
           .map((d) => int.parse(d['id'].toString()))
           .toList();
     } else if (type == 'listener_add') {
       model.listenerCount++;
+      final context = data['context'];
+      if (!model.isSensitive &&
+          context is Map &&
+          context['data'] is Map &&
+          context['data']['kind'] == 'view' &&
+          context['id'] is int) {
+        final view = context['data'] as Map;
+        model.views[context['id'] as int] =
+            (view['label'] ?? view['runtimeType'] ?? context['type'])
+                .toString();
+      }
     } else if (type == 'listener_remove') {
+      final context = data['context'];
+      if (context is Map &&
+          context['data'] is Map &&
+          context['data']['kind'] == 'view') {
+        model.views.remove(context['id']);
+      }
       model.listenerCount = (model.listenerCount - 1).clamp(0, 999999);
     }
   }
@@ -353,7 +447,18 @@ class LevitStateSnapshot {
       );
       model.value = v['value'];
       model.valueType = v['valueType'] as String?;
+      model.reactiveKind = v['reactiveKind'] as String?;
+      model.workerSourceId = v['workerSourceId'] as int?;
+      model.workerStatisticsEnabled = v['workerStatisticsEnabled'] as bool?;
+      if (!model.isSensitive) {
+        model.structuredValue = v['structuredValue'] as Map?;
+      }
       model.listenerCount = v['listenerCount'] as int? ?? 0;
+      if (!model.isSensitive) {
+        for (final view in v['views'] as List? ?? []) {
+          model.views[view['id'] as int] = view['label'] as String;
+        }
+      }
       model.dependencies = List<int>.from(v['dependencies'] as List? ?? []);
       if (!nextVariables.containsKey(model.id) &&
           nextVariables.length >= maxVariables) {
@@ -362,6 +467,25 @@ class LevitStateSnapshot {
       }
       nextVariables[model.id] = model;
     }
+    final replay = state['recentTaskTransitions'] as List?;
+    final transitions =
+        (state['taskTransitions'] as List? ?? replay ?? const [])
+            .map((e) => LevitEventEnvelope(Map<String, dynamic>.from(e as Map)))
+            .where(_isTaskTransition)
+            .toList();
+    final rawIsolates = state['activeIsolates'] as List?;
+    final nextIsolates = <String, LevitEventEnvelope>{};
+    for (final raw in rawIsolates ?? const []) {
+      final start = LevitEventEnvelope(Map<String, dynamic>.from(raw as Map));
+      nextIsolates[start.data['attributes']['executionId'] as String] = start;
+    }
+    supportsIsolateActivity = rawIsolates != null;
+    activeIsolates
+      ..clear()
+      ..addAll(nextIsolates);
+    supportsReactiveDetails = state['reactiveDetailsVersion'] == 1;
+    supportsInspection = state['inspectionVersion'] == 1;
+    lastSeq = state['lastSeq'] as int? ?? -1;
     scopes
       ..clear()
       ..addAll(nextScopes);
@@ -375,8 +499,18 @@ class LevitStateSnapshot {
       ..clear()
       ..addAll(nextTaskTrees);
     _eventCache.clear();
+    taskHistory._recent.clear();
+    taskHistory._selected.clear();
     droppedHistoryEvents = nextDroppedHistory;
     droppedVariables = nextDroppedVariables;
+    for (final transition in transitions) {
+      if (replay != null &&
+          transition.seq >= (state['timelineFirstSeq'] as int? ?? -1)) {
+        retainHistory(transition);
+      } else {
+        taskHistory.retain(transition);
+      }
+    }
   }
 }
 
@@ -544,6 +678,18 @@ class LevitReactiveModel {
   /// The runtime type name of [value], if known.
   String? valueType;
 
+  /// Stable producer-supplied family, independent of the current value type.
+  String? reactiveKind;
+
+  /// Bounded JSON preview. A present map can represent an explicit null value.
+  Map<dynamic, dynamic>? structuredValue;
+
+  /// Session-local reactive ID of the source borrowed by this worker.
+  int? workerSourceId;
+
+  /// Distinguishes disabled statistics from a worker that has never executed.
+  bool? workerStatisticsEnabled;
+
   // Parsed owner metadata for monitor queries.
 
   /// The parsed scope identifier from [ownerId], if present.
@@ -552,10 +698,30 @@ class LevitReactiveModel {
   /// The parsed owner key from [ownerId], if present.
   String? ownerKey;
 
+  /// Mounted widget that owns this reactive, independently of its observers.
+  ({String key, String label})? ownerView;
+
+  /// Inspector node for the widget or dependency that owns this reactive.
+  String get ownerNodeId => switch (ownerView) {
+        final view? => 'view:${view.key}',
+        null => 'registration:$ownerId',
+      };
+
+  static final _viewPath = RegExp(r'^view:(\d*):(([^:#]+)#\d+)$');
+
+  /// Resolves an event's owner path even after its reactive has been closed.
+  static String nodeForOwnerPath(String path) {
+    final match = _viewPath.firstMatch(path);
+    return match == null ? 'registration:$path' : 'view:${match[2]}';
+  }
+
   // Upstream reactive IDs in the dependency graph.
 
   /// The IDs of upstream reactive dependencies for this reactive.
   List<int> dependencies = [];
+
+  /// Mounted Flutter view IDs and display labels observing this reactive.
+  final views = <int, String>{};
 
   /// The number of active listeners currently attached to this reactive.
   int listenerCount = 0;
@@ -578,7 +744,18 @@ class LevitReactiveModel {
   /// Parses [ownerId] into [scopeId] and [ownerKey] when possible.
   void parseOwnerId() {
     final current = ownerId;
+    scopeId = null;
+    ownerKey = null;
+    ownerView = null;
     if (current == null) return;
+    final view = _viewPath.firstMatch(current);
+    if (view != null) {
+      scopeId = int.tryParse(view[1]!);
+      final key = view[2]!;
+      ownerKey = key;
+      ownerView = (key: key, label: view[3]!);
+      return;
+    }
     final sep = current.indexOf(':');
     if (sep >= 0) {
       // Owner path format is "<scopeId>:<registrationKey>".
@@ -597,10 +774,19 @@ class LevitReactiveModel {
         'isSensitive': isSensitive,
         'value': value,
         'valueType': valueType,
+        if (reactiveKind != null) 'reactiveKind': reactiveKind,
+        if (structuredValue != null && !isSensitive)
+          'structuredValue': structuredValue,
+        if (workerSourceId != null) 'workerSourceId': workerSourceId,
+        if (workerStatisticsEnabled != null)
+          'workerStatisticsEnabled': workerStatisticsEnabled,
         'scopeId': scopeId,
         'ownerKey': ownerKey,
         'dependencies': dependencies,
         'listenerCount': listenerCount,
+        'views': [
+          for (final e in views.entries) {'id': e.key, 'label': e.value}
+        ],
       };
 }
 
@@ -609,6 +795,26 @@ LevitEventEnvelope _scrubEnvelopeForReactive(
   String reactiveId,
 ) {
   final data = envelope.data;
+  if (envelope.type == 'snapshot') {
+    final state = data['state'] as Map;
+    final variables = state['variables'] as List? ?? const [];
+    final index = variables.indexWhere((v) => v['id'].toString() == reactiveId);
+    if (index < 0) return envelope;
+    final model = Map<String, dynamic>.from(variables[index] as Map)
+      ..remove('structuredValue')
+      ..['isSensitive'] = true
+      ..['views'] = const [];
+    if (model['value'] != null) {
+      model['value'] = LevitMonitor.obfuscate(model['value']);
+    }
+    return LevitEventEnvelope({
+      ...data,
+      'state': {
+        ...state,
+        'variables': [...variables]..[index] = model
+      },
+    });
+  }
   if (envelope.type == 'batch') {
     final entries = data['entries'] as List;
     var changed = false;
@@ -617,6 +823,8 @@ LevitEventEnvelope _scrubEnvelopeForReactive(
       if (entry is Map && entry['reactiveId']?.toString() == reactiveId) {
         changed = true;
         final copy = Map<String, dynamic>.from(entry);
+        copy.remove('typedValue');
+        copy.remove('structuredValue');
         copy['isSensitive'] = true;
         if (copy['oldValue'] != null) {
           copy['oldValue'] = LevitMonitor.obfuscate(copy['oldValue']);
@@ -637,6 +845,8 @@ LevitEventEnvelope _scrubEnvelopeForReactive(
 
   if (data['reactiveId']?.toString() != reactiveId) return envelope;
   final copy = Map<String, dynamic>.from(data);
+  copy.remove('typedValue');
+  copy.remove('structuredValue');
   copy['isSensitive'] = true;
   for (final key in const [
     'initialValue',
@@ -653,3 +863,8 @@ LevitEventEnvelope _scrubEnvelopeForReactive(
   }
   return LevitEventEnvelope(copy);
 }
+
+bool _isTaskTransition(LevitEventEnvelope e) =>
+    e.type == 'custom' &&
+    e.data['namespace'] == 'levit.tasks' &&
+    e.data['name'] == 'transition';

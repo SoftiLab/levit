@@ -57,6 +57,7 @@ export 'src/kit_library.dart'
         LevitTaskSuccess,
         LevitTaskSuperseded,
         LevitTaskSupersededException,
+        LevitTaskTelemetry,
         LevitTaskTracker,
         LevitTaskTreeSnapshot,
         LevitTasksMixin;

@@ -1,12 +1,12 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 
 void main() {
-  Levit.enableAutoLinking();
   runApp(const MaterialApp(home: SessionReplacementPage()));
 }
 
-final sessionLabel = LevitStore((ref) => ref.own('Guest'.lx));
+final sessionLabel = LevitStore((_) => 'Guest'.lx);
 
 class SessionConnection implements LevitDisposable {
   SessionConnection(
@@ -67,7 +67,7 @@ class _SessionReplacementPageState extends State<SessionReplacementPage> {
                     ),
                   );
                   scope.applyOverrides([
-                    sessionLabel.overrideWith((ref) => ref.own(label.lx)),
+                    sessionLabel.overrideWith((_) => label.lx),
                   ]);
                 },
                 loading: (context) =>

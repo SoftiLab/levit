@@ -14,6 +14,15 @@ void main() {
   });
 
   group('LevitStore', () {
+    test('inspection recognizes the holder provided to sync and async builders',
+        () async {
+      final store = LevitStore((ref) => ref);
+      final asyncStore = LevitStore.async((ref) async => ref);
+      expect(LevitAutoLinkSpi.isStoreInstance(store.find()), true);
+      expect(LevitAutoLinkSpi.isStoreInstance(await asyncStore.find()), true);
+      expect(LevitAutoLinkSpi.isStoreInstance(store), false);
+    });
+
     test('builder runs exactly once (Init-Once)', () {
       int buildCount = 0;
       final store = LevitStore((ref) {

@@ -1,6 +1,7 @@
-import 'package:benchmarks/controllers/benchmark_controller.dart';
 import 'package:benchmarks/main.dart';
-import 'package:benchmarks/benchmark_engine.dart';
+import 'package:benchmarks/src/dashboard/benchmark_controller.dart';
+import 'package:benchmarks/src/harness/benchmark.dart';
+import 'package:benchmarks/src/reporting/benchmark_result.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter/levit_flutter.dart';

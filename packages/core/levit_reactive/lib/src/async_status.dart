@@ -15,14 +15,12 @@ sealed class LxStatus<T> {
   const LxStatus(this.lastValue, {bool? hasLastValue})
       : hasLastValue = hasLastValue ?? lastValue != null;
 
-  /// Whether retained data exists, independently of whether its value is null.
+  /// Whether retained data exists, including a previously successful null.
+  /// Test `status is LxSuccess<T>` for the current result.
   final bool hasLastValue;
 
   /// Returns `true` if the status is [LxWaiting].
   bool get isLoading => this is LxWaiting<T>;
-
-  /// Returns `true` if the status is [LxSuccess].
-  bool get hasValue => this is LxSuccess<T>;
 
   /// Returns `true` if the status is [LxError].
   bool get hasError => this is LxError<T>;
@@ -255,9 +253,6 @@ extension LxStatusReactiveExtensions<T> on LxReadable<LxStatus<T>> {
 
   /// Alias for [isWaiting].
   bool get isLoading => isWaiting;
-
-  /// Alias for [isSuccess].
-  bool get hasValue => isSuccess;
 
   /// Returns the [LxStatus.lastValue] (the most recent successful value).
   T? get lastValue => value.lastValue;

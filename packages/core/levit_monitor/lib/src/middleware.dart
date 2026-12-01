@@ -31,6 +31,11 @@ class LevitMonitorMiddleware
   LevitTransport transport;
 
   final LevitStateSnapshot _stateSnapshot;
+  // Batch summaries can repeat writes already streamed individually, including
+  // in enclosing async batches. The weak keys expire with the runtime changes.
+  final _batchWrites = Expando<LevitEventEnvelope>();
+  final _redactedThrough = Expando<int>();
+  final _redactPrevious = Expando<bool>();
 
   /// Maximum number of buffered outbound events before dropping oldest entries.
   final int maxPendingEvents;
@@ -113,7 +118,7 @@ class LevitMonitorMiddleware
       LevitSnapshotEvent(
         sessionId: sessionId,
         state: {
-          ..._stateSnapshot.toJson(),
+          ..._stateSnapshot._serialize(reconnect: true),
           'droppedEvents': droppedEvents,
           'snapshotKind': 'reconnect',
           'historyComplete': false,
@@ -189,10 +194,12 @@ class LevitMonitorMiddleware
 
   static final Random _sessionRandom = Random.secure();
   static String _generateSessionId() {
+    // Use a literal because JavaScript shifts truncate to 32 bits.
+    const uint32Range = 0x100000000;
     final buffer = StringBuffer();
     for (var i = 0; i < 4; i++) {
       buffer.write(
-        _sessionRandom.nextInt(1 << 32).toRadixString(16).padLeft(8, '0'),
+        _sessionRandom.nextInt(uint32Range).toRadixString(16).padLeft(8, '0'),
       );
     }
     return buffer.toString();
@@ -202,15 +209,22 @@ class LevitMonitorMiddleware
     if (_failures.length < 32) _failures.add(AsyncError(error, stack));
   }
 
-  void _addToBuffer(LevitMonitorEvent event) {
-    if (_closed || !_enabled || !LevitMonitor.shouldProcess(event)) return;
+  LevitEventEnvelope? _addToBuffer(LevitMonitorEvent event,
+      {bool captureForBatch = false}) {
+    if (_closed || !_enabled) return null;
+    final publish = LevitMonitor.shouldProcess(event);
+    if (!publish && !captureForBatch) return null;
     try {
       final frozen = event.freeze();
-      _stateSnapshot.applyEnvelope(frozen.envelope);
-      _enqueue(frozen);
+      if (publish) {
+        _stateSnapshot.applyEnvelope(frozen.envelope);
+        _enqueue(frozen);
+      }
+      return frozen.envelope;
     } catch (error, stack) {
       _droppedEvents++;
       _recordFailure(error, stack);
+      return null;
     }
   }
 
@@ -272,6 +286,8 @@ class LevitMonitorMiddleware
   @override
   void onReactiveMetadata(LxReactive reactive) {
     if (reactive.isSensitive) {
+      _redactPrevious[reactive] = true;
+      _redactedThrough[reactive] = LevitMonitorEvent._nextSeq - 1;
       final reactiveId = reactive.id.toString();
       _stateSnapshot.scrubSensitiveReactive(reactiveId);
       if (_pending.isNotEmpty) {
@@ -311,14 +327,18 @@ class LevitMonitorMiddleware
     return (value) {
       final origin = includeStackTrace ? StackTrace.current : null;
       next(value);
-      _addToBuffer(
-        LevitReactiveChangeEvent(
-          sessionId: sessionId,
-          reactive: reactive,
-          change: change,
-          stackTrace: origin,
-        ),
-      );
+      final event = LevitReactiveChangeEvent(
+        sessionId: sessionId,
+        reactive: reactive,
+        change: change,
+        stackTrace: origin,
+      ).._redactOldValue = _redactPrevious[reactive] == true;
+      if (event._redactOldValue && !reactive.isSensitive) {
+        _redactPrevious[reactive] = null;
+      }
+      final batching = Levit.isBatching;
+      final write = _addToBuffer(event, captureForBatch: batching);
+      if (batching) _batchWrites[change] = write;
     };
   }
 
@@ -346,13 +366,17 @@ class LevitMonitorMiddleware
   }
 
   void _logBatch(LevitReactiveBatch change) {
-    _addToBuffer(LevitReactiveBatchEvent(sessionId: sessionId, change: change));
+    final event = LevitReactiveBatchEvent(sessionId: sessionId, change: change)
+      .._writes = _batchWrites
+      .._redactedThrough = _redactedThrough;
+    _addToBuffer(event);
   }
 
   @override
   late final void Function(LxReactive reactive) onInit = _onInit;
 
   void _onInit(LxReactive reactive) {
+    if (reactive.isSensitive) _redactPrevious[reactive] = true;
     _addToBuffer(
       LevitReactiveInitEvent(sessionId: sessionId, reactive: reactive),
     );

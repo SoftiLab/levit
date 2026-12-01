@@ -12,15 +12,18 @@ import 'session_store.dart';
 /// MCP protocol server exposing read-only Levit runtime inspection tools and
 /// session snapshot resources over a [StreamChannel].
 ///
-/// Registers six read-only MCP tools:
+/// Exposes these runtime queries plus inspector-local watches:
+/// - `inspect_dependencies`: Search or navigate current one-hop relationships.
+/// - `create_watch`, `list_watches`, `get_watch_hits`, `remove_watch`: Manage
+///   instance-bound scalar comparisons in the inspector.
 /// - `list_sessions`: Active and recently disconnected sessions.
 /// - `inspect_scope_tree`: Live DI scope hierarchy, registrations, and cleanup
 ///   state.
 /// - `inspect_reactive_graph`: Redacted reactive variables, `LxComputed`
 ///   dependency edges, and listener counts.
 /// - `query_timeline`: Filtered bounded event history with drop accounting.
-/// - `inspect_task_tree`: Structured task trees emitted via `levit.tasks/tree`
-///   custom events (depth-capped by [maxTaskTreeDepth]).
+/// - `inspect_task_tree`: Confirmed active offloads and task group trees
+///   (trees are depth-capped by [maxTaskTreeDepth]).
 /// - `diagnose_runtime`: Deterministic anomaly report via
 ///   [LevitRuntimeDiagnostics.analyze].
 ///
@@ -66,6 +69,7 @@ final class LevitMcpProtocolServer extends MCPServer
              'timelines, task trees, or run diagnose_runtime.',
        ) {
     _registerTools();
+    _registerInspectionTools();
     _registerResources();
   }
 
@@ -194,8 +198,8 @@ final class LevitMcpProtocolServer extends MCPServer
       Tool(
         name: 'inspect_task_tree',
         description:
-            'Inspect structured task trees reported via levit.tasks/tree '
-            'custom monitor events.',
+            'Inspect task group trees and confirmed active isolate steps. '
+            'Use query_timeline for step outcomes and durations.',
         inputSchema: Schema.object(
           properties: {
             'sessionId': Schema.string(
@@ -240,6 +244,126 @@ final class LevitMcpProtocolServer extends MCPServer
         annotations: annotations,
       ),
       _handleDiagnoseRuntime,
+    );
+  }
+
+  void _registerInspectionTools() {
+    final sessionId = Schema.string(
+      description: 'Producer session. Optional for a single session.',
+    );
+    final watchId = Schema.int(description: 'Watch ID from create_watch.');
+    void register(
+      String name,
+      String description,
+      Map<String, Schema> properties,
+      List<String> required,
+      Map<String, dynamic> Function(LevitMcpSession, Map<String, Object?>)
+      run, {
+      bool mutating = false,
+    }) {
+      registerTool(
+        Tool(
+          name: name,
+          description: description,
+          inputSchema: Schema.object(
+            properties: {'sessionId': sessionId, ...properties},
+            required: required,
+          ),
+          annotations: ToolAnnotations.fromMap({
+            ..._readOnlyAnnotations,
+            if (mutating) 'readOnlyHint': false,
+            if (mutating) 'idempotentHint': false,
+            if (name == 'remove_watch') 'destructiveHint': true,
+          }),
+        ),
+        (request) {
+          final args = request.arguments ?? const <String, Object?>{};
+          final resolved = store.resolveSession(args['sessionId'] as String?);
+          final session = resolved.session;
+          if (session == null) return _errorResult(resolved.error!);
+          try {
+            return _jsonResult({
+              'sessionId': session.sessionId,
+              ...run(session, args),
+            });
+          } on StateError catch (e) {
+            return _errorResult(e.message);
+          } on FormatException catch (e) {
+            return _errorResult(e.message);
+          }
+        },
+      );
+    }
+
+    register(
+      'inspect_dependencies',
+      'Search live nodes or follow one hop in either direction from an anchor ID.',
+      {
+        'anchor': Schema.string(),
+        'query': Schema.string(),
+        'limit': Schema.int(minimum: 1, maximum: 500),
+      },
+      [],
+      (s, a) => s.snapshot.inspectDependencies(
+        anchor: a['anchor'] as String?,
+        query: a['query'] as String? ?? '',
+        limit: a['limit'] as int? ?? 100,
+      ),
+    );
+    register(
+      'create_watch',
+      'Record future matching scalar changes to one live reactive in this MCP session.',
+      {
+        'reactiveId': Schema.int(),
+        'operator': UntitledSingleSelectEnumSchema(
+          values: ['==', '!=', '<', '<=', '>', '>='],
+        ),
+        'value': Schema.combined(
+          anyOf: [Schema.num(), Schema.string(), Schema.bool(), Schema.nil()],
+        ),
+      },
+      ['reactiveId', 'operator', 'value'],
+      (s, a) {
+        if (!s.connected) {
+          throw StateError('Reconnect the producer before arming a watch.');
+        }
+        return s.watchList
+            .create(
+              s.snapshot,
+              a['reactiveId'] as int,
+              a['operator'] as String,
+              a['value'],
+            )
+            .toJson();
+      },
+      mutating: true,
+    );
+    register(
+      'list_watches',
+      'List active and ended watches in this MCP session.',
+      {},
+      [],
+      (s, a) => {
+        'watches': [for (final w in s.watchList.watches) w.toJson()],
+      },
+    );
+    register(
+      'get_watch_hits',
+      'Read the latest 50 matches, their preceding context and dropped-hit count.',
+      {'watchId': watchId},
+      ['watchId'],
+      (s, a) => s.watchList.get(a['watchId'] as int).toJson(includeHits: true),
+    );
+    register(
+      'remove_watch',
+      'Remove an inspector-local watch and its retained hits.',
+      {'watchId': watchId},
+      ['watchId'],
+      (s, a) {
+        s.watchList.remove(a['watchId'] as int);
+        return {'removed': a['watchId']};
+      },
+      mutating: true,
     );
   }
 
@@ -423,6 +547,7 @@ final class LevitMcpProtocolServer extends MCPServer
       'totalMatched': matched.length,
       'truncated': matched.length > sliced.length,
       'droppedVariables': snapshot.droppedVariables,
+      'reactiveDetailsAvailable': snapshot.supportsReactiveDetails,
       'variables': sliced.map((v) => v.toJson()).toList(),
       'edges': edges,
     });
@@ -467,6 +592,7 @@ final class LevitMcpProtocolServer extends MCPServer
       'sessionId': session.sessionId,
       'totalMatched': filtered.length,
       'returned': slice.length,
+      'historyComplete': false,
       'droppedHistoryEvents': snapshot.droppedHistoryEvents,
       'events': slice,
     });
@@ -485,27 +611,35 @@ final class LevitMcpProtocolServer extends MCPServer
       maxTaskTreeDepth,
     );
 
-    final trees = session.snapshot.taskTrees;
-    if (ownerPath != null) {
-      final tree = trees[ownerPath];
-      if (tree == null) {
-        return _errorResult(
-          'Task tree for "$ownerPath" not found in session "${session.sessionId}".',
-        );
-      }
-      return _jsonResult({
-        'sessionId': session.sessionId,
-        'taskTrees': {ownerPath: _boundDepth(tree, depthLimit)},
-      });
+    final snapshot = session.snapshot;
+    final trees = snapshot.taskTrees;
+    final workers =
+        snapshot.activeIsolates.values
+            .map((e) => e.data['attributes'] as Map)
+            .where((a) => ownerPath == null || a['ownerPath'] == ownerPath)
+            .toList();
+    if (ownerPath != null &&
+        !trees.containsKey(ownerPath) &&
+        workers.isEmpty &&
+        !snapshot.events.any(
+          (e) =>
+              e.data['namespace'] == 'levit.tasks' &&
+              e.data['attributes'] is Map &&
+              e.data['attributes']['ownerPath'] == ownerPath,
+        )) {
+      return _errorResult(
+        'Task tree for "$ownerPath" not found in session "${session.sessionId}".',
+      );
     }
-
     return _jsonResult({
       'sessionId': session.sessionId,
-      'count': trees.length,
+      if (ownerPath == null) 'count': trees.length,
       'taskTrees': {
         for (final entry in trees.entries)
-          entry.key: _boundDepth(entry.value, depthLimit),
+          if (ownerPath == null || ownerPath == entry.key)
+            entry.key: _boundDepth(entry.value, depthLimit),
       },
+      'activeIsolates': snapshot.supportsIsolateActivity ? workers : null,
     });
   }
 

@@ -155,9 +155,9 @@ void main() {
         return a.value + b.value;
       });
 
-      // Initial computation
+      // The constructor computes once; an unchanged read reuses that value.
       expect(sum.value, 3);
-      expect(computeCount, 2);
+      expect(computeCount, 1);
 
       // Batch update
       Lx.batch(() {

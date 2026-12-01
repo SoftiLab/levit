@@ -86,7 +86,19 @@ void main() {
 
       expect(result, 42);
       expect(progress, [.5]);
-      expect(events.every((event) => event.runsInIsolate), isTrue);
+      expect(events.map((e) => e.type), [
+        LevitTaskEventType.queued,
+        LevitTaskEventType.started,
+        LevitTaskEventType.isolateStarted,
+        LevitTaskEventType.progress,
+        LevitTaskEventType.isolateFinished,
+        LevitTaskEventType.finished
+      ]);
+      final exit = events[4];
+      expect(exit.isolateStep, 1);
+      expect(exit.isolateOutcome, LevitTaskOutcome.succeeded);
+      expect(exit.isolateDuration, isNotNull);
+      expect(exit.outcome, isNull);
     });
 
     test('isolate cancellation is cooperative', () async {

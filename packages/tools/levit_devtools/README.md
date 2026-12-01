@@ -3,6 +3,7 @@
 [![Pub Version](https://img.shields.io/pub/v/levit_devtools)](https://pub.dev/packages/levit_devtools)
 [![Platforms](https://img.shields.io/badge/platforms-flutter%20%7C%20dart-blue)](https://pub.dev/packages/levit_devtools)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
+[![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=O8WLU54V7O&flags=levit_devtools)](https://codecov.io/gh/softilab/levit)
 
 Read-only Flutter DevTools extension and Dart VM Service transport for live
 Levit runtime inspection. Requires Dart 3.4+.
@@ -15,38 +16,91 @@ Levit runtime inspection. Requires Dart 3.4+.
   tokens, or CORS configuration.
 - **Strictly read-only & privacy-safe:** Respects `levit_monitor` redaction for
   `isSensitive: true` reactives and never mutates application state.
-- **Five focused DevTools tabs:**
-  - **Scopes** — Live DI scope hierarchy, registrations, aliases, and closing state.
-  - **Reactives** — Filterable redacted reactive variables, listener counts, and computed dependency edges.
-  - **Tasks** — Active task groups bridged via `levit.tasks/tree` custom events.
-  - **Timeline** — Live searchable, pausable event stream with JSON detail view.
-  - **Diagnostics** — Live deterministic anomaly checks shared with `levit_mcp` (`unowned_reactives`, `closing_scopes`, `pending_initializations`, `high_listener_count`, `recent_errors`, `dropped_telemetry`).
 
-## Quick Start
+## Using the inspector
 
-Add `levit_devtools` to your app:
+| Tab | What to inspect |
+| --- | --- |
+| **State Explorer** | Browse scopes, controllers, stores and reactives. Expand lists, maps and sets to inspect individual entries in the captured preview. Use the breadcrumb to return to the collection. Related events on an entry show the collection's history. Follow computed reads, worker sources and mounted views through their relationship links. |
+| **Tasks** | Choose a task group to see its summary and filter its executions by status. Select a run to follow its attempts, retries, progress and outcome. The details stay on that execution as siblings finish or the run leaves the active filter. An active isolate shows its step number. Its exit records the outcome and observed duration, including when the parent task continues. Apps that only publish group snapshots can still inspect their task trees. |
+| **Diagnostics** | Filter findings by severity, adjust the listener threshold and follow evidence to the affected objects. |
+| **Timeline** | Search retained events and expand their redacted payloads. Choose **Logs** for application logs or **Task transitions** for individual attempts. |
+
+Tasks retains the latest 500 task transitions in the inspector. While an
+execution is selected, its latest 500 transitions stay available even when
+other executions fill that history. Clearing Timeline leaves Tasks intact.
+Refreshing or reconnecting to the same app session merges transitions by
+sequence number. A fresh inspector starts with the history the app still holds.
+
+Choose **Add watch** on a scalar reactive and enter a JSON value such as
+`0.5` or `"ready"`. Open the **Watches** drawer from any tab to see matches
+and up to five preceding events for each hit. The drawer retains the latest
+50 hits per watch and shows how many older hits were dropped. Watches continue
+recording while paused and retain their history when the reactive is disposed.
+Watches in a separate MCP client are independent.
+
+Press `/` to focus search in **State Explorer** or **Timeline**.
+The toolbar shows the connection state and provides **Pause**, **Refresh** and
+**Copy JSON**. The JSON export includes the current redacted snapshot. The
+inspector labels detail unavailable when an older monitor omits it.
+
+## Inspect a Flutter task
+
+Use a debug Flutter app with these three direct dependencies.
 
 ```yaml
 dependencies:
+  flutter:
+    sdk: flutter
   levit_flutter: ^0.1.0
   levit_devtools: ^0.1.0
+  levit_monitor: ^0.1.0
 ```
 
-Attach in `main()` before `runApp` (automatically a no-op in `--release` builds):
+Use this as `lib/main.dart`. The VM Service connection supplies the inspector, and the task bridge sends progress and completion events to it. Attach both before creating controllers.
 
 ```dart
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:levit_devtools/levit_devtools.dart';
 import 'package:levit_flutter/levit_flutter.dart';
+import 'package:levit_flutter/tasks.dart';
+import 'package:levit_monitor/levit_monitor.dart';
 
 Future<void> main() async {
-  Levit.enableAutoLinking();
-  await LevitDevTools.attach();
-  runApp(const MyApp());
+  WidgetsFlutterBinding.ensureInitialized();
+  if (kDebugMode) {
+    await LevitDevTools.attach();
+    LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);
+  }
+  runApp(MaterialApp(
+    home: LScopedView<ReportController>.put(
+      ReportController.new,
+      builder: (_, controller) => Scaffold(
+        body: Center(
+          child: FilledButton(
+            onPressed: controller.prepare,
+            child: const Text('Prepare report'),
+          ),
+        ),
+      ),
+    ),
+  ));
+}
+
+class ReportController extends LevitController with LevitTasksMixin {
+  Future<void> prepare() => runJoin<void>('prepare-report', (task) async {
+    task.reportProgress(0.5);
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    task.throwIfCancelled();
+    task.reportProgress(1);
+  });
 }
 ```
 
-Then open **Flutter DevTools** and select the **levit_devtools** tab.
+Run the app in debug mode and tap **Prepare report**. Open Flutter DevTools using the link printed by Flutter. In **DevTools Extensions**, enable **levit_devtools** if prompted. Open its **Tasks** tab, select the group containing **prepare-report**, and select that execution. The row reads **prepare-report succeeded · 100%**. Expand the two progress events in **Task history** to see the reported values of 0.5 and 1. You can open the tab after the task finishes while the app is still running.
+
+For a Dart VM session, run `dart --enable-vm-service example/example.dart` from this package in a terminal. The Dart example runs the same task and keeps the session open until you press Enter. At shutdown it detaches the task bridge before detaching the monitor.
 
 ## Composing with Other Transports
 

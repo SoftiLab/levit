@@ -10,7 +10,7 @@ void main() {
       // Initial state (Idle)
       expect(statusLx.isIdle, isTrue);
       expect(statusLx.isLoading, isFalse);
-      expect(statusLx.hasValue, isFalse);
+      expect(statusLx.isSuccess, isFalse);
       expect(statusLx.isError, isFalse);
       expect(statusLx.valueOrNull, isNull);
       expect(statusLx.errorOrNull, isNull);
@@ -24,7 +24,6 @@ void main() {
       // Transition to Success
       statusLx.value = const LxSuccess(42);
       expect(statusLx.isLoading, isFalse);
-      expect(statusLx.hasValue, isTrue);
       expect(statusLx.isSuccess, isTrue);
       expect(statusLx.valueOrNull, 42);
       expect(statusLx.lastValue, 42);
@@ -32,7 +31,7 @@ void main() {
       // Transition to Error
       final error = Exception('oops');
       statusLx.value = LxError(error, StackTrace.empty, 42);
-      expect(statusLx.hasValue, isFalse);
+      expect(statusLx.isSuccess, isFalse);
       expect(statusLx.isError, isTrue);
       expect(statusLx.errorOrNull, error);
       expect(statusLx.valueOrNull, isNull);

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter_core/levit_flutter_core.dart';
 
+import 'paired_timing.dart';
+
 class _TestController extends LevitController {
   final int id;
   _TestController(this.id);
@@ -47,27 +49,58 @@ void main() {
     });
 
     testWidgets('Churn - 200 mount/unmount LScope cycles', (tester) async {
-      print('[Description] Tests LScope mount/unmount performance.');
-      const cycles = 200;
-
-      final sw = Stopwatch()..start();
-      for (var i = 0; i < cycles; i++) {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: LScope(
-              configure: (context) => _TestController(i),
-              child: const Text('Scoped'),
-            ),
-          ),
-        );
-        await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
-      }
-      sw.stop();
-
-      final opsPerMs = cycles / sw.elapsedMilliseconds;
       print(
-        'LScope Churn: $cycles mount/unmount cycles in ${sw.elapsedMilliseconds}ms (${opsPerMs.toStringAsFixed(1)} ops/ms)',
+        '[Description] Mounts an LScope that registers a controller, then unmounts it.',
+      );
+      const cycles = 200;
+      var id = 0;
+
+      final timing = await timePaired(
+        cycles: cycles,
+        levit: () async {
+          final next = id++;
+          await tester.pumpWidget(
+            MaterialApp(
+              home: LScope(
+                configure: (scope) => scope.put(() => _TestController(next)),
+                child: const Text('Scoped'),
+              ),
+            ),
+          );
+          await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+        },
+        baseline: () async {
+          await tester.pumpWidget(const MaterialApp(home: _OwningState()));
+          await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+        },
+      );
+
+      print(
+        'LScope Churn: $cycles mount/unmount cycles in ${timing.levit.inMilliseconds}ms',
+      );
+      print(
+        'Baseline StatefulWidget owning a ChangeNotifier: $cycles mount/unmount cycles in ${timing.baseline.inMilliseconds}ms',
       );
     });
   });
+}
+
+// Baseline owner: a State that creates and disposes a ChangeNotifier.
+class _OwningState extends StatefulWidget {
+  const _OwningState();
+  @override
+  State<_OwningState> createState() => _OwningStateState();
+}
+
+class _OwningStateState extends State<_OwningState> {
+  final _notifier = ValueNotifier(0);
+
+  @override
+  void dispose() {
+    _notifier.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('Scoped');
 }

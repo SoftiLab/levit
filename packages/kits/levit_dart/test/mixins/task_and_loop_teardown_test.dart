@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:levit_dart/levit_dart.dart';
+import 'package:levit_dart/utilities.dart';
 import 'package:levit_dart/tasks.dart';
 import 'package:test/test.dart';
 

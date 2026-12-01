@@ -1,3 +1,6 @@
+import 'dart:async';
+
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter_core/levit_flutter_core.dart';
@@ -11,9 +14,93 @@ final _openAsyncDetailsKey = UniqueKey();
 final _popAsyncDetailsKey = UniqueKey();
 final _replaceAsyncRouteKey = UniqueKey();
 
+LxReactive<LRouteVisibility> _requireVisibility(
+  LxReactive<LRouteVisibility>? visibility,
+) =>
+    visibility ?? fail('Expected the route scope to expose its visibility.');
+
 void main() {
   setUp(() async {
     await Levit.reset(force: true);
+  });
+
+  for (final asyncRoute in [false, true]) {
+    final label = asyncRoute ? 'LAsyncRouteScope' : 'LRouteScope';
+    testWidgets(
+        '$label keeps its visibility through scope replacement and closes it on unmount',
+        (tester) async {
+      late LevitScope scope;
+      late LxReactive<LRouteVisibility> visible;
+      final child = Builder(builder: (context) {
+        visible = _requireVisibility(LRouteScope.visibilityOf(context));
+        return const SizedBox();
+      });
+      Widget route(int version) => MaterialApp(
+          home: asyncRoute
+              ? LAsyncRouteScope(
+                  args: [version],
+                  configure: (s) async {
+                    scope = s;
+                  },
+                  child: child)
+              : LRouteScope(
+                  args: [version],
+                  configure: (s) {
+                    scope = s;
+                  },
+                  child: child));
+      await tester.pumpWidget(route(1));
+      await tester.pumpAndSettle();
+      final first = visible;
+      final firstScope = scope;
+      final viewKey = first.ownerId?.split(':').last;
+      expect(viewKey, startsWith('$label#'));
+      expect(first.ownerId, 'view:${firstScope.id}:$viewKey');
+      var closed = false;
+      final subscription =
+          first.stream.listen((_) {}, onDone: () => closed = true);
+      addTearDown(subscription.cancel);
+      await tester.pumpWidget(route(2));
+      await tester.pumpAndSettle();
+      expect(scope, isNot(same(firstScope)));
+      expect(visible, same(first));
+      expect(visible.ownerId, 'view:${scope.id}:$viewKey');
+      expect(closed, isFalse);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect(closed, isTrue);
+    });
+  }
+
+  testWidgets(
+      'a failed route initializer keeps visibility available to the error page',
+      (tester) async {
+    final gate = Completer<void>();
+    late LxReactive<LRouteVisibility> loading;
+    late LxReactive<LRouteVisibility> failed;
+    late LevitScope attempted;
+    await tester.pumpWidget(MaterialApp(
+        home: LAsyncRouteScope(
+      configure: (scope) async {
+        attempted = scope;
+        await gate.future;
+        throw StateError('Inspection unavailable');
+      },
+      loading: (context) {
+        loading = _requireVisibility(LAsyncRouteScope.visibilityOf(context));
+        return const SizedBox();
+      },
+      error: (context, error) {
+        failed = _requireVisibility(LAsyncRouteScope.visibilityOf(context));
+        return Text(failed.value.name);
+      },
+      child: const SizedBox(),
+    )));
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(attempted.isDisposed, isTrue);
+    expect(failed, same(loading));
+    expect(find.text('current'), findsOneWidget);
   });
 
   group('LRouteScope', () {
@@ -30,7 +117,8 @@ void main() {
                     builder: (context) {
                       final controller = context.levit.find<TestController>();
                       final route = LRouteScope.routeOf(context);
-                      final visibility = LRouteScope.visibilityOf(context)!;
+                      final visibility =
+                          _requireVisibility(LRouteScope.visibilityOf(context));
 
                       return Column(
                         children: [
@@ -226,7 +314,8 @@ void main() {
                     );
                   },
                   loading: (context) {
-                    final visibility = LAsyncRouteScope.visibilityOf(context)!;
+                    final visibility = _requireVisibility(
+                        LAsyncRouteScope.visibilityOf(context));
                     return LBuilder<LRouteVisibility>(
                       visibility,
                       (value) => Text('loading:${value.name}'),
@@ -236,8 +325,8 @@ void main() {
                     builder: (context) {
                       final controller = context.levit.find<TestController>();
                       final route = LAsyncRouteScope.routeOf(context);
-                      final visibility =
-                          LAsyncRouteScope.visibilityOf(context)!;
+                      final visibility = _requireVisibility(
+                          LAsyncRouteScope.visibilityOf(context));
 
                       return Column(
                         children: [
@@ -410,7 +499,8 @@ class _HomeRoutePage extends StatelessWidget {
       child: Scaffold(
         body: Builder(
           builder: (context) {
-            final visibility = LRouteScope.visibilityOf(context)!;
+            final visibility =
+                _requireVisibility(LRouteScope.visibilityOf(context));
             return Center(
               child: LBuilder<LRouteVisibility>(
                 visibility,
@@ -439,7 +529,8 @@ class _DetailsRoutePage extends StatelessWidget {
       child: Scaffold(
         body: Builder(
           builder: (context) {
-            final visibility = LRouteScope.visibilityOf(context)!;
+            final visibility =
+                _requireVisibility(LRouteScope.visibilityOf(context));
             return Center(
               child: LBuilder<LRouteVisibility>(
                 visibility,
@@ -469,7 +560,8 @@ class _AsyncHomeRoutePage extends StatelessWidget {
       child: Scaffold(
         body: Builder(
           builder: (context) {
-            final visibility = LAsyncRouteScope.visibilityOf(context)!;
+            final visibility =
+                _requireVisibility(LAsyncRouteScope.visibilityOf(context));
             return Center(
               child: LBuilder<LRouteVisibility>(
                 visibility,
@@ -499,7 +591,8 @@ class _AsyncDetailsRoutePage extends StatelessWidget {
       child: Scaffold(
         body: Builder(
           builder: (context) {
-            final visibility = LAsyncRouteScope.visibilityOf(context)!;
+            final visibility =
+                _requireVisibility(LAsyncRouteScope.visibilityOf(context));
             return Center(
               child: LBuilder<LRouteVisibility>(
                 visibility,

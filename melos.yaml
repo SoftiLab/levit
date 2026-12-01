@@ -24,10 +24,14 @@ scripts:
     description: Run analysis and test checks
 
   analyze:
-    run: dart analyze --fatal-infos
-    description: Run static analysis
-    exec:
-      concurrency: 6
+    run: >-
+      dart analyze --fatal-infos . &&
+      dart run scripts/check_source_lints.dart
+    description: Run type-aware analysis and check for new source-only Dart lints
+
+  analyse:
+    run: dart run melos run analyze --no-select
+    description: Run the same Dart analysis as CI
 
   test:
     run: dart test
@@ -55,19 +59,23 @@ scripts:
   test:browser:
     run: >-
       mkdir -p build/browser_contracts &&
+      (cd packages/core/levit_monitor && dart test -p chrome test/event/sensitive_redaction_and_transport_security_test.dart) &&
       (cd packages/kits/levit && dart compile js tool/browser_contract.dart -o ../../../build/browser_contracts/levit.js) &&
       (cd examples/async_catalog && flutter build web --release --no-web-resources-cdn) &&
       (cd examples/task_board && flutter build web --release --no-web-resources-cdn -t lib/save_upload.dart) &&
-      (cd examples/scope_playground && flutter build web --release --no-web-resources-cdn -t lib/session_replacement.dart)
-    description: Compile browser runtime contracts and web examples
+      (cd examples/scope_playground && flutter build web --release --no-web-resources-cdn -t lib/session_replacement.dart) &&
+      (cd examples/field_desk && flutter build web --release --no-web-resources-cdn)
+    description: Test monitor behavior in Chrome and compile the web examples and runtime contracts
 
   test:lints:
     run: dart run scripts/check_lint_plugin.dart
     description: Verify native analyzer plugin in a real local consumer
 
   build:devtools:
-    run: cd packages/tools/levit_devtools_extension && dart run devtools_extensions build_and_copy --source=. --dest=../levit_devtools/extension/devtools
-    description: Build and copy the Flutter DevTools extension web bundle into levit_devtools
+    run: >-
+      cd packages/tools/levit_devtools/levit_devtools_extension &&
+      flutter build web --release --no-tree-shake-icons --no-web-resources-cdn --output=../extension/devtools/build
+    description: Build the DevTools web extension into the levit_devtools package
 
   coverage:
     run: dart run scripts/check_coverage.dart --fail-under=100
@@ -127,4 +135,3 @@ scripts:
     packageFilters:
       noPrivate: true
       fileExists: dartdoc_options.yaml
-sdkPath: .fvm/flutter_sdk

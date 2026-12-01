@@ -94,6 +94,12 @@ enum LevitTaskEventType {
   /// Execution acquired a worker slot and started an attempt.
   started,
 
+  /// The host received the native worker's startup handshake.
+  isolateStarted,
+
+  /// An offload exited or failed to start. Its parent attempt may continue.
+  isolateFinished,
+
   /// Running execution reported a progress update.
   progress,
 
@@ -220,6 +226,7 @@ class LevitTaskMetadata {
 class _LevitTaskCancellation {
   bool _isCancelled = false;
   Completer<void>? _cancelled;
+  void Function(LevitTaskCancellationReason)? _cancelIsolate;
 
   bool get isCancelled => _isCancelled;
   Future<void> get cancelled {
@@ -239,6 +246,7 @@ class _LevitTaskCancellation {
     _isCancelled = true;
     this.reason = reason;
     _cancelled?.complete();
+    _cancelIsolate?.call(reason);
   }
 }
 
@@ -263,6 +271,11 @@ class LevitTaskContext {
   /// Effective absolute deadline for this execution, if any.
   final DateTime? deadline;
   final void Function(double value) _reportProgress;
+  final void Function(LevitTaskEventType, int, Duration?, LevitTaskOutcome?)
+      _reportIsolate;
+  int _isolateSteps = 0;
+  bool _attemptEnded = false;
+  Future<dynamic>? _offload;
 
   LevitTaskContext._({
     required this.taskId,
@@ -272,8 +285,12 @@ class LevitTaskContext {
     this.deadline,
     required _LevitTaskCancellation cancellation,
     required void Function(double value) reportProgress,
+    required void Function(
+            LevitTaskEventType, int, Duration?, LevitTaskOutcome?)
+        reportIsolate,
   })  : _cancellation = cancellation,
-        _reportProgress = reportProgress;
+        _reportProgress = reportProgress,
+        _reportIsolate = reportIsolate;
 
   /// Whether cooperative cancellation has been requested.
   bool get isCancelled => _cancellation.isCancelled;
@@ -295,7 +312,78 @@ class LevitTaskContext {
     }
   }
 
-  /// Reports progress in the inclusive `0.0` to `1.0` range.
+  /// Runs a CPU-bound step in a native isolate using this attempt's worker slot,
+  /// task ID and execution ID. Supply a top-level or static [task] and sendable
+  /// input and result types. On web the returned future fails with [UnsupportedError].
+  ///
+  /// Await each step before starting another. Overlapping steps and calls after
+  /// the attempt callback has returned fail with [StateError]. The engine waits
+  /// for isolate exit before releasing the slot or starting a retry. If the
+  /// callback throws with a step in flight, the engine cancels and drains it.
+  ///
+  /// Isolate progress maps linearly into the inclusive interval from
+  /// [progressStart] to [progressEnd], defaulting to the full task range.
+  /// The bounds must satisfy `0 <= progressStart <= progressEnd <= 1`.
+  /// Cancellation, including a deadline, reaches the isolate cooperatively.
+  Future<T> offload<I, T>(
+    LevitIsolateTask<I, T> task,
+    I input, {
+    double progressStart = 0,
+    double progressEnd = 1,
+  }) {
+    if (_attemptEnded || _offload != null) {
+      return Future.error(StateError(
+          'Offload requires a running attempt with no active isolate step.'));
+    }
+    if (!(0 <= progressStart &&
+        progressStart <= progressEnd &&
+        progressEnd <= 1)) {
+      return Future.error(
+          ArgumentError('Expected 0 <= progressStart <= progressEnd <= 1.'));
+    }
+    final work = _offloadStep(task, input, progressStart, progressEnd);
+    _offload = work;
+    // Keep the original result available both to the caller and to the engine
+    // if the attempt returns while this step is still running.
+    void clear() {
+      _offload = null;
+    }
+
+    work.then<void>((_) => clear(),
+        onError: (Object _, StackTrace __) => clear());
+    return work;
+  }
+
+  Future<T> _offloadStep<I, T>(LevitIsolateTask<I, T> task, I input,
+      double progressStart, double progressEnd) async {
+    throwIfCancelled();
+    final step = ++_isolateSteps;
+    Stopwatch? running;
+    var outcome = LevitTaskOutcome.failed;
+    try {
+      final result = await _runInTaskIsolate(
+          task: task,
+          input: input,
+          context: this,
+          progressStart: progressStart,
+          progressEnd: progressEnd,
+          onStarted: () {
+            running = Stopwatch()..start();
+            _reportIsolate(LevitTaskEventType.isolateStarted, step, null, null);
+          });
+      outcome = LevitTaskOutcome.succeeded;
+      return result;
+    } on LevitTaskCancelledException {
+      outcome = LevitTaskOutcome.cancelled;
+      rethrow;
+    } finally {
+      _reportIsolate(
+          LevitTaskEventType.isolateFinished, step, running?.elapsed, outcome);
+    }
+  }
+
+  /// Reports progress for this execution in the inclusive `0.0` to `1.0` range.
+  /// Pass this method to external work that reports progress asynchronously.
   ///
   /// Throws a [RangeError] if [value] is non-finite or outside `[0.0, 1.0]`,
   /// and throws [LevitTaskCancelledException] if cancellation was requested.
@@ -467,14 +555,14 @@ class LevitTaskEvent {
   /// Stack trace associated with [error], if available.
   final StackTrace? stackTrace;
 
-  /// Whether this execution runs in a spawned `Isolate`.
-  final bool runsInIsolate;
+  /// One-based offload number within this attempt, for isolate transitions.
+  final int? isolateStep;
 
-  /// Compatibility view of [LevitTaskMetadata.debugName].
-  String? get debugName => metadata.debugName;
+  /// Observed worker lifetime, from handshake through exit. Absent for startup failures.
+  final Duration? isolateDuration;
 
-  /// Compatibility alias for [runsInIsolate].
-  bool get runInIsolate => runsInIsolate;
+  /// Outcome of this offload, independently of the parent task's outcome.
+  final LevitTaskOutcome? isolateOutcome;
 
   /// Creates a structured [LevitTaskEvent].
   LevitTaskEvent({
@@ -502,17 +590,13 @@ class LevitTaskEvent {
     this.outcome,
     this.error,
     this.stackTrace,
-    bool? runsInIsolate,
-    bool? runInIsolate,
-    String? debugName,
+    this.isolateStep,
+    this.isolateDuration,
+    this.isolateOutcome,
     DateTime? timestamp,
   })  : executionId = executionId ?? taskId,
         phase = phase ?? _phaseForEvent(type),
-        metadata = metadata ??
-            (debugName == null
-                ? LevitTaskMetadata.none
-                : LevitTaskMetadata(debugName: debugName)),
-        runsInIsolate = runsInIsolate ?? runInIsolate ?? false,
+        metadata = metadata ?? LevitTaskMetadata.none,
         timestamp = timestamp ?? DateTime.now(),
         queuedAt = queuedAt ?? timestamp ?? DateTime.now();
 
@@ -522,6 +606,8 @@ class LevitTaskEvent {
       LevitTaskEventType.coalesced =>
         LevitTaskPhase.queued,
       LevitTaskEventType.started ||
+      LevitTaskEventType.isolateStarted ||
+      LevitTaskEventType.isolateFinished ||
       LevitTaskEventType.progress =>
         LevitTaskPhase.running,
       LevitTaskEventType.retryScheduled => LevitTaskPhase.retryWaiting,
@@ -593,6 +679,71 @@ abstract class LevitTaskMiddleware {
         // Instrumentation is isolated from application work by design.
       }
     }
+  }
+}
+
+/// Bridges task transitions from every engine in this isolate to a monitor.
+///
+/// At application bootstrap call
+/// `LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent)`.
+/// Only execution metadata is published; arguments and results stay local.
+/// {@category Tasks & Concurrency}
+final class LevitTaskTelemetry extends LevitTaskMiddleware {
+  final void Function(
+      {required String namespace,
+      required String name,
+      required Map<String, Object?> attributes}) _emit;
+  const LevitTaskTelemetry._(this._emit);
+
+  /// Installs one bridge. Reattaching replaces its destination.
+  static void attach(
+      {required void Function(
+              {required String namespace,
+              required String name,
+              required Map<String, Object?> attributes})
+          emit}) {
+    LevitTaskMiddleware.add(LevitTaskTelemetry._(emit),
+        token: LevitTaskTelemetry);
+  }
+
+  /// Stops forwarding transitions while leaving other task middleware active.
+  static void detach() => LevitTaskMiddleware.removeByToken(LevitTaskTelemetry);
+
+  @override
+  void onTaskEvent(LevitTaskEvent event) {
+    _emit(namespace: 'levit.tasks', name: 'transition', attributes: {
+      'transition': event.type.name,
+      'isolateActivityVersion': 1,
+      if (event.isolateStep != null) 'isolateStep': event.isolateStep,
+      if (event.isolateDuration != null)
+        'isolateDurationUs': event.isolateDuration!.inMicroseconds,
+      if (event.isolateOutcome != null)
+        'isolateOutcome': event.isolateOutcome!.name,
+      'taskId': event.taskId,
+      'executionId': event.executionId,
+      'ownerPath': event.ownerPath,
+      if (event.groupId != null) 'groupId': event.groupId,
+      if (event.parentGroupId != null) 'parentGroupId': event.parentGroupId,
+      'phase': event.phase.name,
+      'attempt': event.attempt,
+      'maxRetries': event.maxRetries,
+      'timestamp': event.timestamp.toUtc().toIso8601String(),
+      'queuedAt': event.queuedAt.toUtc().toIso8601String(),
+      if (event.startedAt != null)
+        'startedAt': event.startedAt!.toUtc().toIso8601String(),
+      if (event.finishedAt != null)
+        'finishedAt': event.finishedAt!.toUtc().toIso8601String(),
+      if (event.runDuration != null)
+        'runDurationUs': event.runDuration!.inMicroseconds,
+      if (event.queueDuration != null)
+        'queueDurationUs': event.queueDuration!.inMicroseconds,
+      if (event.retryIn != null) 'retryInUs': event.retryIn!.inMicroseconds,
+      if (event.progress != null) 'progress': event.progress,
+      if (event.outcome != null) 'outcome': event.outcome!.name,
+      if (event.skipReason != null) 'skipReason': event.skipReason!.name,
+      if (event.cancellationReason != null)
+        'cancellationReason': event.cancellationReason!.kind.name,
+    });
   }
 }
 

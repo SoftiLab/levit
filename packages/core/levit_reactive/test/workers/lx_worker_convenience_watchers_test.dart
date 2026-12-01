@@ -6,7 +6,7 @@ class TestReactive<T> extends LxVar<T> {
 }
 
 void main() {
-  test('Convenience watchers: isTrue, isFalse, isValue', () {
+  test('value workers match boolean and integer targets', () {
     final boolRx = TestReactive<bool>(false);
     final intRx = TestReactive<int>(0);
 
@@ -14,8 +14,8 @@ void main() {
     var falseCount = 0;
     var valueCount = 0;
 
-    LxWorker.watchTrue(boolRx, () => trueCount++);
-    LxWorker.watchFalse(boolRx, () => falseCount++);
+    LxWorker.watchValue(boolRx, true, () => trueCount++);
+    LxWorker.watchValue(boolRx, false, () => falseCount++);
     LxWorker.watchValue(intRx, 5, () => valueCount++);
 
     boolRx.value = true;

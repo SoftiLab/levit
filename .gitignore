@@ -6,7 +6,8 @@
 # IDE
 .idea/
 *.iml
-.vscode/
+**/.vscode/*
+!/.vscode/tasks.json
 *.swp
 *.swo
 
@@ -39,6 +40,8 @@ coverage_report/
 .temp-docs
 **/doc/api/
 pana_report.md
+.tmp
+
 # Keep only the recurring benchmark and stress reports in Git.
 reports/*
 !reports/benchmark_report.md

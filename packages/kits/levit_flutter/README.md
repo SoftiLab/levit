@@ -3,21 +3,26 @@
 [![Pub Version](https://img.shields.io/pub/v/levit_flutter)](https://pub.dev/packages/levit_flutter)
 [![Platforms](https://img.shields.io/badge/platforms-flutter-blue)](https://pub.dev/packages/levit_flutter)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
-[![codecov](https://codecov.io/gh/atoumbre/levit/graph/badge.svg?token=AESOtS4YPg&flags=levit_flutter)](https://codecov.io/github/atoumbre/levit)
+[![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=O8WLU54V7O&flags=levit_flutter)](https://codecov.io/gh/softilab/levit)
 
 ## Purpose & Scope
 
+**State, dependency lifetime, and cancellable async work in one runtime for Flutter—with zero code generation.**
+
 `levit_flutter` is the recommended single import for Flutter applications using
-Levit. It composes `levit_flutter_core`, `levit_dart`, and Flutter-specific
-helpers behind one entry point while keeping `levit_monitor` opt-in.
+Levit. Mount scopes for your app, features, or screens so reactive state,
+external resources, and background tasks drain and dispose cleanly in reverse
+order when routes or subtrees close. Runtime telemetry (`levit_monitor`) stays
+strictly opt-in.
 
 ## What's Included
 
 | Entry point | Provides |
 | :-- | :-- |
-| `package:levit_flutter/levit_flutter.dart` | Scopes (`LScope`, `LAsyncScope`, `LRouteScope`, `LevitScopeLifecycleController`), views & builders (`LWatch`, `LBuilder`, `LSelectorBuilder`, `LStatusBuilder`, `LView`, `LScopedView`), `asValueListenable()`, `showLevitDialog` / `showLevitModalBottomSheet`, `LevitAppLifecycleMixin`, `LevitLoopLifecycleMixin`, plus the full `levit_dart` runtime (`LevitController`, `LevitStore`, reactives, `LevitAsyncMap`, task/time/selection/loop mixins). |
-| `package:levit_flutter/tasks.dart` | Advanced task orchestration types: `LevitTaskGroup`, `LevitRetryPolicy`, `LevitTaskMiddleware`, and `LevitTaskTracker`. |
-| `package:levit_flutter/levit_testing.dart` | `LevitTestScope` for isolated store overrides, async tracking, and awaited teardown in tests. |
+| `package:levit_flutter/levit_flutter.dart` | Scopes, controllers, stores, reactive state, `lx*` shorthands (`lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`, `lxValueListenable`), `LevitTasksMixin`, `LevitReactiveTasksMixin`, and `LevitRetryPolicy`. Adds scope widgets, reactive views and builders, scoped overlays, `asValueListenable()`, and `LevitAppLifecycleMixin`. |
+| `package:levit_flutter/utilities.dart` | Keyed queries (`lxAsyncMap`, `LevitAsyncMap`, `LevitAsyncMapEntry`), managed loops (`LevitLoopEngine`, `LevitLoopService`, `LevitLoopMixin`), and timers (`LevitTimeMixin`, `LevitCountdown`). Includes `LevitLoopLifecycleMixin` for pausing and resuming loops with the app. |
+| `package:levit_flutter/tasks.dart` | Standalone `LevitTaskEngine`, groups, isolates, caching, middleware, telemetry, and history (`LevitTaskTracker`, `LevitTaskExecutionSummary`). |
+| `package:levit_flutter/levit_testing.dart` | Default kit plus `LevitTestScope` for isolated overrides, async tracking, and awaited teardown. The harness initializes the Flutter disposal adapter. |
 
 ## Getting Started
 
@@ -32,6 +37,8 @@ import 'package:levit_flutter/levit_flutter.dart';
 
 class CounterController extends LevitController {
   final count = 0.lx;
+  late final doubled = lxComputed(() => count() * 2);
+
   void increment() => count.value++;
 }
 
@@ -42,10 +49,13 @@ class CounterPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return LScopedView.put(
       CounterController.new,
-      // autoWatch is true by default — read reactives directly; no outer LWatch.
+      autoWatch: false,
       builder: (context, controller) => Scaffold(
+        appBar: AppBar(title: const Text('Counter')),
         body: Center(
-          child: Text('Count: ${controller.count()}'),
+          child: LWatch(
+            () => Text('${controller.count()} × 2 = ${controller.doubled()}'),
+          ),
         ),
         floatingActionButton: FloatingActionButton(
           onPressed: controller.increment,
@@ -56,11 +66,12 @@ class CounterPage extends StatelessWidget {
   }
 }
 
-void main() {
-  Levit.enableAutoLinking();
-  runApp(const MaterialApp(home: CounterPage()));
-}
+void main() => runApp(const MaterialApp(home: CounterPage()));
 ```
+
+Auto-linking is enabled by default—`count` closes automatically when `CounterPage`
+leaves the tree, and `lxComputed` registers `doubled` for cleanup too. Use
+`own(...)` for external disposables such as `TextEditingController` or timers.
 
 ## Overlays & Subtree Lifecycle
 
@@ -95,13 +106,14 @@ for searchable pagination, retained results, and optimistic updates with rollbac
 
 ## Borrowing ValueListenable Interoperability
 
-Use `source.asValueListenable()` when a Flutter API expects a `ValueListenable<T>`.
-Create and own the adapter outside `build`:
+Use `lxValueListenable(source)` (or `source.asValueListenable()` with `own`)
+when a Flutter API expects a `ValueListenable<T>`. Always create the adapter
+once on the controller rather than inside `build`:
 
 ```dart
 class CounterController extends LevitController {
-  late final count = own(0.lx);
-  late final display = own(count.asValueListenable());
+  final count = 0.lx;
+  late final display = lxValueListenable(count);
 }
 
 ValueListenableBuilder<int>(
@@ -119,12 +131,19 @@ ValueListenableBuilder<int>(
   from `example/` for a feature-owned countdown rendered through
   `ValueListenableBuilder`.
 
+## Companion Tooling
+
+- [`levit_devtools`](https://pub.dev/packages/levit_devtools) — read-only Flutter DevTools tab over Dart VM Service.
+- [`levit_lints`](https://pub.dev/packages/levit_lints) — native Dart 3.10+ analyzer plugin with 10 lifecycle and scoping rules.
+- [`levit_mcp`](https://pub.dev/packages/levit_mcp) — read-only live runtime MCP server for AI coding agents.
+- [`levit_monitor`](https://pub.dev/packages/levit_monitor) — opt-in runtime telemetry, redaction, and custom transports.
+
 ## Design Principles
 
 - **Widget-tree ownership:** scopes and controller lifecycles align with mount/unmount.
 - **Fine-grained rebuilds:** reactive reads drive focused subtree updates.
 - **Thin kit composition:** runtime semantics stay in core packages with explicit boundaries.
 
-Start with [scopes → owners → state → widgets](https://github.com/softilab/levit/blob/main/docs/ONBOARDING.md)
-and [advanced documentation](https://github.com/softilab/levit/blob/main/docs/ADVANCED.md).
+Start with [Getting Started](https://github.com/softilab/levit/blob/main/docs/ONBOARDING.md)
+and [Advanced Recipes](https://github.com/softilab/levit/blob/main/docs/ADVANCED.md).
 The runtime requires Flutter 3.16.0+ (Dart 3.2.0+). We recommend Flutter 3.38.1+ for new apps using all Levit tools.

@@ -3,9 +3,9 @@ part of '../levit_flutter_core.dart';
 /// Gateway for resolving and registering dependencies from a [BuildContext].
 ///
 /// Accessed via `context.levit`. Proxies calls to the nearest [LScope] in the
-/// widget tree (without subscribing the widget to rebuilds); if no widget scope
-/// is present, falls back to [Levit.currentScope] (the active zone scope, or
-/// the root scope).
+/// widget tree without subscribing the widget to rebuilds. Register shared
+/// dependencies in the owning scope’s configure callback. When there is no
+/// widget scope, lookup uses [Levit.currentScope] (the active zone or root scope).
 ///
 /// ```dart
 /// @override
@@ -153,20 +153,6 @@ class LevitContext {
       permanent: permanent,
       isFactory: isFactory,
     );
-  }
-
-  /// Resolves the dependency, or registers it via [builder] if not found.
-  S putOrFind<S>(S Function() builder, {Object? tag, bool permanent = false}) {
-    final scope = _ScopeProvider.of(_context);
-    if (scope != null) {
-      final instance = scope.findOrNull<S>(tag: tag);
-      if (instance != null) return instance;
-      return scope.put<S>(builder, tag: tag, permanent: permanent);
-    }
-
-    final instance = Levit.findOrNull<S>(tag: tag);
-    if (instance != null) return instance;
-    return Levit.put<S>(builder, tag: tag, permanent: permanent);
   }
 }
 

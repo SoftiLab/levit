@@ -85,24 +85,24 @@ LevitTaskCachePolicy<int> get _cachePolicy => LevitTaskCachePolicy<int>(
     );
 
 void main() {
-  test('engine validates configuration and compatibility event accessors', () {
+  test('engine validates configuration and exposes event metadata', () {
     expect(() => LevitTaskEngine(maxConcurrent: 0), throwsRangeError);
     final engine = LevitTaskEngine(maxConcurrent: 1);
     expect(engine.maxConcurrent, 1);
     expect(() => engine.maxConcurrent = 0, throwsRangeError);
 
     final event = LevitTaskEvent(
-      type: LevitTaskEventType.started,
+      type: LevitTaskEventType.isolateStarted,
       taskId: 'task',
-      debugName: 'compatibility',
-      runInIsolate: true,
+      metadata: const LevitTaskMetadata(debugName: 'export'),
+      isolateStep: 2,
     );
-    expect(event.debugName, 'compatibility');
-    expect(event.runInIsolate, isTrue);
+    expect(event.metadata.debugName, 'export');
+    expect(event.isolateStep, 2);
     expect(LevitTaskConflictException('task').toString(), contains('"task"'));
   });
 
-  test('submission validates retry settings and progress', () {
+  test('submission validates retry settings', () {
     final engine = LevitTaskEngine(maxConcurrent: 1);
 
     expect(
@@ -132,7 +132,6 @@ void main() {
       ),
       throwsArgumentError,
     );
-    expect(() => engine.updateProgress('task', double.nan), throwsRangeError);
   });
 
   test('isolate context exposes state and validates progress', () async {

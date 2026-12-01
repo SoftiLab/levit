@@ -1,12 +1,12 @@
 import 'dart:math';
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
+import 'package:levit_flutter/utilities.dart';
 
 /// Runs the `levit_flutter` example application.
 void main() {
-  // Auto-linking ensures controller-owned reactives are disposed with controller lifecycle.
-  Levit.enableAutoLinking();
   runApp(const MyApp());
 }
 
@@ -58,7 +58,15 @@ class CircleData {
 
 /// A controller that simulates and renders a set of animated circles.
 class CircleController extends LevitController
-    with LevitLoopMixin, LevitLoopLifecycleMixin, LevitSelectionMixin<String> {
+    with LevitLoopMixin, LevitLoopLifecycleMixin {
+  /// IDs of the circles selected on the canvas.
+  final selectedIds = LxSet<String>().named('selectedIds');
+
+  /// Toggles a circle in the selection.
+  void toggleSelection(String id) {
+    if (!selectedIds.remove(id)) selectedIds.add(id);
+  }
+
   /// The active circles in the simulation.
   final circles = LxList<CircleData>().named('circles');
 
@@ -74,7 +82,6 @@ class CircleController extends LevitController
   @override
   void onInit() {
     super.onInit();
-    own(circles);
 
     // Spawn loop adds circles while canvas bounds are known.
     loopEngine.startLoop('spawn', () async {
@@ -149,7 +156,7 @@ class CircleController extends LevitController
 
     if (toRemove.isNotEmpty) {
       for (final c in toRemove) {
-        deselect(c.id);
+        selectedIds.remove(c.id);
         c.dispose();
       }
       circles.removeWhere((c) => toRemove.contains(c));
@@ -224,7 +231,7 @@ class CircleCanvasPage extends LScopedView<CircleController> {
         backgroundColor: Colors.transparent,
         actions: [
           Text(
-            'Selected: ${controller.selectionCount}',
+            'Selected: ${controller.selectedIds.length}',
             style: TextStyle(fontSize: 16),
           ),
           SizedBox(width: 8),
@@ -287,7 +294,7 @@ class _AnimatedCircle extends LView<CircleController> {
         builder: (context, value, child) =>
             Opacity(opacity: value, child: child),
         child: GestureDetector(
-          onTap: () => controller.toggle(data.id),
+          onTap: () => controller.toggleSelection(data.id),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
             width: data.radius.value * 2,
@@ -303,10 +310,10 @@ class _AnimatedCircle extends LView<CircleController> {
                 ),
               ],
               border: Border.all(
-                color: controller.isSelected(data.id)
+                color: controller.selectedIds.contains(data.id)
                     ? Colors.white
                     : Colors.white30,
-                width: controller.isSelected(data.id) ? 4.0 : 1.5,
+                width: controller.selectedIds.contains(data.id) ? 4.0 : 1.5,
               ),
             ),
           ),

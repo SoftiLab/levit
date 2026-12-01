@@ -302,12 +302,16 @@ void main() {
       final c1 = Completer();
       final c2 = Completer();
 
-      controller.runTask((_) => c1.future, id: 't1', weight: 1.0);
+      final reporter1 = Completer<void Function(double)>();
+      controller.runTask((ctx) {
+        reporter1.complete(ctx.reportProgress);
+        return c1.future;
+      }, id: 't1', weight: 1.0);
       controller.runTask((_) => c2.future, id: 't2', weight: 1.0);
 
       expect(controller.totalProgress.value, 0.0);
 
-      controller.updateTaskProgress('t1', 0.5);
+      (await reporter1.future)(0.5);
       expect(controller.totalProgress.value, 0.25);
 
       c1.complete();

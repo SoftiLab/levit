@@ -110,6 +110,32 @@ void main() {
   );
 
   testWidgets(
+      'switching between one and several reads preserves view identity on removal',
+      (tester) async {
+    final expanded = false.lx;
+    final progress = 0.0.lx.named('progress');
+    final removedBy = <int?>[];
+    Lx.addMiddleware(_RecordingListenerMiddleware(
+      onStop: (_) {},
+      onContext: (context) => removedBy.add(context?.id),
+    ));
+    await tester.pumpWidget(LWatch(() {
+      if (expanded()) {
+        return Text('${progress()}', textDirection: TextDirection.ltr);
+      }
+      return const SizedBox.shrink();
+    }));
+    expanded.value = true;
+    await tester.pump();
+    expanded.value = false;
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(removedBy.length, greaterThanOrEqualTo(3));
+    expect(removedBy, everyElement(isNotNull));
+    expect(removedBy.toSet(), hasLength(1));
+  });
+
+  testWidgets(
     'LSelectorBuilder skips rebuilds when selected value stays equal',
     (tester) async {
       final count = 1.lx;
@@ -137,8 +163,9 @@ void main() {
 }
 
 class _RecordingListenerMiddleware extends LevitReactiveMiddleware {
-  _RecordingListenerMiddleware({required this.onStop});
+  _RecordingListenerMiddleware({required this.onStop, this.onContext});
   final void Function(String? name) onStop;
+  final void Function(LxListenerContext?)? onContext;
 
   @override
   void Function(LxReactive reactive, LxListenerContext? context)?
@@ -146,5 +173,8 @@ class _RecordingListenerMiddleware extends LevitReactiveMiddleware {
 
   @override
   void Function(LxReactive reactive, LxListenerContext? context)?
-      get stoppedListening => (rx, ctx) => onStop(rx.name);
+      get stoppedListening => (rx, ctx) {
+            onStop(rx.name);
+            onContext?.call(ctx);
+          };
 }

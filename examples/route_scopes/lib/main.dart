@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 
 void main() {
-  Levit.enableAutoLinking();
   runApp(
     LScope.put(() => RouteJournalController(), child: const RouteScopesApp()),
   );
@@ -37,7 +36,6 @@ class RouteJournalController extends LevitController {
   @override
   void onInit() {
     super.onInit();
-    own(entries);
     log('App ready');
   }
 
@@ -60,12 +58,6 @@ class RouteCounterController extends LevitController {
     required this.summary,
     required this.onClosed,
   });
-
-  @override
-  void onInit() {
-    super.onInit();
-    own(count);
-  }
 
   void increment() {
     count.value++;

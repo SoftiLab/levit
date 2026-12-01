@@ -91,17 +91,18 @@ void main() {
     test('onTaskError setter reconfigures an existing task engine', () async {
       final errors = <Object>[];
 
-      controller.taskEngine;
+      final engine = controller.taskEngine;
       controller.onTaskError = (error, _) => errors.add(error);
 
       await expectLater(
-        controller.runTask((_) => throw StateError('configured'), id: 'err'),
+        engine.schedule<void>((_) => throw StateError('configured'), id: 'err'),
         throwsA(isA<StateError>()),
       );
 
       controller.onTaskError = null;
 
       expect(controller.onTaskError, isNull);
+      expect(engine.onTaskError, isNull);
       expect(errors.single, isA<StateError>());
     });
 
@@ -162,18 +163,26 @@ void main() {
 
       expect(controller.totalProgress.value, 0.0);
 
-      controller.runTask((_) => c1.future, id: 't1', weight: 1.0);
-      controller.runTask((_) => c2.future, id: 't2', weight: 4.0);
+      final reporter1 = Completer<void Function(double)>();
+      controller.runTask((ctx) {
+        reporter1.complete(ctx.reportProgress);
+        return c1.future;
+      }, id: 't1', weight: 1.0);
+      final reporter2 = Completer<void Function(double)>();
+      controller.runTask((ctx) {
+        reporter2.complete(ctx.reportProgress);
+        return c2.future;
+      }, id: 't2', weight: 4.0);
 
       expect(controller.totalProgress.value, 0.0);
 
-      controller.updateTaskProgress('t1', 1.0); // 1.0 * 1.0 = 1.0
+      (await reporter1.future)(1.0); // 1.0 * 1.0 = 1.0
       expect(controller.totalProgress.value, 1.0 / 5.0);
 
-      controller.updateTaskProgress('t2', 0.5); // 0.5 * 4.0 = 2.0
+      c1.complete();
+      (await reporter2.future)(0.5); // 0.5 * 4.0 = 2.0
       expect(controller.totalProgress.value, (1.0 + 2.0) / 5.0);
 
-      c1.complete();
       c2.complete();
       await Future.delayed(Duration.zero);
       expect(controller.totalProgress.value, 1.0);

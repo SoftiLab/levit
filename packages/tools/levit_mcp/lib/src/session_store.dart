@@ -30,6 +30,9 @@ final class LevitMcpSession {
   /// Bounded redacted shadow state reconstructed from incoming events.
   final LevitStateSnapshot snapshot;
 
+  /// Conditional watches retained for this producer session by this MCP server.
+  late final watchList = LevitWatchList(sessionId);
+
   // Bounded ring of recent error envelopes (`reactive_error` or error logs).
   final ListQueue<Map<String, dynamic>> _recentErrors = ListQueue();
 
@@ -51,10 +54,13 @@ final class LevitMcpSession {
     this.maxRecentErrors = 50,
   }) : createdAt = now,
        lastActivityAt = now,
-       snapshot = LevitStateSnapshot(
-         maxEvents: historyCapacity,
-         maxVariables: maxVariables,
-       );
+       snapshot =
+           LevitStateSnapshot(
+               maxEvents: historyCapacity,
+               maxVariables: maxVariables,
+             )
+             ..supportsInspection = false
+             ..supportsReactiveDetails = false;
 
   /// Unmodifiable view of recent error summaries for this session.
   List<Map<String, dynamic>> get recentErrors =>
@@ -187,7 +193,15 @@ final class LevitSessionStore {
     String? appId,
   }) {
     final session = openSession(sessionId, appId: appId);
+    final seq = envelope.data['seq'];
+    if (seq is int && seq <= session.snapshot.lastSeq) return session;
     session.snapshot.applyEnvelope(envelope);
+    if (envelope.type == 'snapshot') {
+      session.watchList.reconcile(session.snapshot);
+    }
+    if (seq is int && envelope.data['sessionId'] == sessionId) {
+      session.watchList.observe(envelope);
+    }
     session.eventCount++;
     session.lastActivityAt = _clock();
 

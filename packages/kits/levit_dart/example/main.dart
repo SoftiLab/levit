@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:levit_dart/levit_dart.dart';
+import 'package:levit_dart/utilities.dart';
 
 // -----------------------------------------------------------------------------
 // Controller Implementations
@@ -7,8 +8,9 @@ import 'package:levit_dart/levit_dart.dart';
 
 class TaskExampleController extends LevitController with LevitTasksMixin {}
 
-class SelectionExampleController<T> extends LevitController
-    with LevitSelectionMixin<T> {}
+class SelectionExampleController<T> extends LevitController {
+  final selectedItems = LxSet<T>().named('selectedItems');
+}
 
 class TimeExampleController extends LevitController with LevitTimeMixin {}
 
@@ -17,9 +19,8 @@ class LoopExampleController extends LevitController with LevitLoopMixin {}
 /// A comprehensive example demonstrating the high-level utility mixins
 /// provided by the `levit_dart` package.
 void main() async {
-  Levit.enableAutoLinking();
-  // Example runs in an isolated root scope and disposes it at the end.
-  final scope = LevitScope.root();
+  // Example runs in an isolated scope and disposes it at the end.
+  final scope = Levit.createScope('example');
 
   print('--- Levit Dart Example ---');
 
@@ -47,18 +48,19 @@ void main() async {
   );
   print('Result: $result');
 
-  print('\n2. SelectionMixin Demo - Multi-selection');
+  print('\n2. Multi-selection with a reactive set');
   final selectionController = scope.put(
     () => SelectionExampleController<String>(),
   );
 
-  selectionController.select('Apple');
-  selectionController.select('Banana');
+  selectionController.selectedItems.add('Apple');
+  selectionController.selectedItems.add('Banana');
   print('Selected items: ${selectionController.selectedItems.value}');
-  print('Is "Apple" selected? ${selectionController.isSelected('Apple')}');
+  print(
+      'Is "Apple" selected? ${selectionController.selectedItems.contains('Apple')}');
 
-  selectionController.toggle('Banana');
-  print('After toggling "Banana": ${selectionController.selectedItems.value}');
+  selectionController.selectedItems.remove('Banana');
+  print('After removing "Banana": ${selectionController.selectedItems.value}');
 
   print('\n3. TimeMixin Demo - Debouncing');
   final timeController = scope.put(() => TimeExampleController());

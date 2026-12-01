@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:levit_dart/levit_dart.dart';
+import 'package:levit_dart/utilities.dart';
 import 'package:test/test.dart';
 
 import 'task_group_acceptance_test.dart' show ReactiveTaskOwner;
@@ -13,7 +14,8 @@ void main() {
       final query = LevitAsyncMap<int, int>((_, __) => ++generation);
       expect(query.peek(1), isNull);
       await query.refresh(1);
-      final handle = query.peek(1)!;
+      final handle =
+          query.peek(1) ?? fail('Expected refresh to create entry 1');
       expect(query.keys, [1]);
       expect(await query.invalidate(2), isFalse);
       void listener() {}

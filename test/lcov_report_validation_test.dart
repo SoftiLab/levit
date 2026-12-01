@@ -89,4 +89,41 @@ end_of_record
       expect(coverage.findCoverageIgnoreFiles(directory), [source.path]);
     });
   }
+
+  test('skips publish_to: none packages unless explicitly selected', () {
+    final publicPkg = Directory('${directory.path}/packages/public_pkg')
+      ..createSync(recursive: true);
+    File(
+      '${publicPkg.path}/pubspec.yaml',
+    ).writeAsStringSync('name: public_pkg\n');
+
+    final privatePkg = Directory('${directory.path}/packages/private_pkg')
+      ..createSync(recursive: true);
+    File(
+      '${privatePkg.path}/pubspec.yaml',
+    ).writeAsStringSync('name: private_pkg\npublish_to: none\n');
+
+    final defaultPackages = coverage.discoverPackages(directory, [
+      'packages',
+    ], null);
+    expect(defaultPackages.map((d) => d.path), [publicPkg.path]);
+
+    final selectedPrivate = coverage.discoverPackages(
+      directory,
+      ['packages'],
+      {'private_pkg'},
+    );
+    expect(selectedPrivate.map((d) => d.path), [privatePkg.path]);
+
+    final allPackages = coverage.discoverPackages(
+      directory,
+      ['packages'],
+      null,
+      includePrivate: true,
+    );
+    expect(
+      allPackages.map((d) => d.path),
+      unorderedEquals([publicPkg.path, privatePkg.path]),
+    );
+  });
 }

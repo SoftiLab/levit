@@ -58,7 +58,7 @@ void main() {
   test('worker conveniences retain asynchronous completion', () async {
     final source = false.lx;
     final gate = Completer<void>();
-    final worker = LxWorker.watchTrue(source, () => gate.future);
+    final worker = LxWorker.watchValue(source, true, () => gate.future);
     source.value = true;
     var done = false;
     final closing = worker.close().then((_) => done = true);

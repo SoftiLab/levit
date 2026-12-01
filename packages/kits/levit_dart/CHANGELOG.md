@@ -1,5 +1,11 @@
 ## 0.1.0
 
+- **Breaking:** Remove `LevitTaskEvent.runsInIsolate`. Track native work with `isolateStarted` and `isolateFinished`. All three isolate scheduling helpers now delegate to `ctx.offload`.
+- Add `LevitTaskContext.offload` for native isolate steps with attempt-scoped cancellation, mapped progress, and awaited teardown.
+
+- **Breaking** Import `package:levit_dart/utilities.dart` for keyed async maps, managed loops, timers, and countdowns.
+
+- **Breaking** Report progress through the task context, read event labels from metadata, and keep selection in a controller-owned `LxSet`.
 - **Breaking:** Requires Dart 3.2+.
 - Add structured task workflows with `LevitTaskGroup` (`taskGroup.runGroup`), inherited absolute deadlines, `LevitRetryPolicy`, `taskEngine.taskTree`, conflict-policy shorthand helpers (`runLatest`, `runDrop`, `runQueued`, `runJoin`, `runCoalesceLatest`) on `LevitTasksMixin` and `LevitReactiveTasksMixin`, and a default `maxPending` cap of `256`.
 - Add `LevitAsyncMap` for observed keyed loads, freshness-aware fetches, and bounded inactive eviction with observer/in-flight pinning.

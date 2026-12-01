@@ -5,11 +5,16 @@
     "language": "en",
     // words - list of words to be always considered correct
     "words": [
+        "Sembast",
+        "Roboto",
+        "analyse",
         "argb",
-        "atoumbre",
+        "softilab",
+        "autofocus",
         "backgrounding",
         "bluefireteam",
         "cancelables",
+        "canvaskit",
         "codebases",
         "codegen",
         "computeds",
@@ -19,6 +24,7 @@
         "devs",
         "entrancy",
         "expando",
+        "Firestore",
         "fvmrc",
         "GETX",
         "gifs",
@@ -43,6 +49,7 @@
         "reactives",
         "recomputations",
         "reflectee",
+        "resizer",
         "rethrown",
         "Riverpod",
         "runtimes",
@@ -99,7 +106,11 @@
         "backpressure",
         "onclose",
         "hotspot",
-        "reconnectable"
+        "Preact",
+        "reconnectable",
+        "firestore",
+        "retrywaiting",
+        "timedout"
     ],
     // flagWords - list of words to be always considered incorrect
     // This is useful for offensive words and common spelling errors.

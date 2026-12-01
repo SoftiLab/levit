@@ -26,7 +26,7 @@ sealed class LevitMonitorEvent {
         seq = sequence ?? _nextSeq++;
 
   static int _nextSeq = 0;
-  late final String _timestampJson = timestamp.toIso8601String();
+  late final String _timestampJson = formatIsoTimestamp(timestamp);
   Map<String, dynamic>? _captureFields;
 
   /// Converts the event metadata into a standard JSON-encodable map.
@@ -75,63 +75,12 @@ sealed class LevitMonitorEvent {
     }
     try {
       if (value is Map || value is Iterable) {
-        final buffer = StringBuffer();
-        _writeRedactedString(buffer, value);
-        return buffer.toString();
+        return _Preview().capture(value).value.toString();
       }
       return value.toString();
     } catch (_) {
       return '<unprintable>';
     }
-  }
-
-  static void _writeRedactedString(
-    StringBuffer out,
-    dynamic value, {
-    int depth = 0,
-  }) {
-    if (value == null) {
-      out.write('null');
-      return;
-    }
-    if (value is LxReactive && value.isSensitive) {
-      out.write(LevitMonitor.obfuscate(value));
-      return;
-    }
-    if (depth >= 16) {
-      out.write(value);
-      return;
-    }
-    if (value is Map) {
-      out.write('{');
-      var first = true;
-      for (final entry in value.entries) {
-        if (!first) out.write(', ');
-        first = false;
-        final key = entry.key;
-        if (key is LxReactive && key.isSensitive) {
-          out.write(LevitMonitor.obfuscate(key));
-        } else {
-          out.write(key);
-        }
-        out.write(': ');
-        _writeRedactedString(out, entry.value, depth: depth + 1);
-      }
-      out.write('}');
-      return;
-    }
-    if (value is Iterable) {
-      out.write('[');
-      var first = true;
-      for (final item in value) {
-        if (!first) out.write(', ');
-        first = false;
-        _writeRedactedString(out, item, depth: depth + 1);
-      }
-      out.write(']');
-      return;
-    }
-    out.write(value);
   }
 
   static dynamic _redactNested(dynamic value, {int depth = 0}) {
@@ -196,13 +145,16 @@ class LevitReactiveInitEvent extends LevitReactiveEvent {
   /// Creates a reactive initialization event.
   LevitReactiveInitEvent({required super.sessionId, required super.reactive});
   @override
-  Map<String, dynamic> toJson() => super.toJson()
-    ..['type'] = 'reactive_init'
-    ..['valueType'] = reactive.value?.runtimeType.toString() ?? 'dynamic'
-    ..['initialValue'] = LevitMonitorEvent._stringify(
-      reactive.value,
-      isSensitive: reactive.isSensitive,
-    );
+  Map<String, dynamic> toJson() {
+    final value = LxSpi.cachedValue(reactive);
+    return super.toJson()
+      ..['type'] = 'reactive_init'
+      ..['reactiveKind'] = _reactiveKind(reactive)
+      ..['valueType'] = value?.runtimeType.toString() ?? 'dynamic'
+      ..['initialValue'] = _displayValue(value, reactive)
+      ..addAll(
+          reactive is LxBase ? _inspectionFields(reactive, value) : const {});
+  }
 }
 
 /// Event triggered when a reactive object's lifecycle ends.
@@ -229,6 +181,11 @@ class LevitReactiveChangeEvent extends LevitReactiveEvent {
   /// Optional call stack captured at the write boundary for update attribution.
   final StackTrace? stackTrace;
 
+  bool _redactOldValue = false;
+  String? get _oldDisplay => _redactOldValue
+      ? LevitMonitorEvent._stringify(change.oldValue, isSensitive: true)
+      : _displayValue(change.oldValue, reactive);
+
   /// Creates a reactive state-change event.
   LevitReactiveChangeEvent({
     required super.sessionId,
@@ -240,7 +197,10 @@ class LevitReactiveChangeEvent extends LevitReactiveEvent {
   @override
   LevitFrozenMonitorEvent freeze() {
     // External subclasses may customize serialization; retain that contract.
-    if (runtimeType != LevitReactiveChangeEvent) return super.freeze();
+    if (runtimeType != LevitReactiveChangeEvent ||
+        !_usesScalarLayout(reactive, change.newValue)) {
+      return super.freeze();
+    }
     return LevitFrozenMonitorEvent._captured(
       LevitEventEnvelope.stateChange(
         sessionId: sessionId,
@@ -250,15 +210,10 @@ class LevitReactiveChangeEvent extends LevitReactiveEvent {
         name: reactive.name,
         ownerId: reactive.ownerId,
         isSensitive: reactive.isSensitive,
-        oldValue: LevitMonitorEvent._stringify(
-          change.oldValue,
-          isSensitive: reactive.isSensitive,
-        ) as String?,
-        newValue: LevitMonitorEvent._stringify(
-          change.newValue,
-          isSensitive: reactive.isSensitive,
-        ) as String?,
-        valueType: change.valueType.toString(),
+        oldValue: _oldDisplay,
+        newValue: _displayValue(change.newValue, reactive),
+        typedValue: change.newValue,
+        valueType: _typeName(change.valueType),
         stackTrace: stackTrace == null
             ? null
             : LevitMonitorEvent._stringify(
@@ -274,16 +229,14 @@ class LevitReactiveChangeEvent extends LevitReactiveEvent {
   Map<String, dynamic> toJson() {
     final data = super.toJson()
       ..['type'] = 'state_change'
-      ..['oldValue'] = LevitMonitorEvent._stringify(
-        change.oldValue,
-        isSensitive: reactive.isSensitive,
-      )
-      ..['newValue'] = LevitMonitorEvent._stringify(
-        change.newValue,
-        isSensitive: reactive.isSensitive,
-      )
-      ..['valueType'] = change.valueType.toString()
+      ..['oldValue'] = _oldDisplay
+      ..['newValue'] = _displayValue(change.newValue, reactive)
+      ..['valueType'] = _typeName(change.valueType)
       ..['isBatch'] = false;
+    if (!reactive.isSensitive && isLevitScalar(change.newValue)) {
+      data['typedValue'] = change.newValue;
+    }
+    data.addAll(_inspectionFields(reactive, change.newValue));
     if (stackTrace != null) {
       data['stackTrace'] = LevitMonitorEvent._stringify(
         stackTrace,
@@ -300,6 +253,45 @@ class LevitReactiveChangeEvent extends LevitReactiveEvent {
 class LevitReactiveBatchEvent extends LevitMonitorEvent {
   /// The batch record containing all mutations that occurred within the batch.
   final LevitReactiveBatch change;
+  Expando<LevitEventEnvelope>? _writes;
+  Expando<int>? _redactedThrough;
+
+  Map<String, dynamic> _entry(LxReactive source, LevitReactiveChange change) {
+    final captured = _writes?[change];
+    final seq = captured?.seq;
+    final hidden = source.isSensitive ||
+        (seq != null && seq <= (_redactedThrough?[source] ?? -1));
+    final write = captured?.data;
+    final sensitive = hidden || write?['isSensitive'] == true;
+    return {
+      'reactiveId': source.id.toString(),
+      if (seq != null) 'writeSeq': seq,
+      'name': source.name,
+      'isSensitive': sensitive,
+      'oldValue': sensitive
+          ? LevitMonitorEvent._stringify(change.oldValue, isSensitive: true)
+          : write == null
+              ? _displayValue(change.oldValue, source)
+              : write['oldValue'],
+      'newValue': sensitive
+          ? LevitMonitorEvent._stringify(change.newValue, isSensitive: true)
+          : write == null
+              ? _displayValue(change.newValue, source)
+              : write['newValue'],
+      'valueType': _typeName(change.valueType),
+      if (!sensitive && isLevitScalar(change.newValue))
+        'typedValue': change.newValue,
+      if (!sensitive && write == null)
+        ..._inspectionFields(source, change.newValue),
+      if (!sensitive && write != null)
+        for (final key in const [
+          'structuredValue',
+          'workerSourceId',
+          'workerStatisticsEnabled'
+        ])
+          if (write.containsKey(key)) key: write[key],
+    };
+  }
 
   /// Creates a reactive batch completion event.
   LevitReactiveBatchEvent({required super.sessionId, required this.change});
@@ -309,24 +301,7 @@ class LevitReactiveBatchEvent extends LevitMonitorEvent {
     ..['type'] = 'batch'
     ..['batchId'] = change.batchId
     ..['count'] = change.length
-    ..['entries'] = change.entries
-        .map(
-          (e) => {
-            'reactiveId': e.$1.id.toString(),
-            'name': e.$1.name,
-            'isSensitive': e.$1.isSensitive,
-            'oldValue': LevitMonitorEvent._stringify(
-              e.$2.oldValue,
-              isSensitive: e.$1.isSensitive,
-            ),
-            'newValue': LevitMonitorEvent._stringify(
-              e.$2.newValue,
-              isSensitive: e.$1.isSensitive,
-            ),
-            'valueType': e.$2.valueType.toString(),
-          },
-        )
-        .toList();
+    ..['entries'] = change.entries.map((e) => _entry(e.$1, e.$2)).toList();
 }
 
 /// Event triggered when a computed value's dependency graph is updated.
@@ -591,10 +566,10 @@ class LevitDependencyInstanceReadyEvent extends LevitDependencyEvent {
       ..['type'] = 'di_instance_init'
       ..['instance'] = '<$type>'
       ..['instanceType'] = type
-      ..['dependencyType'] = instance is LevitController
-          ? 'controller'
-          : type.contains('LevitStoreInstance')
-              ? 'store'
+      ..['dependencyType'] = LevitAutoLinkSpi.isStoreInstance(instance)
+          ? 'store'
+          : instance is LevitController
+              ? 'controller'
               : 'other';
   }
 }
@@ -945,3 +920,7 @@ final class LevitReactiveMetadataEvent extends LevitReactiveEvent {
   Map<String, dynamic> toJson() =>
       super.toJson()..['type'] = 'reactive_metadata';
 }
+
+// Type names are stable for a running program.
+final Map<Type, String> _typeNames = {};
+String _typeName(Type type) => _typeNames[type] ??= type.toString();

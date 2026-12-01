@@ -5,7 +5,7 @@ New to Levit? Start with [Getting Started](ONBOARDING.md) first.
 Pick the recipe for the problem you're solving—you don't need to read this guide
 top to bottom. Every recipe uses the standard kit import
 (`package:levit/levit.dart` or `package:levit_flutter/levit_flutter.dart`), plus
-`tasks.dart` when using advanced task orchestration types.
+`tasks.dart` for advanced task types or `utilities.dart` for keyed queries, loops, and timers.
 
 ---
 
@@ -21,7 +21,6 @@ cancellation, or `LevitReactiveTasksMixin` when your UI also needs reactive
 
 ```dart
 import 'package:levit/levit.dart';
-import 'package:levit/tasks.dart';
 
 class UploadController extends LevitController with LevitReactiveTasksMixin {
   UploadController(this.repository);
@@ -79,26 +78,62 @@ helpers:
   without deadlocking the worker pool—only individual scheduled tasks use
   concurrency slots (default `8` at a time, up to `256` queued). If you set a
   deadline on a parent group, every child task inherits it.
-- **CPU-heavy work in isolates:** Use `scheduleIsolate`, `submitIsolate`, or
-  `runIsolateTask` with a top-level or static function (pass `group:` so
-  cancelling the group stops the isolate and waits for it to exit).
+- **CPU-heavy work in native isolates (`ctx.offload`):** Inside any task,
+  offload heavy work to a top-level or static function with
+  `await ctx.offload(worker, input)`. It reuses the task's concurrency slot,
+  respects cooperative cancellation, maps worker progress into a sub-range, and
+  reports active isolate steps to DevTools and `levit_mcp`:
+
+```dart
+// Top-level or static isolate worker:
+Future<Uint8List> _resizeImage(
+  Uint8List bytes,
+  LevitIsolateTaskContext ctx,
+) async {
+  ctx.throwIfCancelled();
+  ctx.reportProgress(0.5);
+  return encodeResizedJpeg(bytes);
+}
+
+// Inside a LevitTasksMixin / LevitReactiveTasksMixin controller:
+Future<void> processPhoto(String id, Uint8List rawBytes) => runTask<void>(
+  (ctx) async {
+    ctx.reportProgress(0.1);
+    final optimized = await ctx.offload(
+      _resizeImage,
+      rawBytes,
+      progressStart: 0.1,
+      progressEnd: 0.8,
+    );
+    ctx.throwIfCancelled();
+    await repository.savePhoto(id, optimized);
+    ctx.reportProgress(1);
+  },
+  id: 'photo-$id',
+);
+```
+
+  *(For standalone isolate jobs outside a multi-step task, you can also import
+  `tasks.dart` and use `scheduleIsolate`, `submitIsolate`, or `runIsolateTask`,
+  which each wrap a single `ctx.offload` step.)*
 - See [examples/task_board/lib/save_upload.dart](../examples/task_board/lib/save_upload.dart)
-  for a complete working workflow.
+  and [examples/field_desk/lib/photos/queue.dart](../examples/field_desk/lib/photos/queue.dart)
+  for complete working workflows.
 
 ---
 
 ## 2. Caching Queries, Refreshing Data, and Reconnecting Streams
 
-In [Getting Started](ONBOARDING.md), `LxComputed.async` covered a single reactive
+In [Getting Started](ONBOARDING.md), `lxAsyncComputed` covered a single reactive
 fetch. When your app needs more control over how async data is cached,
 refreshed, or reconnected, pick the tool that matches your scenario:
 
 | Scenario | Use | Why |
 | :-- | :-- | :-- |
-| Wrap one `Future` as loading/data/error | `LxFuture` | Simplest wrapper when inputs don't change (supports `restart(...)`). |
-| Wrap or reconnect a live `Stream` / WebSocket | `LxStream` (`defer` + `restartDeferred`) | Lazy subscription, keeps listeners connected across reconnects, and supports `completionPolicy: retain`. |
-| Auto-refetch whenever reactive state changes | `LxComputed.async` | Supports `latest` (ignore older runs), `exhaustLatest` (finish the current run, then run once more with the latest input), and `await computed.wait` for awaiting the next settled value. |
-| Cache and refresh data per ID or search query | `LevitAsyncMap` | Keeps one cached entry per key, deduplicates concurrent fetches, and cleans up unused entries automatically. |
+| Wrap one `Future` as loading/data/error | `lxFuture` / `LxFuture` | Simplest wrapper when inputs don't change (supports `restart(...)`). |
+| Wrap or reconnect a live `Stream` / WebSocket | `lxStream` / `LxStream.defer` | Lazy subscription, keeps listeners connected across `restartDeferred(...)`, and supports `completionPolicy: retain`. |
+| Auto-refetch whenever reactive state changes | `lxAsyncComputed` / `LxComputed.async` | Supports `latest` (ignore older runs), `exhaustLatest` (finish the current run, then run once more with the latest input), and `await computed.wait` for awaiting the next settled value. |
+| Cache and refresh data per ID or search query | `lxAsyncMap` / `LevitAsyncMap` | Keeps one cached entry per key, deduplicates concurrent fetches, and cleans up unused entries automatically. |
 
 ### Caching & refreshing by key (`LevitAsyncMap`)
 
@@ -114,15 +149,16 @@ You give `LevitAsyncMap` a loader function once on your controller. After that:
   pull-to-refresh) while keeping the previous list visible on screen.
 
 ```dart
+import 'package:levit/levit.dart';
+import 'package:levit/utilities.dart';
+
 class ProductsController extends LevitController with LevitTasksMixin {
   ProductsController(this.repo);
   final ProductRepository repo;
 
-  late final byQuery = own(
-    LevitAsyncMap<String, List<Product>>(
-      (query, task) => repo.search(query, cancelled: task.cancelled),
-      engine: taskEngine,
-    ),
+  // Automatically uses taskEngine when mixed with LevitTasksMixin:
+  late final byQuery = lxAsyncMap<String, List<Product>>(
+    (query, task) => repo.search(query, cancelled: task.cancelled),
   );
 
   // Pull-to-refresh triggers a reload while keeping current items visible:
@@ -156,24 +192,19 @@ LStatusBuilder<List<Product>>(
 to disconnect and reconnect on demand—for example, after a network drop or auth
 token refresh—without making every listening widget resubscribe.
 
-Use `LxStream.defer` with `LxStreamCompletionPolicy.retain`, then call
-`restartDeferred(...)` whenever you want to bind a fresh stream:
+Use `lxStream(...)` (which wraps `LxStream.defer` with `own`) with
+`LxStreamCompletionPolicy.retain`, then call `restartDeferred(...)` whenever you
+want to bind a fresh stream:
 
 ```dart
 class FeedController extends LevitController {
   FeedController(this.socket);
   final SocketClient socket;
 
-  late final LxStream<Event> feed;
-
-  @override
-  void onInit() {
-    super.onInit();
-    feed = LxStream<Event>.defer(
-      () => socket.watchEvents(),
-      completionPolicy: LxStreamCompletionPolicy.retain,
-    );
-  }
+  late final feed = lxStream<Event>(
+    () => socket.watchEvents(),
+    completionPolicy: LxStreamCompletionPolicy.retain,
+  );
 
   void reconnect() {
     feed.restartDeferred(() => socket.watchEvents());
@@ -181,9 +212,9 @@ class FeedController extends LevitController {
 }
 ```
 
-- **Lazy & auto-linked:** Because `LxStream` is created in `onInit()`,
-  auto-linking disposes it when `FeedController` closes, and the underlying
-  stream only subscribes while something is listening.
+- **Lazy & owned:** `lxStream(...)` registers the stream with the controller so
+  it closes when `FeedController` closes, and the underlying stream only
+  subscribes while something is listening.
 - **Why `completionPolicy: retain`?** By default, an `LxStream` closes when its
   source stream ends. Setting `retain` keeps its last value visible so you can
   call `restartDeferred(...)` later to start a fresh run.
@@ -255,11 +286,11 @@ Install overrides before the store is first read in that scope—the child scope
 owns the overridden value and cleans it up when it closes:
 
 ```dart
-final counterStore = LevitStore((ref) => ref.own(0.lx));
+final counterStore = LevitStore((_) => 0.lx);
 
 final child = parent.createScope('feature');
 child.applyOverrides([
-  counterStore.overrideWith((ref) => ref.own(10.lx)),
+  counterStore.overrideWith((_) => 10.lx),
 ]);
 
 final parentCount = counterStore.findIn(parent); // 0
@@ -305,18 +336,22 @@ them automatically when the scope disposes. To release one instance early, call
 
 ### When to use `own(...)`
 
-With `Levit.enableAutoLinking()` enabled, reactive values (`0.lx`, `LxComputed`,
-`LxWorker`, etc.) created during controller construction or `onInit()` are
-disposed automatically. Reach for `own(...)` (or `ref.own(...)` in `LevitStore`)
-whenever auto-linking cannot capture a resource:
+Auto-linking is **enabled by default** in both Flutter and pure Dart—reactive
+values (`0.lx`, `LxWorker`, etc.) created during controller construction,
+`onInit()`, or a `LevitStore` builder are disposed automatically. For `late final`
+Levit fields, prefer the built-in `lx*` shorthands (`lxComputed`,
+`lxAsyncComputed`, `lxStream`, `lxFuture`, `lxAsyncMap`, `lxValueListenable`).
 
-1. **Non-reactive resources** — Flutter objects (`TextEditingController`,
-   `ScrollController`), `StreamSubscription`, `Timer`, `Sink`, `LevitAsyncMap`,
-   or custom `LevitDisposable` objects.
-2. **Lazily or dynamically created reactives** — `late final x = ...` fields
-   evaluated after `onInit()`, or reactives allocated later inside event
-   handlers.
-3. **Pure Dart code running without `Levit.enableAutoLinking()`**.
+Reach for `own(...)` (or `ref.own(...)` in `LevitStore`) primarily for:
+
+1. **External / non-reactive resources** — Flutter objects (`TextEditingController`,
+   `ScrollController`, `FocusNode`), `StreamSubscription`, `Timer`, `Sink`,
+   owned `LevitDisposable` repositories, or third-party clients with `dispose:`.
+2. **Dynamically created reactives** — reactives allocated later inside event
+   handlers after `onInit()`, or controllers constructed directly outside a
+   scope.
+3. **Manual ownership mode** — when you explicitly opt out of auto-linking via
+   `Levit.disableAutoLinking()`.
 
 ```dart
 class SearchController extends LevitController {
@@ -325,11 +360,6 @@ class SearchController extends LevitController {
   // (or via LevitTestScope / LevitFlutter.ensureInitialized() in non-widget tests):
   late final textController = own(TextEditingController());
 
-  // Built-in adapters handle StreamSubscription, Timer, Sink, and reactives:
-  late final pollTimer = own(
-    Timer.periodic(const Duration(seconds: 30), (_) => refresh()),
-  );
-
   // Third-party objects that are neither ChangeNotifier nor LevitDisposable take
   // an explicit dispose callback:
   late final externalClient = own(
@@ -337,14 +367,29 @@ class SearchController extends LevitController {
     dispose: (client) => client.shutdown(),
   );
 
-  // Lazy reactive fields initialized on first read should be wrapped in own()
-  // (or declared with computed(...) / asyncComputed(...)):
-  late final filter = own(''.lx);
-  late final trimmedFilter = computed(() => filter().trim());
+  // Prefer lx* shorthands for late Levit fields:
+  final filter = ''.lx;
+  late final trimmedFilter = lxComputed(() => filter().trim());
+
+  @override
+  void onInit() {
+    super.onInit();
+    // Always create active timers and subscriptions in onInit() rather than as
+    // `late final` fields (which only start when first read):
+    own(Timer.periodic(const Duration(seconds: 30), (_) => refresh()));
+  }
 
   void refresh() {}
 }
 ```
+
+#### Advanced: Disabling Auto-Linking
+
+If your application prefers fully manual `own(...)` registration without
+constructor/`onInit()` capture zones, call `Levit.disableAutoLinking()` once at
+startup (and `Levit.enableAutoLinking()` to re-enable it later). When disabled,
+register every controller/store reactive explicitly via `own(...)` or an `lx*`
+shorthand.
 
 ### Choosing between `LevitController` and `LevitDisposable`
 
@@ -383,16 +428,17 @@ Future<void> onBeforeClose() async {
 
 ## 6. Flutter Interop & Built-In Controller Mixins
 
-### Bridging to `ValueListenable<T>` (`asValueListenable`)
+### Bridging to `ValueListenable<T>` (`lxValueListenable` / `asValueListenable`)
 
 **Use when:** A Flutter widget or third-party package only accepts a
 `ValueListenable<T>` (such as `ValueListenableBuilder`, animations, or map
-controllers). Create the adapter once on your controller—never inside `build()`:
+controllers). Always create the adapter once on your controller with
+`lxValueListenable(...)` rather than inside `build()`:
 
 ```dart
 class CounterController extends LevitController {
   final count = 0.lx;
-  late final listenable = own(count.asValueListenable());
+  late final listenable = lxValueListenable(count);
 }
 
 ValueListenableBuilder<int>(
@@ -411,6 +457,9 @@ pause/resume countdown timer that cancels automatically when the controller
 closes:
 
 ```dart
+import 'package:levit/levit.dart';
+import 'package:levit/utilities.dart';
+
 class QuizController extends LevitController with LevitTimeMixin {
   late final LevitCountdown timer;
 
@@ -438,9 +487,10 @@ Countdown and timer callbacks are synchronous; launch async work through
 
 ### Selection state & managed background loops
 
-- **`LevitSelectionMixin<T>`:** Use when a list or grid needs single- or
-  multi-selection tracked by stable item IDs (`select`, `deselect`, `toggle`,
-  `clearSelection`; override `allowMultiSelect => false` for single selection).
+- Keep stable item IDs in a controller-owned `LxSet`. Use `add` and `remove`
+  for multi-selection, or `assignOne(id)` for single selection. For a bulk
+  single-selection input, `if (ids.isNotEmpty) selected.assignOne(ids.last);`
+  selects the last ID and preserves the current selection on empty input.
 - **`LevitLoopMixin` / `LevitLoopLifecycleMixin`:** Use when a controller runs a
   periodic polling loop or continuous background worker tied to its lifecycle
   (and optionally paused when the Flutter app goes to the background). Always
@@ -461,14 +511,15 @@ profiling shows a specific hotspot:
   `map.entry(key)` or `list.entry(index)` so row #42 rebuilds only when item #42
   changes.
 - **Tight hot-path computed with fixed inputs?** Pass `staticDeps: true` to
-  `LxComputed` *only* when every evaluation reads the exact same fields (no `if`
-  branches skipping a read):
+  `lxComputed` / `LxComputed` *only* when every evaluation reads the exact same
+  fields (no `if` branches skipping a read):
 
 ```dart
 final quantity = 1.lx;
 final unitPrice = 250.lx;
-late final total = own(
-  LxComputed(() => quantity.value * unitPrice.value, staticDeps: true),
+late final total = lxComputed(
+  () => quantity.value * unitPrice.value,
+  staticDeps: true,
 );
 ```
 
@@ -488,7 +539,6 @@ import 'package:levit/levit.dart';
 import 'package:levit_monitor/levit_monitor.dart';
 
 Future<void> main() async {
-  Levit.enableAutoLinking(); // Monitoring never enables auto-linking implicitly.
   await LevitMonitor.attach(transport: LevitConsoleTransport());
 }
 ```
@@ -499,6 +549,14 @@ Future<void> main() async {
 - **Lightweight snapshots without `levit_monitor`:** Call `scope.describe()`
   anywhere to get a read-only snapshot of scope ancestry, registrations, and
   cleanup progress without exposing values.
+- **Production filtering:** Unfiltered high-frequency reactive telemetry adds
+  significant overhead (see the native AOT release benchmark). Keep unfiltered
+  monitoring for debug/QA, and configure `LevitMonitor.setFilter(...)` when
+  forwarding low-volume lifecycle or error events in production.
+- **Task telemetry in DevTools / MCP:** Because `levit_monitor` stays decoupled
+  from `levit_dart`, bridge task transitions into the monitor in debug startup
+  with `LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);` (from
+  `tasks.dart`).
 - **Web vs. IO imports:** `package:levit_monitor/levit_monitor.dart` works on
   all platforms including Web; import `package:levit_monitor/levit_monitor_io.dart`
   for `LevitFileTransport`.
@@ -506,11 +564,13 @@ Future<void> main() async {
   - [levit_devtools](../packages/tools/levit_devtools) — read-only Flutter DevTools extension
     streaming redacted scopes, reactives, tasks, timeline, and diagnostics over
     Dart VM Service (`await LevitDevTools.attach()`).
-  - [levit_lints](../packages/tools/levit_lints) — native Dart analyzer plugin (Dart 3.10+) that
-    flags missing `super` lifecycle calls, unowned resources, discarded Levit
-    futures, global `Levit.find` inside widgets, redundant outer `LWatch`, and
-    unscoped raw overlays.
+  - [levit_lints](../packages/tools/levit_lints) — native Dart analyzer plugin (Dart 3.10+, 10 rules) that
+    flags missing `super` lifecycle calls, unowned resources, lazy `late`
+    `LxWorker` fields, discarded Levit futures, global `Levit.find` inside
+    widgets, redundant outer `LWatch`, and unscoped raw overlays.
   - [levit_mcp](../packages/tools/levit_mcp) — read-only MCP server over
     authenticated loopback WebSockets for live runtime inspection by AI agents.
 - **Storage boundary:** Persistence codecs, storage adapters, and persistent
-  task caches are intentionally kept outside core runtime dependencies.
+  task caches are intentionally kept outside core runtime dependencies. See
+  [examples/field_desk](../examples/field_desk) for a complete offline-first
+  Sembast persistence pattern.

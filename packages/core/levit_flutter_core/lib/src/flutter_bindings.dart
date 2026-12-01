@@ -22,7 +22,7 @@ abstract final class LevitFlutter {
   ///   `ScrollController`, `AnimationController`, `ValueNotifier`, and custom
   ///   [ChangeNotifier] subclasses without an explicit `dispose:` callback.
   static void ensureInitialized() {
-    LevitAutoLinkSpi.ensureFlutterDefaultAutoLinking();
+    LevitAutoLinkSpi.ensureDefaultAutoLinking();
     if (!LevitResourceDisposerSpi.hasAdapter(_changeNotifierAdapterToken)) {
       LevitResourceDisposerSpi.registerAdapter(
         token: _changeNotifierAdapterToken,

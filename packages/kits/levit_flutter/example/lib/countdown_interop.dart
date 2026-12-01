@@ -1,10 +1,11 @@
 import 'package:flutter/foundation.dart' show ValueListenable;
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
+import 'package:levit_flutter/utilities.dart';
 
 /// Run with `flutter run -t lib/countdown_interop.dart` from this example package.
 void main() {
-  Levit.enableAutoLinking();
   runApp(const CountdownInteropApp());
 }
 
@@ -20,7 +21,7 @@ class CountdownInteropController extends LevitController with LevitTimeMixin {
       duration: const Duration(seconds: 5),
       interval: const Duration(milliseconds: 100),
     );
-    display = own(countdown.remaining.asValueListenable());
+    display = lxValueListenable(countdown.remaining);
   }
 }
 

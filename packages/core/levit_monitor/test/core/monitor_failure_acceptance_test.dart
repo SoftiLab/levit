@@ -148,6 +148,49 @@ void main() {
     },
   );
 
+  test('live isolate survives history eviction and reconnect until exit', () {
+    LevitEventEnvelope transition(int seq, String type,
+            [String phase = 'running']) =>
+        envelope('custom', {
+          'seq': seq,
+          'namespace': 'levit.tasks',
+          'name': 'transition',
+          'attributes': {
+            'isolateActivityVersion': 1,
+            'executionId': 'upload-1',
+            'attempt': 1,
+            'isolateStep': 1,
+            'transition': type,
+            'phase': phase,
+          },
+        });
+    final producer = LevitStateSnapshot(maxEvents: 1);
+    final start = transition(1, 'isolateStarted');
+    producer.applyEnvelope(start);
+    producer.applyEnvelope(envelope('log', {'seq': 2}));
+    expect(producer.events.single.type, 'log');
+    final consumer = LevitStateSnapshot();
+    final reconnect = envelope('snapshot', {'state': producer.toJson()});
+    consumer.applyEnvelope(reconnect);
+    consumer.applyEnvelope(reconnect);
+    expect(consumer.activeIsolates.values.single.data, start.data);
+    consumer.applyEnvelope(transition(3, 'isolateFinished'));
+    expect(consumer.toJson()['activeIsolates'], isEmpty);
+    // A later phase also closes stale activity if delivery missed the exit.
+    consumer.applyEnvelope(transition(4, 'isolateStarted'));
+    consumer.applyEnvelope(transition(5, 'progress'));
+    expect(consumer.activeIsolates.length, 1);
+    consumer.applyEnvelope(transition(6, 'retryScheduled', 'retryWaiting'));
+    expect(consumer.activeIsolates, isEmpty);
+    consumer.applyEnvelope(transition(7, 'isolateStarted'));
+    consumer.applyEnvelope(transition(8, 'finished', 'completed'));
+    expect(consumer.activeIsolates, isEmpty);
+    consumer
+        .applyEnvelope(envelope('snapshot', {'state': <String, Object?>{}}));
+    expect(consumer.supportsIsolateActivity, isFalse);
+    expect(consumer.toJson(), isNot(contains('activeIsolates')));
+  });
+
   test(
     'frozen events keep console severity and configured overrides',
     () async {

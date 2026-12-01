@@ -3,8 +3,11 @@
 ///
 /// Add `levit_devtools` to a Dart or Flutter application and call
 /// [LevitDevTools.attach] during bootstrap (automatically a no-op in release
-/// builds) to expose redacted scopes, reactive state, task trees, event
-/// history, and deterministic diagnostics over `dart:developer`.
+/// builds) to expose redacted scopes, reactive state, event history, and
+/// diagnostics over `dart:developer`. For task inspection, also call
+/// `LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent)` during
+/// debug bootstrap, before scheduling work. The Tasks tab then shows the
+/// execution, its progress transitions, and its outcome.
 ///
 /// ## Key Components
 ///

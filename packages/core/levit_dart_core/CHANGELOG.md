@@ -4,7 +4,8 @@
 - **Breaking:** Remove reflective disposal method-name guessing from `own(...)`; pass explicit `dispose:` callbacks for third-party resources while keeping typed adapters for built-in reactives, subscriptions, timers, sinks, Levit disposables, and registered platform adapters (`LevitResourceDisposerSpi`).
 - **Breaking:** Captured async controller and store initializers throw `StateError` if they attempt to dispose their own owner or containing scope.
 - Keep reactives created by nested dependency builders and initializers attached to their own registration during disposal and failed construction.
-- Add `computed(...)` and `asyncComputed(...)` ownership helpers on `LevitController` and `LevitRef` plus `Levit.isAutoLinkingEnabled`.
+- Enable reactive auto-linking by default across pure Dart and Flutter (call `Levit.disableAutoLinking()` to opt out).
+- Add `lxComputed(...)`, `lxAsyncComputed(...)`, `lxStream(...)`, and `lxFuture(...)` ownership shorthands on `LevitController` and `LevitRef`, plus `Levit.isAutoLinkingEnabled`.
 - Support asynchronous callbacks in `LevitRef.onDispose`, typed `LevitRef.findStore` / `findAsyncStore`, and `store.overrideWith(...)`.
 - Add `package:levit_dart_core/levit_testing.dart` with `LevitTestScope` for isolated override testing, tracked async work, `settle()`, and awaited teardown.
 - Updated internal package constraints to `^0.1.0`.

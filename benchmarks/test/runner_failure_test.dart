@@ -1,9 +1,9 @@
-import 'package:benchmarks/benchmark_engine.dart';
-import 'package:benchmarks/runners/benchmark_runner.dart';
+import 'package:benchmarks/src/harness/benchmark.dart';
+import 'package:benchmarks/src/harness/benchmark_runner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'headless_benchmark_runner.dart';
+import '../test_support/headless_benchmark_runner.dart';
 
 class BrokenBenchmark extends Benchmark {
   BrokenBenchmark({this.isUI = false});

@@ -1,8 +1,11 @@
 ## 0.1.0
 
+- **Breaking** Import `package:levit_flutter/utilities.dart` for keyed async maps, managed loops, timers, and countdowns, including `LevitLoopLifecycleMixin`.
+
+- **Breaking** Register services in their owning scope and resolve with `context.levit.find<T>()`. The kit also inherits the reactive and task API removals.
 - **Breaking:** Requires Flutter 3.16+ (Dart 3.2+).
 - **Breaking:** Removed `LKeepAlive`; hoist state into an ancestor `LScope` / `LevitStore` or use Flutter's `AutomaticKeepAliveClientMixin` directly when off-screen retention is needed.
-- Re-export the `0.1.0` Flutter bindings and Dart kit APIs, including `LevitFlutter.ensureInitialized()` with automatic `ChangeNotifier` disposal, serialized scope replacement (`LevitScopeLifecycleController`), `LxReadable<T>` builders, `LxStatus.when`/`maybeWhen`, controller/store `computed`/`asyncComputed`, complete `LxStatus` callbacks on `LStatusBuilder`, `LevitTaskGroup`, task conflict-policy shorthand helpers, and `LevitAsyncMap`.
+- Enable reactive auto-linking by default and re-export the `0.1.0` Flutter bindings and Dart kit APIs, including `LevitFlutter.ensureInitialized()` with automatic `ChangeNotifier` disposal, serialized scope replacement (`LevitScopeLifecycleController`), `LxReadable<T>` builders, `LxStatus.when`/`maybeWhen`, controller/store `lx*` shorthands (`lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`, `lxAsyncMap`, `lxValueListenable`), complete `LxStatus` callbacks on `LStatusBuilder`, `LevitTaskGroup`, task conflict-policy shorthand helpers, and `LevitAsyncMap`.
 - Export borrowing `LevitValueListenable` / `asValueListenable()` interoperability and add a scoped countdown interop example (`example/lib/countdown_interop.dart`).
 - Expose `package:levit_flutter/levit_testing.dart` (`LevitTestScope`, automatically invoking `LevitFlutter.ensureInitialized()`) for isolated testing.
 - Updated internal package constraints to `^0.1.0`.

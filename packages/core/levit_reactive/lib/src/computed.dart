@@ -14,9 +14,17 @@ enum LxAsyncConcurrency {
 /// A value derived from other reactive objects.
 ///
 /// [LxComputed] automatically tracks its dependencies and re-evaluates
-/// when they change. Calculations are lazy and memoized. Dynamic tracking
-/// verifies each read before reusing an unchanged dependency order; conditional
-/// or reordered reads still update subscriptions automatically.
+/// when they change. The constructor computes the first value. Later
+/// calculations are lazy and memoized. Dynamic tracking verifies each read
+/// before reusing an unchanged dependency order; conditional or reordered
+/// reads still update subscriptions automatically.
+///
+/// A computed value without listeners does not subscribe to its dependencies.
+/// Reading it outside a reactive observer reuses the last value while none of
+/// the reactive values it read has changed. Building a chain of computed
+/// values computes each link once. Values that read collection entries or run
+/// with dependency-graph diagnostics recompute on each read. Call [refresh]
+/// after changing non-reactive inputs.
 ///
 /// ```dart
 /// final firstName = 'John'.lx;
@@ -42,6 +50,23 @@ class LxComputed<T> extends _ComputedBase<T> {
   bool _hasStaticGraph = false;
   bool _initialHasCollectionReads = false;
   List<int>? _capturedDepVersions;
+
+  // Memoizes reads while no listener keeps this computed active. The cache is
+  // reused only while every recorded dependency keeps the version it had when
+  // the value was computed.
+  bool _hasPullCache = false;
+  // Collection entry reads use per-address channels, so their reads keep the
+  // uncached path instead of allocating channels for pull-only values.
+  bool _pullCacheDisabled = false;
+  T? _pullValue;
+  List<LevitReactiveNotifier>? _pullDeps;
+  List<int>? _pullVersions;
+  // Values whose inputs change between almost every read gain nothing from
+  // the cache. After repeated misses, a run of reads skips dependency capture.
+  int _pullMissStreak = 0;
+  int _pullBypassReads = 0;
+  static const int _pullMissLimit = 4;
+  static const int _pullBypassLength = 32;
 
   // Captures first-run dependencies during constructor initialization.
   static final List<_DependencyTracker> _initialDepStack = [];
@@ -80,6 +105,17 @@ class LxComputed<T> extends _ComputedBase<T> {
         _hasStaticGraph = true;
       }
 
+      // The constructor value is also the first pull-only result.
+      if (_initialHasCollectionReads) {
+        _pullCacheDisabled = true;
+      } else if (!tracker.trackReactives) {
+        _pullValue = _value;
+        _pullDeps = deps;
+        // Pull reads update versions in place; activation needs the originals.
+        _pullVersions = List<int>.of(_capturedDepVersions!, growable: false);
+        _hasPullCache = true;
+      }
+
       if (_capturedReactives != null) {
         maybeNotifyGraphChange(_capturedReactives!);
       }
@@ -94,6 +130,8 @@ class LxComputed<T> extends _ComputedBase<T> {
     // Capture first dependency graph during initial compute.
     final tracker = _getTracker();
     tracker.trackReactives = LevitReactiveMiddleware._hasGraphChangeMiddlewares;
+    // Each link of a chain built from unobserved values is computed once.
+    tracker.reusesPullValues = true;
 
     final previousProxy = _LevitReactiveCore.proxy;
     _LevitReactiveCore.proxy = tracker;
@@ -163,6 +201,8 @@ class LxComputed<T> extends _ComputedBase<T> {
   @override
   void _onActive() {
     _isActive = true;
+    // Active values use subscriptions instead of the pull-only cache.
+    _clearPullCache();
     if (_capturedDeps != null) {
       final deps = _capturedDeps!;
       final versions = _capturedDepVersions;
@@ -378,13 +418,128 @@ class LxComputed<T> extends _ComputedBase<T> {
       return super.value;
     }
 
-    // Pull-only values do not subscribe. An outer observer already captures
-    // their reads; otherwise only graph diagnostics need a temporary tracker.
+    // Pull-only values do not subscribe. Untracked reads and reads while a
+    // computed is being constructed reuse the last value. A constructing
+    // computed receives the same source reads it would otherwise capture.
+    if (!_pullCacheDisabled &&
+        !_isClosed &&
+        !LevitReactiveMiddleware._hasGraphChangeMiddlewares) {
+      final outer = _LevitReactiveCore.proxy;
+      if (outer == null) {
+        if (!_capturingCollection) return _readPull(null);
+      } else if (outer is _DependencyTracker && outer.reusesPullValues) {
+        return _readPull(outer);
+      }
+    }
+
+    // Other observers capture reads directly; otherwise only graph
+    // diagnostics need a temporary tracker.
     if (_capturingCollection ||
         !LevitReactiveMiddleware._hasGraphChangeMiddlewares) {
       return _compute();
     }
     return _readWithGraphCapture();
+  }
+
+  // Returns the memoized pull-only value, or computes and records a new one.
+  @pragma('vm:never-inline')
+  T _readPull(_DependencyTracker? outer) {
+    if (_pullBypassReads > 0) {
+      _pullBypassReads--;
+      // Reads report to [outer] directly, as an uncached computation does.
+      return _compute();
+    }
+    if (_hasPullCache) {
+      if (_isPullCacheCurrent()) {
+        _pullMissStreak = 0;
+        if (outer != null) {
+          for (final dep in _pullDeps!) {
+            outer._add(dep);
+          }
+        }
+        return _pullValue as T;
+      }
+      _hasPullCache = false;
+      _pullValue = null;
+    }
+
+    if (++_pullMissStreak >= _pullMissLimit) {
+      // One more miss after this run starts the next one.
+      _pullMissStreak = _pullMissLimit - 1;
+      _pullBypassReads = _pullBypassLength;
+    }
+
+    // Verify reads against the last order so an unchanged graph reuses the
+    // recorded dependency and version lists.
+    final previousDeps = _pullDeps;
+    final tracker = _getTracker()..trackReactives = false;
+    tracker.expect(previousDeps);
+    _LevitReactiveCore.proxy = tracker;
+    var reusedDeps = false;
+    try {
+      final result = _compute();
+      if (tracker.hasCollectionReads) {
+        _pullCacheDisabled = true;
+        _clearPullCache();
+      } else if (previousDeps != null && tracker.matches(previousDeps)) {
+        reusedDeps = true;
+        final versions = _pullVersions!;
+        for (var i = 0; i < previousDeps.length; i++) {
+          versions[i] = previousDeps[i]._version;
+        }
+        _pullValue = result;
+        _hasPullCache = true;
+      } else {
+        final deps = tracker.dependencies.toList(growable: false);
+        _pullDeps = deps;
+        _pullVersions = List<int>.generate(
+          deps.length,
+          (i) => deps[i]._version,
+          growable: false,
+        );
+        _pullValue = result;
+        _hasPullCache = true;
+      }
+      return result;
+    } finally {
+      _LevitReactiveCore.proxy = outer;
+      // Forward reads, including those before an error, as the uncached
+      // computation would have reported them to the enclosing computed.
+      if (outer != null) {
+        if (tracker.hasCollectionReads) outer.hasCollectionReads = true;
+        for (final dep in reusedDeps ? previousDeps! : tracker.dependencies) {
+          outer._add(dep);
+        }
+      }
+      _releaseTracker(tracker);
+    }
+  }
+
+  bool _isPullCacheCurrent() {
+    final deps = _pullDeps!;
+    final versions = _pullVersions!;
+    for (var i = 0; i < deps.length; i++) {
+      final dep = deps[i];
+      if (dep.isDisposed) return false;
+      // An active computed publishes a new version only after it recomputes.
+      if (dep is LxComputed && dep._isActive) {
+        try {
+          dep._ensureFresh();
+        } catch (_) {
+          _clearPullCache();
+          rethrow;
+        }
+      }
+      if (dep._version != versions[i]) return false;
+    }
+    return true;
+  }
+
+  void _clearPullCache() {
+    _hasPullCache = false;
+    _pullValue = null;
+    _pullDeps = null;
+    _pullVersions = null;
   }
 
   // Keep optional diagnostic capture out of ordinary computed read sites.
@@ -407,9 +562,16 @@ class LxComputed<T> extends _ComputedBase<T> {
   @override
   void refresh() {
     _isDirty = true;
+    _clearPullCache();
     if (_isActive && !_isComputing) {
       _ensureFresh();
     }
+  }
+
+  @override
+  FutureOr<void> _closeSyncOrAsync() {
+    _clearPullCache();
+    return super._closeSyncOrAsync();
   }
 
   @override
@@ -1043,10 +1205,15 @@ class _DependencyTracker implements LevitReactiveObserver {
 
   bool hasCollectionReads = false;
 
+  // Whether unobserved computed values read by this capture may return their
+  // memoized value. Recomputations of active values read them directly.
+  bool reusesPullValues = false;
+
   _DependencyTracker();
 
   void clear() {
     hasCollectionReads = false;
+    reusesPullValues = false;
     // A matching read order never fills the fallback capture containers.
     if (_expected == null) {
       _listDeps.clear();

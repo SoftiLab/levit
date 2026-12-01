@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter/levit_testing.dart';
@@ -55,8 +56,8 @@ void main() {
               configure: (scope) {
                 expect(sessionLabel.findIn(scope), same(parent));
                 scope.applyOverrides([
-                  sessionLabel.overrideWith((ref) {
-                    final value = ref.own('Test session'.lx);
+                  sessionLabel.overrideWith((_) {
+                    final value = 'Test session'.lx;
                     overridden = value;
                     return value;
                   }),

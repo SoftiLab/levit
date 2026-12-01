@@ -4,7 +4,7 @@ part of '../kit_library.dart';
 ///
 /// It exposes a reactive [status] for state tracking and error reporting.
 ///
-/// {@category Loops, Timers & Selection}
+/// {@category Loops & Timers}
 abstract class LevitLoopService {
   /// Reactive status of the service.
   LxReactive<LxStatus<dynamic>> get status;
@@ -29,7 +29,7 @@ abstract class LevitLoopService {
 /// *   Isolate-based loops for heavy background work.
 /// *   Centralized start/pause/resume/stop control for all registered services.
 ///
-/// {@category Loops, Timers & Selection}
+/// {@category Loops & Timers}
 class LevitLoopEngine
     implements LevitDisposable, LevitDrainable, LevitExecutionBoundary {
   static final Object _executionZone = Object();

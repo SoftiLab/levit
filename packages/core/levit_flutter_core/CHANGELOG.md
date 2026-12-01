@@ -1,5 +1,6 @@
 ## 0.1.0
 
+- **Breaking** Register dependencies in their owning scope and resolve with `context.levit.find<T>()`.
 - **Breaking:** Requires Flutter 3.16+ (Dart 3.2+).
 - **Breaking:** `LStatusBuilder.onWaiting`, `onError`, and `onIdle` receive their complete `LxStatus<T>` objects, and builders/selectors observe `LxReadable<T>`.
 - **Breaking:** Removed `LAsyncScopedView`; compose `LScope` / `LAsyncScope` explicitly with `LView` / `LAsyncView`.

@@ -15,6 +15,9 @@ library;
 export 'levit_monitor_protocol.dart';
 export 'src/monitor_library.dart'
     show
+        LevitConditionalWatch,
+        LevitDependencyInspection,
+        LevitWatchList,
         LevitCustomMonitorEvent,
         LevitDependencyDeleteEvent,
         LevitDependencyEvent,
@@ -47,4 +50,5 @@ export 'src/monitor_library.dart'
         LevitScopeModel,
         LevitSnapshotDiagnostics,
         LevitSnapshotEvent,
+        LevitTaskHistory,
         LevitStateSnapshot;

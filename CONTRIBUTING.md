@@ -43,7 +43,7 @@ Use FVM to select the repository’s Flutter version from `.fvmrc` and Melos 6.3
 
 ### Standalone workspace projects
 
-For library and tool requirements, see the [minimums by package](README.md#minimums-by-package).
+For library and tool requirements, see the [minimums by package](docs/SDK_COMPATIBILITY.md#minimums-by-package).
 
 | Standalone workspace project | Minimum Dart | Minimum Flutter | Reason |
 | --- | --- | --- | --- |
@@ -86,6 +86,29 @@ melos run test --no-select
 melos run test:flutter --no-select
 ```
 
+`melos analyse` and the CI analysis step both run `melos run analyze --no-select`.
+The first pass runs `dart analyze --fatal-infos .` on the entire workspace,
+including its scripts and tests. The second pass loads each package's analyzer
+presets and checks all Dart lint diagnostics with application imports unresolved.
+This reproduces additional findings seen on CodeFactor. Change lint policy in
+`analysis_options.yaml`. Both passes pick up enabled rules automatically.
+
+To inspect the second pass for one path, run:
+
+```bash
+dart run scripts/check_source_lints.dart packages/core/levit_reactive
+```
+
+In VS Code, save the file and choose **Tasks: Run Task → Check source-only Dart
+lints in current file**. Each finding includes its rule, file, line and column.
+
+Missing types can produce misleading lints. For example, a cleanup method can
+return a future that the caller must receive. Record confirmed false positives
+in `scripts/reviewed_source_lints.txt` by file, rule and source line, once per
+occurrence. Without this file, every finding fails the check. A full scan also
+fails when a reviewed entry becomes obsolete. The type-aware pass checks every
+occurrence.
+
 ### Development tools and reports
 
 Keep `scripts/` limited to maintained development, CI, build and release checks.
@@ -109,6 +132,15 @@ For an optional local test-coverage summary, run
 It writes `coverage/packages_test_coverage.md`, which is ignored by Git along with
 raw coverage data. Keep ongoing design guidance in `docs/`; historical audits,
 release investigations and their tooling remain available in Git history.
+
+## Release Checks
+
+Before announcing a release, check the published packages from outside the repository:
+
+1. Run `melos run publish:dry-run --no-select` and check each package's Pana report in CI. Confirm that `levit` and `levit_flutter` list the web platform.
+2. In a fresh Flutter app with no `dependency_overrides`, add `levit_flutter`, `levit_devtools` and `levit_monitor` from pub.dev. Follow [Inspect a Flutter task](packages/tools/levit_devtools/README.md#inspect-a-flutter-task) and confirm that **prepare-report** appears in the rendered DevTools tab. This verifies that the published package includes the built extension.
+3. Run the README quick starts in a fresh Flutter app and a fresh Dart app.
+4. Regenerate the [stress results](reports/stress_test_report.md) and [benchmark results](reports/benchmark_report.md) for the release.
 
 ## Style Guide
 

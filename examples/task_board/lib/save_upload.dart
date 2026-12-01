@@ -1,10 +1,10 @@
 import 'dart:async';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 import 'package:levit_flutter/tasks.dart';
 
 void main() {
-  Levit.enableAutoLinking();
   runApp(const MaterialApp(home: SaveUploadPage()));
 }
 
@@ -55,8 +55,6 @@ class SaveUploadController extends LevitController with LevitTasksMixin {
   void onInit() {
     super.onInit();
     own(repository);
-    own(status);
-    own(busy);
   }
 
   Future<void> saveAndUpload() async {

@@ -1,11 +1,12 @@
 name: levit_flutter
-description: Deterministic ownership and fine-grained reactivity for Flutter applications.
+description: Scoped state management and dependency injection for Flutter, with fine-grained reactive updates and cancellable async work.
 version: 0.1.0
 repository: https://github.com/softilab/levit
 topics:
   - flutter
-  - utilities
-  - widgets
+  - state-management
+  - dependency-injection
+  - async
 
 environment:
   sdk: ^3.2.0

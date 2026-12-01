@@ -2,16 +2,27 @@ import 'dart:async';
 
 import 'package:test/test.dart';
 import 'package:levit_reactive/levit_reactive.dart';
+import 'package:levit_reactive/spi.dart';
 
 void main() {
+  test('inspecting the cached slot leaves a lazy computed dirty', () {
+    final input = 1.lx;
+    final derived = LxComputed(() => 2 * input());
+    addTearDown(input.close);
+    addTearDown(derived.close);
+    derived.addListener(() {});
+    input.value = 3;
+    expect(LxSpi.cachedValue(derived), 2);
+    expect(derived(), 6);
+    expect(LxSpi.cachedValue(derived), 6);
+  });
+
   test('LxComputed init failure does not corrupt dependency tracking', () {
     final a = LxVar(1);
-    try {
-      LxComputed(() {
-        a.value;
-        throw StateError('boom');
-      });
-    } catch (_) {}
+    expect(
+      () => LxComputed<int>(() => throw StateError('invalid value ${a.value}')),
+      throwsStateError,
+    );
 
     final b = LxVar(1);
     final computed = LxComputed(() => b.value + 1, eager: true);

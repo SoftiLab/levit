@@ -3,7 +3,7 @@
 [![Pub Version](https://img.shields.io/pub/v/levit_dart_core)](https://pub.dev/packages/levit_dart_core)
 [![Platforms](https://img.shields.io/badge/platforms-dart-blue)](https://pub.dev/packages/levit_dart_core)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
-[![codecov](https://codecov.io/gh/atoumbre/levit/graph/badge.svg?token=AESOtS4YPg&flags=levit_dart_core)](https://codecov.io/github/atoumbre/levit)
+[![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=O8WLU54V7O&flags=levit_dart_core)](https://codecov.io/gh/softilab/levit)
 
 ## Purpose & Scope
 
@@ -20,6 +20,7 @@ This package owns:
 
 - `Levit`: unified facade over scoped DI, reactive batching, and middleware.
 - `LevitController`: lifecycle-aware ownership unit with `own(...)`,
+  `lx*` shorthands (`lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`),
   `onInit`, `onBeforeClose`, and `onClose`.
 - `LevitStore` and `LevitAsyncStore`: portable, typed per-scope state recipes.
 - `package:levit_dart_core/levit_testing.dart`: `LevitTestScope` for isolated
@@ -39,13 +40,6 @@ class CounterController extends LevitController {
   final count = 0.lx;
 
   void increment() => count.value++;
-
-  @override
-  void onInit() {
-    super.onInit();
-    // Explicit ownership when Levit.enableAutoLinking() is not enabled.
-    own(count);
-  }
 }
 
 Future<void> main() async {
@@ -83,10 +77,12 @@ final class SessionService extends LevitController {
   third-party types, pass an explicit disposer:
   `own(resource, dispose: (r) => r.dispose())` (no reflective method-name
   guessing).
-- **Auto-linking:** When `Levit.enableAutoLinking()` is enabled, reactives
-  created during construction/init of any returned `LevitController` link to
-  that controller, while nested dependency lookups keep their own registration's
-  lifetime.
+- **Auto-linking (enabled by default):** Reactives created during
+  construction/init of any returned `LevitController` (and inside `LevitStore`
+  builders) link to their owner automatically, while nested dependency lookups
+  keep their own registration's lifetime. Use `lxComputed`, `lxAsyncComputed`,
+  `lxStream`, and `lxFuture` for `late final` fields, and call
+  `Levit.disableAutoLinking()` only if opting into fully manual ownership.
 - **Ordered cleanup (`onBeforeClose` → LIFO `onClose`):** Override
   `onBeforeClose` for async preparation that must complete before owned
   resources close (closing is already active; new resources cannot be owned).
@@ -106,16 +102,16 @@ ancestor store by default unless `localOnly: true` or a local override is
 installed via `scope.applyOverrides([...])`:
 
 ```dart
-final counterStore = LevitStore((ref) => ref.own(0.lx));
+final counterStore = LevitStore((_) => 0.lx, name: 'counter');
 
 Future<void> main() async {
   final parent = Levit.createScope('parent');
   try {
-    final base = counterStore.findIn(parent);
+    final base = parent.findStore(counterStore);
     final child = parent.createScope('child');
-    child.applyOverrides([counterStore.overrideWith((ref) => ref.own(10.lx))]);
+    child.applyOverrides([counterStore.overrideWith((_) => 10.lx)]);
 
-    final local = counterStore.findIn(child);
+    final local = child.findStore(counterStore);
     print('${base.value}, ${local.value}'); // 0, 10
   } finally {
     await parent.dispose();
@@ -129,12 +125,17 @@ register async teardown callbacks with `ref.onDispose`.
 ## Testing
 
 Import `package:levit_dart_core/levit_testing.dart` (re-exported by `levit` and
-`levit_flutter`) for `LevitTestScope(overrides: [...])`, explicit future
-tracking (`track` / `settle`), and awaited `close()` in `addTearDown` so
-cleanup failures fail the test.
+`levit_flutter`) for `LevitTestScope(overrides: [...])` (with direct `put`,
+`lazyPut`, `find`, and `findStore` helpers), explicit future tracking
+(`track` / `settle`), and awaited `close()` in `addTearDown` so cleanup
+failures fail the test.
 
 ## Design Principles
 
 - **Explicit ownership:** scopes own registrations; controllers and stores own cleanup.
 - **Deterministic lifecycle:** awaited `onBeforeClose` → LIFO disposal with aggregated errors.
 - **Pure Dart portability:** usable in shared domain logic, servers, and CLIs.
+
+Runtime inspectors can use `LevitAutoLinkSpi.isStoreInstance` from
+`package:levit_dart_core/spi.dart` to recognize the holder registered by
+`LevitStore` and `LevitAsyncStore` before classifying controllers.

@@ -354,6 +354,10 @@ class _LiveCaptureList extends ListBase<LxReactive> {
 ///
 /// {@category SPI}
 abstract final class LevitAutoLinkSpi {
+  /// Whether [instance] holds a scoped sync or async store registration.
+  static bool isStoreInstance(Object? instance) =>
+      instance is _LevitStoreInstance;
+
   /// The [Zone] key used to store the active auto-link capture list.
   static Object get captureKey => _AutoLinkScope.captureKey;
 
@@ -369,17 +373,15 @@ abstract final class LevitAutoLinkSpi {
   /// Enables auto-linking unless the application explicitly opted out via
   /// [Levit.disableAutoLinking].
   ///
-  /// Used by Flutter scope hosts (`LScope` / `LAsyncScope`) so widget-scoped
-  /// controllers receive auto-linking by default.
-  static void ensureFlutterDefaultAutoLinking() {
-    if (!Levit.isAutoLinkingEnabled && !Levit._autoLinkingDisabledByUser) {
-      Levit.enableAutoLinking();
-    }
+  /// Used by runtime entry points (`LevitTestScope`, `LevitFlutter`, etc.) so
+  /// controllers and stores receive auto-linking by default.
+  static void ensureDefaultAutoLinking() {
+    Levit._ensureDefaultAutoLinking();
   }
 
   /// Clears the explicit opt-out flag recorded by [Levit.disableAutoLinking].
   ///
-  /// Intended for test isolation when verifying first-mount Flutter defaults.
+  /// Intended for test isolation when verifying default auto-linking behavior.
   static void resetAutoLinkingPreference() {
     Levit._autoLinkingDisabledByUser = false;
   }

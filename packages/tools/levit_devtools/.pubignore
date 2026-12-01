@@ -6,6 +6,7 @@ coverage/
 pubspec.lock
 pubspec_overrides.yaml
 *.iml
+/levit_devtools_extension/
 !extension/devtools/build/
 !extension/devtools/build/**
 !extension/devtools/build/main.dart.js

@@ -5,9 +5,11 @@ void main() {
   test('LxAsyncComputed staticDeps async success', () async {
     final v1 = LxVar(1);
     final c1 = LxAsyncComputed(() async => v1.value + 20, staticDeps: true);
-    expect((await c1.stream.firstWhere((s) => s.hasValue)).valueOrNull, 21);
+    expect((await c1.stream.firstWhere((s) => s is LxSuccess<int>)).valueOrNull,
+        21);
     v1.value = 2;
-    expect((await c1.stream.firstWhere((s) => s.hasValue)).valueOrNull, 22);
+    expect((await c1.stream.firstWhere((s) => s is LxSuccess<int>)).valueOrNull,
+        22);
   });
 
   test(

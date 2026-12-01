@@ -50,7 +50,7 @@ void main() {
       source.close();
     });
 
-    test('LxWorker.isTrue and LxWorker.isFalse - Toggle stress', () async {
+    test('boolean value workers count alternating notifications', () async {
       print('[Description] Tests boolean watchers under rapid toggling.');
       final flag = false.lx;
       const toggles = 10000;
@@ -58,8 +58,8 @@ void main() {
       var trueCount = 0;
       var falseCount = 0;
 
-      final trueWatcher = LxWorker.watchTrue(flag, () => trueCount++);
-      final falseWatcher = LxWorker.watchFalse(flag, () => falseCount++);
+      final trueWatcher = LxWorker.watchValue(flag, true, () => trueCount++);
+      final falseWatcher = LxWorker.watchValue(flag, false, () => falseCount++);
 
       final sw = Stopwatch()..start();
       for (var i = 0; i < toggles; i++) {
@@ -69,7 +69,7 @@ void main() {
 
       print('Toggled $toggles times in ${sw.elapsedMilliseconds}ms');
       print(
-        'LxWorker.isTrue fired: $trueCount, LxWorker.isFalse fired: $falseCount',
+        'Matching notifications: $trueCount true, $falseCount false',
       );
 
       expect(trueCount, toggles ~/ 2);

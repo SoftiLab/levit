@@ -3,7 +3,7 @@
 [![Pub Version](https://img.shields.io/pub/v/levit_flutter_core)](https://pub.dev/packages/levit_flutter_core)
 [![Platforms](https://img.shields.io/badge/platforms-flutter-blue)](https://pub.dev/packages/levit_flutter_core)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
-[![codecov](https://codecov.io/gh/atoumbre/levit/graph/badge.svg?token=AESOtS4YPg&flags=levit_flutter_core)](https://codecov.io/github/atoumbre/levit)
+[![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=O8WLU54V7O&flags=levit_flutter_core)](https://codecov.io/gh/softilab/levit)
 
 ## Purpose & Scope
 
@@ -14,6 +14,8 @@ re-exports `levit_dart_core` for convenience.
 Use this package directly when you want Flutter bindings without the
 higher-level `levit_dart` utilities and overlay/lifecycle helpers bundled in
 [`levit_flutter`](https://pub.dev/packages/levit_flutter).
+
+Register dependencies in the owning `LScope.configure` callback with `scope.put<T>(builder)`. Widgets resolve the nearest registration with `context.levit.find<T>()`.
 
 ## Choosing the Right Widget
 
@@ -46,7 +48,6 @@ class CounterController extends LevitController {
 }
 
 void main() {
-  Levit.enableAutoLinking();
   runApp(
     MaterialApp(
       home: LScope.put(
@@ -75,7 +76,10 @@ void main() {
 
 Use `LRouteScope` / `LAsyncRouteScope` when a route is the lifetime boundary;
 both reset the local scope when the bound route changes and expose a reactive
-`LRouteVisibility` signal via `LRouteScope.visibilityOf(context)`:
+`LRouteVisibility` signal via `LRouteScope.visibilityOf(context)`.
+In DevTools, expand the route scope and its route widget to find
+`routeVisibility`. The widget keeps the same signal during scope replacement
+and closes it when unmounted.
 
 ```dart
 Navigator(
@@ -156,15 +160,17 @@ LAsyncScope(
   `LStatusBuilder` accept any `LxReadable<T>`. `LStatusBuilder.onWaiting`,
   `onError`, and `onIdle` receive the full `LxStatus<T>` (check
   `status.hasLastValue` rather than `lastValue != null` for nullable data).
-- **`ValueListenable` adapter:** Use `source.asValueListenable()` when a Flutter
-  API requires a `ValueListenable<T>`. Create and own the adapter outside
-  `build`—it subscribes lazily on first listener, unsubscribes when the last
-  listener leaves, and `dispose()` detaches without closing the source:
+- **`ValueListenable` adapter:** Use `lxValueListenable(source)` (or
+  `source.asValueListenable()` with `own`) when a Flutter API requires a
+  `ValueListenable<T>`. Always create the adapter once on the controller rather
+  than inside `build`—so it subscribes lazily on first listener, unsubscribes
+  when the last listener leaves, and `dispose()` detaches without closing the
+  source:
 
 ```dart
 class CounterController extends LevitController {
-  late final count = own(0.lx);
-  late final display = own(count.asValueListenable());
+  final count = 0.lx;
+  late final display = lxValueListenable(count);
 }
 
 ValueListenableBuilder<int>(

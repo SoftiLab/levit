@@ -3,7 +3,7 @@
 [![Pub Version](https://img.shields.io/pub/v/levit_monitor)](https://pub.dev/packages/levit_monitor)
 [![Platforms](https://img.shields.io/badge/platforms-dart-blue)](https://pub.dev/packages/levit_monitor)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
-[![codecov](https://codecov.io/gh/atoumbre/levit/graph/badge.svg?token=AESOtS4YPg&flags=levit_monitor)](https://codecov.io/github/atoumbre/levit)
+[![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=O8WLU54V7O&flags=levit_monitor)](https://codecov.io/gh/softilab/levit)
 
 ## Purpose & Scope
 
@@ -31,7 +31,6 @@ import 'package:levit/levit.dart';
 import 'package:levit_monitor/levit_monitor.dart';
 
 Future<void> main() async {
-  Levit.enableAutoLinking();
   LevitMonitor.setFilter(
     (event) => event is! LevitReactiveEvent || event.reactive.name != 'secret',
   );
@@ -76,17 +75,21 @@ LevitMonitor.emitCustomEvent(
   transport `close` all return futures. Transport failures never corrupt
   application state and are aggregated in `LevitMonitorException` on awaited
   `flush` / `detach`.
-- **Explicit bootstrap:** Attaching monitoring never enables auto-linking; call
-  `Levit.enableAutoLinking()` explicitly during app startup.
+- **Auto-linking independence:** Attaching monitoring never alters the
+  auto-linking setting (if you explicitly opted out via
+  `Levit.disableAutoLinking()`, `LevitMonitor.attach()` preserves that choice).
 - **Redaction at construction:** Set `isSensitive: true` when constructing a
   reactive (for example `LxVar(token, isSensitive: true)`) so the creation event
   is redacted before buffering or retention.
-- **Bounded defaults:** History (`historyCapacity: 0`) and worker statistics
+- **Bounded defaults & production filtering:** History (`historyCapacity: 0`) and worker statistics
   (`enableWorkerStatistics: false`) default off; `maxPendingEvents` defaults to
   `1024`. `LevitWebSocketTransport` buffers up to `256` events with sequence
   acknowledgements (5s timeout), drop accounting (`droppedEvents`), and
   reconnect snapshots (`historyComplete: false`). Optional
-  `includeStackTrace: true` captures write call stacks.
+  `includeStackTrace: true` captures write call stacks. Unfiltered high-frequency
+  reactive telemetry adds substantial overhead (see the native AOT release
+  benchmark), so in production use `LevitMonitor.setFilter(...)` to forward only
+  low-volume lifecycle, error, or domain events.
 
 ## Platform Imports & Live MCP Inspection
 
@@ -117,3 +120,47 @@ in `package:levit_monitor/levit_monitor_protocol.dart` and
 - **Opt-in instrumentation:** explicit attach/detach with zero cost when unused.
 - **Privacy by default:** redaction runs before buffering, snapshots, or export.
 - **Transport-agnostic delivery:** bounded queues with explicit drop accounting.
+
+## Inspector data
+
+When monitoring starts before widgets mount, the snapshot retains their current subscriptions. Inspectors use `inspectDependencies` on `LevitStateSnapshot` to navigate ownership, computed reads and subscribed views in either direction. A versioned capability in the snapshot lets newer inspectors identify older producers.
+
+State changes and batch entries include `typedValue` for non-sensitive JSON scalars. A present null is a comparable value. Complex and sensitive values omit the field. `LevitWatchList` in the monitor SPI evaluates these events locally in the inspector. Its results cover delivered events during the lifetime of the inspector session.
+
+Snapshots continue to report `inspectionVersion: 1`. A producer with
+`reactiveDetailsVersion: 1` also identifies `var`, `list`, `map`, `set`,
+`stream`, `future`, `computed`, `asyncComputed` and `worker` instances.
+Missing capability metadata means these details are unavailable. Store
+registrations retain their scope and registration key for ownership queries.
+
+`structuredValue.value` is a JSON preview captured at initialization or write
+time, including writes inside a batch. It supports scalars, collections and
+`LxStatus`. For async state, `hasLastValue` distinguishes a retained null from
+no previous value. Previews share a budget of eight levels, 64 visited items
+and 1,024 string code units. A cycle or exhausted budget sets
+`structuredValue.truncated`. Application objects keep their display text.
+Sensitive reactives omit previews and typed values. Enabling sensitivity also
+scrubs retained events and queued snapshots for that reactive.
+
+A worker reports its source ID and an outgoing `observes` relationship.
+`workerStatisticsEnabled` reflects the worker's monitoring setting. When
+enabled, its preview includes run count, last and total duration in
+microseconds, last run time, async and processing flags, and a redacted error.
+Inspection reads cached state without subscribing or forcing computation.
+
+A route visibility signal belongs to the mounted route widget. Follow its
+incoming `owns` relationship to the widget, then to the associated route
+scope. The widget keeps the same inspector node across scope replacement.
+Unmounting it removes both the signal and its ownership link.
+
+Apps using the task kit can forward `levit.tasks/transition` with
+`LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent)`. Configure
+`historyCapacity` to retain transitions for late inspectors. The timeline and task history each keep up to
+`historyCapacity` events. Live and reconnect snapshots carry recent task
+transitions even after unrelated traffic has filled the timeline. Group them
+by `executionId` and deduplicate replay by session and sequence number.
+`droppedHistoryEvents` counts evictions from the general timeline.
+Snapshots retain confirmed `activeIsolates` independently of history capacity.
+An absent field means the producer has not advertised isolate activity. Each
+worker start carries its execution ID, attempt and step. An exit records its
+outcome and its observed duration in microseconds if startup succeeded.

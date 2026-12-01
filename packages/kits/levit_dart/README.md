@@ -3,19 +3,20 @@
 [![Pub Version](https://img.shields.io/pub/v/levit_dart)](https://pub.dev/packages/levit_dart)
 [![Platforms](https://img.shields.io/badge/platforms-dart-blue)](https://pub.dev/packages/levit_dart)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
-[![codecov](https://codecov.io/gh/atoumbre/levit/graph/badge.svg?token=AESOtS4YPg&flags=levit_dart)](https://codecov.io/github/atoumbre/levit)
+[![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=O8WLU54V7O&flags=levit_dart)](https://codecov.io/gh/softilab/levit)
 
 ## Purpose & Scope
 
-`levit_dart` adds controller-owned operational utilities on top of
-`levit_dart_core`:
+`levit_dart` adds controller-owned work to `levit_dart_core`. Choose the entry points your feature uses.
 
-- Structured task orchestration (`LevitTaskEngine`, `LevitTaskGroup`,
-  `LevitTasksMixin`, `LevitReactiveTasksMixin`, `LevitRetryPolicy`).
-- Keyed task-backed queries (`LevitAsyncMap`).
-- Managed periodic/continuous loops (`LevitLoopMixin`, `LevitLoopEngine`).
-- Selection and elapsed-time helpers (`LevitSelectionMixin`, `LevitTimeMixin`,
-  `LevitCountdown`).
+| Entry point | Provides |
+| :-- | :-- |
+| `package:levit_dart/levit_dart.dart` | Scopes, controllers, stores, reactive state, `LevitTasksMixin`, `LevitReactiveTasksMixin`, and `LevitRetryPolicy`. |
+| `package:levit_dart/utilities.dart` | Keyed queries (`lxAsyncMap`, `LevitAsyncMap`, `LevitAsyncMapEntry`), managed loops (`LevitLoopEngine`, `LevitLoopService`, `LevitLoopMixin`), and timers (`LevitTimeMixin`, `LevitCountdown`). |
+| `package:levit_dart/tasks.dart` | Standalone `LevitTaskEngine`, groups, isolates, caching, middleware, telemetry, and history (`LevitTaskTracker`, `LevitTaskExecutionSummary`). |
+| `package:levit_dart/levit_testing.dart` | Default kit plus `LevitTestScope` for isolated overrides, async tracking, and awaited teardown. |
+
+Keep selected IDs in a controller-owned `LxSet`. Use `addAll` for multi-selection or `assignOne` for single selection. Pass `ctx.reportProgress` to external work so its callbacks stay bound to the originating execution. Read the execution label from `event.metadata.debugName`.
 
 Use this package directly when you want the pure Dart utility layer. For the
 recommended app-level single import, use [`levit`](https://pub.dev/packages/levit)
@@ -70,7 +71,7 @@ either via `conflictPolicy:` or the shorthand helpers on `LevitTasksMixin` and
 | `reject` | `runTask(..., id: id)` | Default. Fail the new submission with `LevitTaskConflictException`. |
 | `join` | `runJoin(id, task)` | Share the result of the latest outstanding execution. |
 | `drop` | `runDrop(id, task)` | Complete with `LevitTaskDroppedException` without running the submission. |
-| `restart` | `runLatest(id, task)` | Cooperatively cancel outstanding work and admit the replacement. |
+| `restart` | `runLatest(id, task)` / `runLatestOrNull(id, task)` | Cooperatively cancel outstanding work and admit the replacement (`runLatestOrNull` returns `null` when superseded/cancelled). |
 | `enqueue` | `runQueued(id, task)` | Preserve every submission in FIFO order for that logical ID. |
 | `coalesceLatest` | `runCoalesceLatest(id, task)` | Keep one trailing execution and replace its work with the latest submission. |
 
@@ -95,9 +96,22 @@ execution.cancel();
 await execution.result;
 ```
 
-Use `scheduleIsolate`, `submitIsolate`, or `runIsolateTask` with a top-level or
-static entrypoint for isolate work (pass `group:` to bridge group cancellation
-and await actual isolate exit).
+`scheduleIsolate`, `submitIsolate`, and `runIsolateTask` each schedule an ordinary
+task whose callback delegates to `ctx.offload(worker, input)`. Their usual result,
+handle, cancellation, cache, and conflict policies apply.
+
+Inside a running native task, use `await ctx.offload(render, input)` to run one
+CPU-bound step in its existing worker slot. The isolate receives the same task
+ID, execution ID, attempt, and cooperative cancellation. The engine waits for
+isolate exit before admitting the next task or retrying. Import `tasks.dart`
+to name `LevitIsolateTaskContext` in the top-level or static worker signature.
+For a multi-stage job, pass `progressStart` and `progressEnd` to map the
+worker's 0–1 progress into its share of the parent task. For example, a resize
+between reading and saving can use `progressStart: 1 / 3, progressEnd: 2 / 3`.
+`isolateStarted` marks the worker handshake. `isolateFinished` records the step's
+outcome and, when the worker started, its observed lifetime. Correlate the
+one-based `isolateStep` with `executionId` and `attempt`. A cache hit has no isolate events.
+Await successive offloads in order. Web callers should select a browser implementation.
 
 ## Structured Workflows
 
@@ -141,17 +155,32 @@ Key scheduling and lifecycle guarantees:
   composition layer to bridge events to `LevitMonitor.emitCustomEvent` without
   coupling domain code to `levit_monitor`.
 
+### Inspecting task transitions
+
+At bootstrap, after attaching your monitor, install the task bridge once per
+isolate. Import the task entry point from your kit and the monitor from
+`package:levit_monitor/levit_monitor.dart`.
+
+```dart
+LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);
+```
+
+Every engine, including engines created later, sends `levit.tasks/transition`.
+Group events by `executionId` to follow queueing, attempts, retries, progress
+and outcome. The retry-scheduled event carries the upcoming attempt number.
+Events carry timing and owner/group metadata and omit arguments and results.
+Use `LevitTaskTelemetry.detach()` to stop forwarding. Existing group tree
+publishers can continue sending `levit.tasks/tree`.
+
 ## Queries
 
-Own a `LevitAsyncMap<K, T>` at the feature boundary for keyed, task-backed
+Use `lxAsyncMap<K, T>` (which owns a `LevitAsyncMap<K, T>` and automatically
+shares `taskEngine` on `LevitTasksMixin` controllers) for keyed, task-backed
 loading with freshness and bounded retention:
 
 ```dart
-final results = own(
-  LevitAsyncMap<String, List<Item>>(
-    (search, task) => repository.search(search, cancelled: task.cancelled),
-    engine: taskEngine,
-  ),
+late final results = lxAsyncMap<String, List<Item>>(
+  (search, task) => repository.search(search, cancelled: task.cancelled),
 );
 final view = results.entry('flutter');        // Stable observation handle.
 final status = results['flutter'];            // First read starts a load.

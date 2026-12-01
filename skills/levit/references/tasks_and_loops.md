@@ -1,12 +1,13 @@
 # Structured Tasks, Async Maps & Loops (Levit 0.1.0)
 
-## Everyday Barrel vs. `tasks.dart`
+## Choosing an entry point
 
 The default kit barrel (`package:levit_flutter/levit_flutter.dart` or `package:levit/levit.dart`) exposes everyday task types:
 - `LevitTasksMixin` & `LevitReactiveTasksMixin`
 - `LevitTaskConflictPolicy` (`reject`, `join`, `drop`, `restart`, `enqueue`, `coalesceLatest`)
-- `LevitTaskContext`, `LevitRetryPolicy`, `LevitTaskPriority`, `LevitAsyncMap`
-- `LevitTimeMixin`, `LevitSelectionMixin`, `LevitLoopMixin`
+- `LevitTaskContext`, `LevitRetryPolicy`, `LevitTaskPriority`
+
+Use the kit’s `utilities.dart` for `LevitAsyncMap`, managed loops, and timers. Tests using these helpers import both `levit_testing.dart` and `utilities.dart`.
 
 Import the opt-in barrel for advanced orchestration (engine internals, task groups, outcomes, caching, middleware, trackers):
 
@@ -20,15 +21,14 @@ import 'package:levit_flutter/tasks.dart'; // or package:levit/tasks.dart
 class SaveController extends LevitController with LevitReactiveTasksMixin {
   Future<void> saveDocument(Document doc) async {
     await runTask<void>(
-      'save',
       (ctx) async {
         ctx.throwIfCancelled();
-        ctx.reportProgress(0.5, message: 'Uploading...');
-        await api.save(doc);
+        await api.save(doc, onProgress: ctx.reportProgress);
       },
-      policy: LevitTaskConflictPolicy.coalesceLatest,
+      id: 'save',
+      conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
       retryPolicy: LevitRetryPolicy(
-        maxAttempts: 3,
+        maxRetries: 2,
         shouldRetry: (error, _) => error is NetworkException,
       ),
     );
@@ -42,16 +42,20 @@ class SaveController extends LevitController with LevitReactiveTasksMixin {
 - **Retries:** Configure retries explicitly via `LevitRetryPolicy` with an application error classifier and capped delays; cancellation/deadline exceptions bypass retry.
 - **Concurrency & limits:** Controller mixins default to `maxConcurrentTasks = 8` and pending capacity `256`.
 - **Workflow groups:** Use `controller.taskGroup.runGroup(...)` for coordinated child tasks (cancels siblings on error by default). Group deadlines include queue time.
-- **Isolates:** Use `scheduleIsolate`, `submitIsolate`, or `runIsolateTask` for CPU-bound work; cancellation reasons propagate into isolates and cleanup waits for isolate exit.
+- **Isolates:** Use `scheduleIsolate`, `submitIsolate`, or `runIsolateTask` as one-step `ctx.offload` shorthands. Observe `isolateStarted` and `isolateFinished` on the parent execution. Cancellation reaches the worker and cleanup waits for exit. Inside a running native task, await `ctx.offload(worker, input)` to keep its slot, identity, and cancellation.
 - **Disposal:** Task mixins drain active runners in `onBeforeClose()` before owned resources close. Always delegate `await super.onBeforeClose()`.
 
 ## Keyed Async Loading (`LevitAsyncMap`)
 
 ```dart
+import 'package:levit_flutter/levit_flutter.dart';
+import 'package:levit_flutter/utilities.dart';
+
 class CatalogController extends LevitController with LevitTasksMixin {
   late final items = own(
     LevitAsyncMap<String, Product>(
-      loader: (id, ctx) => api.fetchProduct(id),
+      (id, ctx) => api.fetchProduct(id),
+      engine: taskEngine,
     ),
   );
 

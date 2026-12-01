@@ -3,7 +3,7 @@
 [![Pub Version](https://img.shields.io/pub/v/levit_reactive)](https://pub.dev/packages/levit_reactive)
 [![Platforms](https://img.shields.io/badge/platforms-dart-blue)](https://pub.dev/packages/levit_reactive)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
-[![codecov](https://codecov.io/gh/atoumbre/levit/graph/badge.svg?token=AESOtS4YPg&flags=levit_reactive)](https://codecov.io/github/atoumbre/levit)
+[![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=O8WLU54V7O&flags=levit_reactive)](https://codecov.io/gh/softilab/levit)
 
 ## Purpose & Scope
 
@@ -23,6 +23,8 @@ This package owns:
 
 Dependency injection lives in `levit_scope`; Flutter bindings live in
 `levit_flutter_core` and `levit_flutter`.
+
+Use `source.isSuccess` or `status is LxSuccess<T>` for the current result. Use `hasLastValue` to render retained data, including null. A boolean `LxWorker.watchValue(source, true, callback)` runs for each matching notification, including `refresh()`.
 
 ## Getting Started
 
@@ -113,12 +115,18 @@ async computed transitions do this automatically).
 
 ## Collection Entries
 
+Use `selected.contains(id)` inside a reactive computation to observe one set
+member. Adding or removing a different ID leaves that computation idle.
+Iterating an `LxSet` observes the whole set. Cached lazy iterables and cast
+views follow replacements of the backing set, and writes through a cast view
+notify the original set's observers.
+
 Read `favorites[id]` or pass `favorites.entry(id)` to observe a single key
 (`entry.exists` distinguishes a missing key from a present `null`). A list entry
 follows a position through insertions/removals; use a keyed map when identity
 must survive reordering. Collections borrow their contents—removing an item
 does not close it. For keyed task-backed queries with automatic caching and
-eviction, use `LevitAsyncMap` in `levit_dart` / `levit`.
+eviction, import `LevitAsyncMap` from your kit’s `utilities.dart`.
 
 ## Asynchronous Lifetimes & Diagnostics
 
@@ -155,3 +163,7 @@ void teardown() {
 - **Ordered propagation:** deterministic notification and batch semantics.
 - **Fine-grained tracking:** recompute only what actually read a changed source.
 - **Explicit awaited lifetimes:** clean teardown with aggregated errors.
+
+Runtime tooling can read the cached slot of a built-in reactive with
+`LxSpi.cachedValue` from `package:levit_reactive/spi.dart`. Reading this slot
+leaves dependency tracking, subscription counts and deferred sources alone.

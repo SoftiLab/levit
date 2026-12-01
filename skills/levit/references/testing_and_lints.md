@@ -36,7 +36,6 @@ Mount an `LScope`, capture the scope or register fakes inside `onConfigure`, and
 
 ```dart
 testWidgets('updates counter text on tap', (tester) async {
-  Levit.enableAutoLinking();
   LevitScope? testScope;
 
   await tester.pumpWidget(
@@ -74,6 +73,7 @@ plugins:
 Key checks enforced by `levit_lints`:
 - Missing `super.onInit()` / `super.onBeforeClose()` / `super.onClose()` calls in `LevitController` subclasses.
 - Unowned reactives or disposables created inside controllers/scopes.
+- Lazy `late` `LxWorker` fields (`avoid_late_lx_worker`) that never start observing until read.
 - Unsafe `Levit.find` inside widgets where `context.levit.find` should be used.
 - Redundant outer `LWatch` wrapping an `autoWatch: true` view.
 - Invalid or unawaited lifecycle disposal and reactive status handling pitfalls.

@@ -58,7 +58,7 @@ class _CollectionIterable<E> extends Iterable<E> {
   Iterator<E> get iterator => read().iterator;
 }
 
-mixin _PreciseCollection<C, V> on LxVar<C> {
+mixin _PreciseCollection<C> on LxVar<C> {
   Map<Object?, _EntryChannel>? _elementChannels;
   Map<Object?, _EntryChannel>? _membershipChannels;
   _EntryChannel? _lengthChannel;
@@ -74,8 +74,8 @@ mixin _PreciseCollection<C, V> on LxVar<C> {
 
   bool get _hasChannels => _channelCount > 0;
 
-  // Keep physical addresses distinct across backing-map replacements. The
-  // equality index accelerates a single write to an ordinary Dart map.
+  // Keep physical addresses distinct across backing replacements. The equality
+  // index accelerates a single write to an ordinary Dart map or set.
   Map<Object?, List<_EntryChannel>>? _equalElementAddresses;
   Map<Object?, List<_EntryChannel>>? _equalMembershipAddresses;
 
@@ -88,18 +88,7 @@ mixin _PreciseCollection<C, V> on LxVar<C> {
   bool _singleWrite = false;
   (int, int)? _listRange;
   bool get _standardAddresses;
-  _Element _element(Object? address);
-  bool _existsAt(Object? address);
-  Object? _valueAt(Object? address);
-  int get _count;
-
-  Object? _sample(_ReadKind kind, Object? address) => switch (kind) {
-        _ReadKind.element => _element(address),
-        _ReadKind.membership => _existsAt(address),
-        _ReadKind.length => _count,
-        _ReadKind.empty => _count == 0,
-        _ReadKind.keys => (this as LxMap)._orderedKeys.toList(growable: false),
-      };
+  Object? _sample(_ReadKind kind, Object? address);
 
   _EntryChannel? _lookup(_ReadKind kind, Object? address) {
     final sole = _soleChannel;
@@ -166,12 +155,12 @@ mixin _PreciseCollection<C, V> on LxVar<C> {
     switch (c.kind) {
       case _ReadKind.element:
         (_elementChannels ??= Map.identity())[c.address] = c;
-        if (this is LxMap && _standardAddresses) {
+        if (this is _KeyedCollection && _standardAddresses) {
           ((_equalElementAddresses ??= {})[c.address] ??= []).add(c);
         }
       case _ReadKind.membership:
         (_membershipChannels ??= Map.identity())[c.address] = c;
-        if (this is LxMap && _standardAddresses) {
+        if (this is _KeyedCollection && _standardAddresses) {
           ((_equalMembershipAddresses ??= {})[c.address] ??= []).add(c);
         }
       case _ReadKind.length:
@@ -339,14 +328,14 @@ mixin _PreciseCollection<C, V> on LxVar<C> {
       final index = key as int;
       if (index < range.$1 || index >= range.$2) return;
       if (kind == _ReadKind.element) {
-        channel.publish(_element(index));
+        channel.publish(_sample(kind, index));
         return;
       }
     }
     if (single &&
         kind == _ReadKind.keys &&
         !force &&
-        (channel._value as List).length == _count) {
+        (channel._value as List).length == _sample(_ReadKind.length, null)) {
       return;
     }
     final next = _sample(kind, key);
@@ -409,7 +398,7 @@ mixin _PreciseCollection<C, V> on LxVar<C> {
         );
       }
     } else {
-      if (this is LxMap) {
+      if (this is _KeyedCollection) {
         final elMatches = _equalElementAddresses?[address];
         if (elMatches != null) {
           for (var i = 0; i < elMatches.length; i++) {
@@ -628,8 +617,53 @@ mixin _PreciseCollection<C, V> on LxVar<C> {
   }
 }
 
+// Only a backing created here is known to use ordinary Dart key equality.
+// A supplied or replacement collection can define its own equivalence.
+abstract class _KeyedCollection<C extends Object> extends LxVar<C>
+    with _PreciseCollection<C> {
+  _KeyedCollection(
+    C initial, {
+    required bool defaultBacking,
+    super.name,
+    super.isSensitive,
+  })  : _defaultBacking = defaultBacking ? initial : null,
+        super(initial);
+
+  C? _defaultBacking;
+
+  @override
+  bool get _standardAddresses => identical(_value, _defaultBacking);
+
+  @override
+  void _publishMutation() {
+    if (_defaultBacking != null && !_standardAddresses) {
+      _defaultBacking = null;
+      _equalElementAddresses = null;
+      _equalMembershipAddresses = null;
+    }
+    super._publishMutation();
+  }
+}
+
+mixin _CollectionWithEntries<C, V> on _PreciseCollection<C> {
+  int get _count;
+  bool _existsAt(Object? address);
+  V? _valueAt(Object? address);
+  _Element _element(Object? address) =>
+      (exists: _existsAt(address), value: _valueAt(address));
+
+  @override
+  Object? _sample(_ReadKind kind, Object? address) => switch (kind) {
+        _ReadKind.element => _element(address),
+        _ReadKind.membership => _existsAt(address),
+        _ReadKind.length => _count,
+        _ReadKind.empty => _count == 0,
+        _ReadKind.keys => (this as LxMap)._orderedKeys.toList(growable: false),
+      };
+}
+
 abstract base class _BorrowedEntry<V> implements LxReadable<V?> {
-  final _PreciseCollection<dynamic, V> _source;
+  final _CollectionWithEntries<dynamic, V> _source;
   final Object? _address;
   _BorrowedEntry(this._source, this._address);
 
@@ -656,7 +690,7 @@ abstract base class _BorrowedEntry<V> implements LxReadable<V?> {
   V? get value {
     if (isClosed) throw StateError('Collection is closed.');
     _source._observe(_ReadKind.element, _address);
-    return _source._valueAt(_address) as V?;
+    return _source._valueAt(_address);
   }
 
   @override

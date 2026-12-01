@@ -59,7 +59,7 @@ This models real systems more accurately than single-tick or event-only approach
 
 #### 4. Lifecycle-aware execution
 
-Using `LevitLoopLifecycleMixin`, all loops:
+The circle demo imports `package:levit_flutter/utilities.dart` for `LevitLoopLifecycleMixin`. With this mixin, all loops:
 
 * Pause automatically when the app goes to background
 * Resume when the app returns to foreground

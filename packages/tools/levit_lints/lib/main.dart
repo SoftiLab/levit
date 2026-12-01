@@ -18,7 +18,8 @@ final plugin = LevitLintsPlugin();
 
 /// Native Dart analyzer plugin registering all Levit diagnostics.
 ///
-/// Registers nine rules when loaded by the analysis server:
+/// Registers ten rules when loaded by the analysis server:
+/// - [AvoidLateLxWorker] (`avoid_late_lx_worker`)
 /// - [AvoidPlainLxStatusFields] (`avoid_plain_lx_status_fields`)
 /// - [AvoidPreconstructedLevitPut] (`avoid_preconstructed_levit_put`)
 /// - [MustCallSuperLevitLifecycle] (`must_call_super_levit_lifecycle`)
@@ -44,6 +45,7 @@ class LevitLintsPlugin extends Plugin {
   @override
   void register(PluginRegistry registry) {
     registry
+      ..registerLintRule(AvoidLateLxWorker())
       ..registerLintRule(AvoidPlainLxStatusFields())
       ..registerLintRule(AvoidPreconstructedLevitPut())
       ..registerLintRule(MustCallSuperLevitLifecycle())

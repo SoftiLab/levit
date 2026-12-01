@@ -4,6 +4,7 @@ import 'package:test_reflective_loader/test_reflective_loader.dart';
 
 void main() {
   defineReflectiveSuite(() {
+    defineReflectiveTests(AvoidLateLxWorkerTest);
     defineReflectiveTests(AvoidPlainLxStatusFieldsTest);
     defineReflectiveTests(AvoidPreconstructedLevitPutTest);
     defineReflectiveTests(MustCallSuperLevitLifecycleTest);
@@ -277,9 +278,12 @@ class Controller extends LevitController {
 import 'dart:async';
 $_ownerStub
 class Controller extends LevitController {
+  StreamSubscription<int>? _sub;
+
   void start(Stream<int> values) {
     own(values.listen((_) {}));
     own(Timer(Duration.zero, () {}));
+    _sub = own(values.listen((_) {}));
   }
 }
 ''');
@@ -289,26 +293,44 @@ class Controller extends LevitController {
     final source = '''
 abstract class LevitController {
   T own<T>(T resource) => resource;
-  LxComputed<T> computed<T>(T Function() compute) => LxComputed<T>();
-  LxAsyncComputed<T> asyncComputed<T>(Future<T> Function() compute) =>
+  LxComputed<T> lxComputed<T>(T Function() compute) => LxComputed<T>();
+  LxAsyncComputed<T> lxAsyncComputed<T>(Future<T> Function() compute) =>
       LxAsyncComputed<T>();
+  LxStream<T> lxStream<T>() => LxStream<T>();
+  LxFuture<T> lxFuture<T>() => LxFuture<T>();
+  LevitAsyncMap<K, T> lxAsyncMap<K, T>() => LevitAsyncMap<K, T>();
+  LevitValueListenable<T> lxValueListenable<T>() => LevitValueListenable<T>();
 }
 class LxReactive<T> {}
 class LxComputed<T> extends LxReactive<T> {}
 class LxAsyncComputed<T> extends LxReactive<T> {}
+class LxStream<T> extends LxReactive<T> {}
+class LxFuture<T> extends LxReactive<T> {}
+class LxWorker<T> extends LxReactive<T> {}
+class LevitAsyncMap<K, T> {}
+class LevitValueListenable<T> {}
 extension ReactiveExtension<T> on T {
   LxReactive<T> get lx => LxReactive<T>();
 }
 class Controller extends LevitController {
   late final state = 0.lx;
+  late final rawMap = LevitAsyncMap<String, int>();
+  late final rawListenable = LevitValueListenable<int>();
+  late final lazyWorker = LxWorker<int>();
   late final owned = own(1.lx);
-  late final derived = computed(() => 2);
-  late final asyncDerived = asyncComputed(() async => 3);
+  late final derived = lxComputed(() => 2);
+  late final asyncDerived = lxAsyncComputed(() async => 3);
+  late final events = lxStream<int>();
+  late final loaded = lxFuture<int>();
+  late final queries = lxAsyncMap<String, int>();
+  late final listenable = lxValueListenable<int>();
 }
 ''';
 
     await assertDiagnostics(source, [
       lint(source.indexOf('state ='), 'state'.length),
+      lint(source.indexOf('rawMap ='), 'rawMap'.length),
+      lint(source.indexOf('rawListenable ='), 'rawListenable'.length),
     ]);
   }
 
@@ -320,6 +342,56 @@ class Plain {
     values.listen((_) {});
     Timer(Duration.zero, () {});
   }
+}
+''');
+  }
+}
+
+@reflectiveTest
+class AvoidLateLxWorkerTest extends AnalysisRuleTest {
+  @override
+  void setUp() {
+    rule = AvoidLateLxWorker();
+    super.setUp();
+  }
+
+  Future<void> test_flagsLateInitializedWorkers() async {
+    final source =
+        '''
+$_ownerStub
+class LxWorker<T> {
+  LxWorker();
+  static LxWorker<T> debounce<T>() => LxWorker<T>();
+}
+class Controller extends LevitController {
+  late final watcher = LxWorker<int>();
+  late final ownedWatcher = own(LxWorker.debounce<int>());
+  late final LxWorker<int> assignedInInit;
+
+  @override
+  void onInit() {
+    super.onInit();
+    assignedInInit = LxWorker<int>();
+  }
+}
+''';
+
+    await assertDiagnostics(source, [
+      lint(source.indexOf('watcher ='), 'watcher'.length),
+      lint(source.indexOf('ownedWatcher ='), 'ownedWatcher'.length),
+    ]);
+  }
+
+  Future<void> test_allowsNonLateAndNonOwnerFields() async {
+    await assertNoDiagnostics('''
+$_ownerStub
+class LxWorker<T> {}
+class Controller extends LevitController {
+  final eagerWorker = LxWorker<int>();
+  static late final shared = LxWorker<int>();
+}
+class Plain {
+  late final watcher = LxWorker<int>();
 }
 ''');
   }

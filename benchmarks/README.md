@@ -3,6 +3,23 @@
 This app compares Levit with several state-management stacks under a shared
 benchmark harness.
 
+## Code layout
+
+The dashboard starts at [`lib/main.dart`](lib/main.dart). For automated runs,
+pass a file from [`tool/targets/`](tool/targets/) to Flutter with `--target`.
+
+| Directory | Responsibility |
+| --- | --- |
+| [`lib/src/dashboard/`](lib/src/dashboard/) | The dashboard scope owns the controller, workload selection, progress, and results view. |
+| [`lib/src/workloads/`](lib/src/workloads/) | Each logic or UI workload contains its framework implementations. Register new workloads in [`catalog.dart`](lib/src/workloads/catalog.dart) in the intended suite order. |
+| [`lib/src/harness/`](lib/src/harness/) | Workload contracts, production and test sizes, framework rotation, on-device timing, verification, and cleanup. |
+| [`lib/src/reporting/`](lib/src/reporting/) | Result statistics, environment metadata, and JSON, Markdown, and console output. |
+| [`lib/src/automation/`](lib/src/automation/) | Dashboard comparisons, workload profiling, and the native smoke check. |
+| [`lib/src/native_runtime/`](lib/src/native_runtime/) | Levit revision comparisons, diagnostics, and CPU profiling. |
+| [`test_support/`](test_support/) | The headless runner used by widget tests and report generation. UI samples measure a widget-test pump. |
+| [`tool/`](tool/) | Report generators that launch benchmarks and write the retained reports. |
+| [`tool/targets/`](tool/targets/) | Flutter entrypoints for workload comparisons, profiling, and verification. |
+
 ## App methodology 2
 
 The November 2026 app-harness corrections change the work being timed. Earlier
@@ -70,7 +87,7 @@ work sizes and two measured iterations. It checks actual engine timing delivery;
 its short run is a correctness check, not a performance comparison:
 
 ```sh
-flutter build macos --release --target=lib/verify_app_benchmarks.dart
+flutter build macos --release --target=tool/targets/verify_app_benchmarks.dart
 LEVIT_PERFORMANCE_RUN=1 build/macos/Build/Products/Release/benchmarks.app/Contents/MacOS/benchmarks > /tmp/levit-app-smoke.log 2>&1
 ```
 
@@ -128,7 +145,7 @@ validated quickly in CI:
 
 - `flutter test test/benchmark_runner_test.dart`
 
-Production defaults remain in `lib/benchmark_config.dart`.
+Production defaults live in [`benchmark_config.dart`](lib/src/harness/benchmark_config.dart).
 
 ## Running The App
 
@@ -145,7 +162,7 @@ fixed-order bias.
 
 ## Native release comparison
 
-`lib/release_performance.dart` is an automated macOS profile/release entrypoint.
+`tool/targets/release_performance.dart` is an automated macOS profile/release entrypoint.
 It measures notifications, computed fan-out, scope creation/lookup/awaited cleanup,
 task completion and a mounted 1,000-row list. It checks results and cleanup before
 accepting samples. The JSON output includes all raw samples, actual build/raster
@@ -154,9 +171,9 @@ batches are matched by engine frame ID, so release-mode delivery delays cannot
 mix warmup frames into the measurement or truncate the final batch.
 
 ```sh
-flutter build macos --profile --target=lib/release_performance.dart
+flutter build macos --profile --target=tool/targets/release_performance.dart
 LEVIT_PERFORMANCE_RUN=1 LEVIT_DIAGNOSTICS=off build/macos/Build/Products/Profile/benchmarks.app/Contents/MacOS/benchmarks
-flutter build macos --release --target=lib/release_performance.dart
+flutter build macos --release --target=tool/targets/release_performance.dart
 LEVIT_PERFORMANCE_RUN=1 LEVIT_DIAGNOSTICS=off build/macos/Build/Products/Release/benchmarks.app/Contents/MacOS/benchmarks
 ```
 
@@ -203,7 +220,7 @@ Earlier mixed-state results are superseded and are unsuitable for speedup claims
 
 ## Native CPU profiling
 
-`lib/profile_runtime.dart` exposes `ext.levit.profile` in a native profile build.
+`tool/targets/profile_runtime.dart` exposes `ext.levit.profile` in a native profile build.
 The service extension accepts `workload` (`tasks`, `scopes`, `notify`, `fanout`)
 and exercises verified work for five seconds. Set `LEVIT_DIAGNOSTICS=off|on` in
 separate processes. Collect VM CPU samples and heap counters around each call;

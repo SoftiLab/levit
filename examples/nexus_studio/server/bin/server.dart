@@ -4,9 +4,9 @@ import 'package:nexus_studio_server/server.dart';
 import 'package:nexus_studio_shared/shared.dart';
 
 Future<void> main() async {
-  Levit.enableAutoLinking();
   // Connect to levit_mcp in debug mode
   const token = String.fromEnvironment('LEVIT_MCP_TOKEN');
+  var warnedAboutRelay = false;
   final transport = LevitWebSocketTransport.connect(
     const String.fromEnvironment(
       'LEVIT_MCP_URL',
@@ -14,9 +14,14 @@ Future<void> main() async {
     ),
     appId: 'nexus-server',
     token: token.isEmpty ? null : token,
-    onError: (e) => print(
-      '⚠️ levit_mcp relay not available. Running without remote monitoring.',
-    ),
+    onReady: (_) => warnedAboutRelay = false,
+    onError: (_) {
+      if (warnedAboutRelay) return;
+      warnedAboutRelay = true;
+      print(
+        'Nexus Studio server: levit_mcp relay unavailable. Retrying in the background.',
+      );
+    },
   );
 
   await LevitMonitor.attach(

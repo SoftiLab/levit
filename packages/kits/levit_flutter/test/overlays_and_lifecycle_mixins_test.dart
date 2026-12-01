@@ -1,8 +1,10 @@
 import 'dart:async';
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter/levit_flutter.dart';
+import 'package:levit_flutter/utilities.dart';
 
 class _LifecycleProbeController extends LevitController
     with LevitAppLifecycleMixin {
@@ -14,7 +16,33 @@ class _LifecycleProbeController extends LevitController
   }
 }
 
+class _AppAndLoopController extends LevitController
+    with LevitLoopMixin, LevitLoopLifecycleMixin, LevitAppLifecycleMixin {}
+
 void main() {
+  test('lifecycle mixins forward pending cleanup and its failure', () async {
+    final controller = _AppAndLoopController();
+    final release = Completer<void>();
+    final error = StateError('resource cleanup failed');
+    controller.own(() async {
+      await release.future;
+      throw error;
+    });
+
+    final closing = controller.onClose();
+    expect(controller.onClose(), same(closing));
+    final check = expectLater(
+      closing,
+      throwsA(isA<LevitDisposalException>().having(
+        (e) => e.failures.single.error,
+        'resource error',
+        same(error),
+      )),
+    );
+    release.complete();
+    await check;
+  });
+
   testWidgets(
     'showLevitDialog keeps captured scope after launching widget unmounts',
     (tester) async {

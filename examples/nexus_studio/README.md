@@ -77,6 +77,9 @@ server and checks both clients and the authoritative document after undo/redo.
 
 ## Live MCP Inspection (0.1.0)
 
+The debug app and the collaboration server each log one warning per relay outage.
+Both keep running and retry the monitoring connection in the background.
+
 Start the read-only `levit_mcp` server (`dart run levit_mcp --port 9200 --token dev-local-token`) from your MCP client, then launch the app and server with matching defines. The app and server appear as separate sessions in `list_sessions`. Debug attachments opt in to bounded history, worker statistics, and update call stacks.
 
 Both support the compile-time `LEVIT_MCP_URL` and `LEVIT_MCP_TOKEN` defines. For example, run Flutter with

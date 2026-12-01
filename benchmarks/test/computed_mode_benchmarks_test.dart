@@ -1,13 +1,13 @@
-import 'package:benchmarks/benchmark_config.dart';
-import 'package:benchmarks/benchmark_engine.dart';
-import 'package:benchmarks/benchmarks/logic/async_computed.dart';
-import 'package:benchmarks/benchmarks/logic/batch_benchmark.dart';
-import 'package:benchmarks/benchmarks/logic/complex_graph.dart';
-import 'package:benchmarks/benchmarks/logic/computed_chain.dart';
-import 'package:benchmarks/benchmarks/logic/fan_in.dart';
-import 'package:benchmarks/benchmarks/logic/fan_out.dart';
-import 'package:benchmarks/computed_mode_benchmarks.dart';
-import 'package:benchmarks/runners/benchmark_runner.dart';
+import 'package:benchmarks/src/harness/benchmark.dart';
+import 'package:benchmarks/src/harness/benchmark_config.dart';
+import 'package:benchmarks/src/harness/benchmark_runner.dart';
+import 'package:benchmarks/src/workloads/computed_mode_benchmarks.dart';
+import 'package:benchmarks/src/workloads/logic/async_computed.dart';
+import 'package:benchmarks/src/workloads/logic/batch_benchmark.dart';
+import 'package:benchmarks/src/workloads/logic/complex_graph.dart';
+import 'package:benchmarks/src/workloads/logic/computed_chain.dart';
+import 'package:benchmarks/src/workloads/logic/fan_in.dart';
+import 'package:benchmarks/src/workloads/logic/fan_out.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 
