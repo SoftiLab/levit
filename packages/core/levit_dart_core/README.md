@@ -20,6 +20,7 @@ This package owns:
 
 - `Levit`: unified facade over scoped DI, reactive batching, and middleware.
 - `LevitController`: lifecycle-aware ownership unit with `own(...)`,
+  `lx*` shorthands (`lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`),
   `onInit`, `onBeforeClose`, and `onClose`.
 - `LevitStore` and `LevitAsyncStore`: portable, typed per-scope state recipes.
 - `package:levit_dart_core/levit_testing.dart`: `LevitTestScope` for isolated
@@ -101,14 +102,14 @@ ancestor store by default unless `localOnly: true` or a local override is
 installed via `scope.applyOverrides([...])`:
 
 ```dart
-final counterStore = LevitStore((ref) => ref.own(0.lx));
+final counterStore = LevitStore((_) => 0.lx);
 
 Future<void> main() async {
   final parent = Levit.createScope('parent');
   try {
     final base = counterStore.findIn(parent);
     final child = parent.createScope('child');
-    child.applyOverrides([counterStore.overrideWith((ref) => ref.own(10.lx))]);
+    child.applyOverrides([counterStore.overrideWith((_) => 10.lx)]);
 
     final local = counterStore.findIn(child);
     print('${base.value}, ${local.value}'); // 0, 10

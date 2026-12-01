@@ -68,7 +68,6 @@ import 'package:levit_monitor/levit_monitor.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  Levit.enableAutoLinking();
   if (kDebugMode) {
     await LevitDevTools.attach();
     LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);

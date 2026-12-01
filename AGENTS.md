@@ -9,7 +9,6 @@ repository, follow the project LLM guidance before improvising patterns.
 | :-- | :-- |
 | Routine edits, quick orientation | [`LLM-Short.txt`](./LLM-Short.txt) |
 | Scopes, stores, async DI, middleware, unfamiliar APIs | [`LLM.txt`](./LLM.txt) |
-| Architecture rationale and tradeoffs | [`docs/WHY_LEVIT.md`](./docs/WHY_LEVIT.md) |
 | Runnable reference patterns | [`examples/`](./examples) |
 | Public API details | Inline DartDoc + package READMEs |
 

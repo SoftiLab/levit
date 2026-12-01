@@ -621,5 +621,4 @@ outside runtime dependencies.
 - Onboarding: docs/ONBOARDING.md (scopes → owners → state → widgets)
 - Migrating from Riverpod / Bloc / GetX: docs/MIGRATING.md
 - Advanced patterns: docs/ADVANCED.md
-- Rationale & tradeoffs: docs/WHY_LEVIT.md
 - For new projects using all tools, use Dart 3.10.0+ or Flutter 3.38.1+. Runtime kits support Dart 3.2+ and Flutter 3.16+. See docs/SDK_COMPATIBILITY.md for individual package minimums.

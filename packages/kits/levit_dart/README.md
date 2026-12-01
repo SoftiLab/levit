@@ -12,7 +12,7 @@
 | Entry point | Provides |
 | :-- | :-- |
 | `package:levit_dart/levit_dart.dart` | Scopes, controllers, stores, reactive state, `LevitTasksMixin`, `LevitReactiveTasksMixin`, and `LevitRetryPolicy`. |
-| `package:levit_dart/utilities.dart` | Keyed queries (`LevitAsyncMap`, `LevitAsyncMapEntry`), managed loops (`LevitLoopEngine`, `LevitLoopService`, `LevitLoopMixin`), and timers (`LevitTimeMixin`, `LevitCountdown`). |
+| `package:levit_dart/utilities.dart` | Keyed queries (`lxAsyncMap`, `LevitAsyncMap`, `LevitAsyncMapEntry`), managed loops (`LevitLoopEngine`, `LevitLoopService`, `LevitLoopMixin`), and timers (`LevitTimeMixin`, `LevitCountdown`). |
 | `package:levit_dart/tasks.dart` | Standalone `LevitTaskEngine`, groups, isolates, caching, middleware, telemetry, and history (`LevitTaskTracker`, `LevitTaskExecutionSummary`). |
 | `package:levit_dart/levit_testing.dart` | Default kit plus `LevitTestScope` for isolated overrides, async tracking, and awaited teardown. |
 
@@ -174,15 +174,13 @@ publishers can continue sending `levit.tasks/tree`.
 
 ## Queries
 
-Own a `LevitAsyncMap<K, T>` at the feature boundary for keyed, task-backed
+Use `lxAsyncMap<K, T>` (which owns a `LevitAsyncMap<K, T>` and automatically
+shares `taskEngine` on `LevitTasksMixin` controllers) for keyed, task-backed
 loading with freshness and bounded retention:
 
 ```dart
-final results = own(
-  LevitAsyncMap<String, List<Item>>(
-    (search, task) => repository.search(search, cancelled: task.cancelled),
-    engine: taskEngine,
-  ),
+late final results = lxAsyncMap<String, List<Item>>(
+  (search, task) => repository.search(search, cancelled: task.cancelled),
 );
 final view = results.entry('flutter');        // Stable observation handle.
 final status = results['flutter'];            // First read starts a load.

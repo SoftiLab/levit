@@ -31,7 +31,6 @@ import 'package:levit/levit.dart';
 import 'package:levit_monitor/levit_monitor.dart';
 
 Future<void> main() async {
-  Levit.enableAutoLinking();
   LevitMonitor.setFilter(
     (event) => event is! LevitReactiveEvent || event.reactive.name != 'secret',
   );

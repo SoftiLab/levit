@@ -1,5 +1,9 @@
 # levit_lints
 
+[![Pub Version](https://img.shields.io/pub/v/levit_lints)](https://pub.dev/packages/levit_lints)
+[![Platforms](https://img.shields.io/badge/platforms-dart-blue)](https://pub.dev/packages/levit_lints)
+[![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
+
 Native Dart analyzer rules for Levit lifecycle, reactive-state, and widget
 scoping usage, with no Levit runtime dependency. Run the plugin with Dart 3.10+
 and analyzer 12.1 through 14.x. Applications can target an older Dart SDK.

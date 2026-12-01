@@ -7,7 +7,6 @@ Recommended for all tools: Dart 3.10.0+ or Flutter 3.38.1+. Runtime kits support
 When to read:
 - This file — routine edits and quick orientation (default).
 - LLM.txt — scopes, stores, async DI, middleware, or unfamiliar APIs.
-- docs/WHY_LEVIT.md — architecture rationale and tradeoffs.
 
 Before coding: identify the lifetime boundary (app / route / feature / subtree /
 test), then pick the matching scope widget or Levit.createScope.
@@ -205,4 +204,4 @@ melos run ci --no-select
 
 Update DartDoc and package README when changing public APIs.
 Runtime packages stay independent of storage/persistence backends.
-Onboarding: docs/ONBOARDING.md | Migrating: docs/MIGRATING.md | Advanced: docs/ADVANCED.md | Why: docs/WHY_LEVIT.md
+Onboarding: docs/ONBOARDING.md | Migrating: docs/MIGRATING.md | Advanced: docs/ADVANCED.md

@@ -160,15 +160,17 @@ LAsyncScope(
   `LStatusBuilder` accept any `LxReadable<T>`. `LStatusBuilder.onWaiting`,
   `onError`, and `onIdle` receive the full `LxStatus<T>` (check
   `status.hasLastValue` rather than `lastValue != null` for nullable data).
-- **`ValueListenable` adapter:** Use `source.asValueListenable()` when a Flutter
-  API requires a `ValueListenable<T>`. Create and own the adapter outside
-  `build`—it subscribes lazily on first listener, unsubscribes when the last
-  listener leaves, and `dispose()` detaches without closing the source:
+- **`ValueListenable` adapter:** Use `lxValueListenable(source)` (or
+  `source.asValueListenable()` with `own`) when a Flutter API requires a
+  `ValueListenable<T>`. Always create the adapter once on the controller rather
+  than inside `build`—so it subscribes lazily on first listener, unsubscribes
+  when the last listener leaves, and `dispose()` detaches without closing the
+  source:
 
 ```dart
 class CounterController extends LevitController {
-  late final count = own(0.lx);
-  late final display = own(count.asValueListenable());
+  final count = 0.lx;
+  late final display = lxValueListenable(count);
 }
 
 ValueListenableBuilder<int>(

@@ -1,5 +1,6 @@
 # levit_mcp
 
+[![Pub Version](https://img.shields.io/pub/v/levit_mcp)](https://pub.dev/packages/levit_mcp)
 [![Platforms](https://img.shields.io/badge/platforms-dart-blue)](https://pub.dev/packages/levit_mcp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
 
@@ -81,6 +82,8 @@ Future<void> main() async {
     ),
     historyCapacity: 500,
   );
+  // Optional: forward task transitions and isolate steps (import `tasks.dart`):
+  // LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);
 }
 ```
 

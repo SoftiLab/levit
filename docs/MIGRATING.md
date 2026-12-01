@@ -4,7 +4,7 @@ This guide maps concepts and everyday patterns from **Riverpod**, **Bloc / Cubit
 and **GetX** onto Levit's ownership-first runtime.
 
 If you are brand new to Levit, read [Getting Started](ONBOARDING.md) alongside
-this guide. For deeper architectural rationale, see [Why Levit](WHY_LEVIT.md).
+this guide.
 
 ---
 
@@ -139,7 +139,7 @@ predictability, at the cost of boilerplate and coarser rebuild boundaries unless
 you add `BlocSelector` everywhere.
 
 Levit keeps the same separation between UI and logic (`LevitController`), replaces
-coarse event/state boilerplate with fine-grained reactives (`.lx`, `LxComputed`),
+coarse event/state boilerplate with fine-grained reactives (`.lx`, `lxComputed`),
 and ships first-class **structured concurrency and conflict policies**
 (`LevitTasksMixin`, `LevitTaskGroup`) that drain automatically when a screen
 closes.
@@ -215,11 +215,12 @@ class CounterPage extends StatelessWidget {
 | *(manual)* | `runTask(..., id: 'id')` | `reject` *(default)* | Rejects overlapping calls with `LevitTaskConflictException`. |
 
 ### Side Effects (`BlocListener` → `LxWorker`)
-Instead of `BlocListener` widgets scattered across the tree, register reactive
-reactions in the controller's `onInit()` with `LxWorker`—because `LxWorker` is
-an `LxReactive`, auto-linking closes it automatically when the controller
-disposes (wrap in `own(LxWorker(...))` if you create one later outside
-constructor/`onInit()`, or without auto-linking):
+Instead of `BlocListener` widgets scattered across the tree, always register
+reactive reactions in the controller's `onInit()` with `LxWorker`—because
+`LxWorker` is an `LxReactive`, default auto-linking closes it automatically when
+the controller disposes (create workers inside `onInit()` rather than as
+`late final` fields; wrap in `own(LxWorker(...))` only if created later outside
+`onInit()` or when auto-linking is disabled):
 
 ```dart
 @override
@@ -239,8 +240,8 @@ void onInit() {
 
 ### Mental Model Shift
 Levit feels immediately familiar to GetX developers (`.lx` ≈ `.obs`, `LWatch` ≈
-`Obx`, `LevitController` ≈ `GetxController`), but intentionally fixes GetX's
-hardest production failure modes:
+`Obx`, `LevitController` ≈ `GetxController`), while taking a different approach
+to scope ownership, teardown, and Flutter integration:
 
 1. **No global singleton sprawl:** Feature controllers live inside widget-tree `LScope` / `LScopedView` / `LRouteScope` boundaries, not a flat global map.
 2. **Awaited, deterministic LIFO teardown:** Closing a scope cancels tracked tasks, runs `onBeforeClose()`, drains in-flight work, closes owned resources in reverse order, and surfaces teardown errors instead of swallowing them.
@@ -290,14 +291,14 @@ class ProfilePage extends StatelessWidget {
 ```
 
 ### Workers & Timers (`ever` / `debounce` → `LxWorker` / `LevitTimeMixin`)
-- `ever(rx, cb)` → `LxWorker(rx, cb)` (auto-linked during constructor/`onInit()`; wrap in `own(...)` if created later or without auto-linking)
-- `debounce(rx, cb, time: d)` → mix in `LevitTimeMixin` and call `debounce('key', d, () => ...)` (auto-cancelled on controller close)
+- `ever(rx, cb)` → `LxWorker(rx, cb)` inside `onInit()` (auto-linked by default; avoid `late final` `LxWorker` fields—enforced by `levit_lints/avoid_late_lx_worker`)
+- `debounce(rx, cb, time: d)` → `LxWorker.debounce(rx, d, cb)` inside `onInit()` for reactive sources (or mix in `LevitTimeMixin` and call `debounce('key', d, () => ...)` for imperative callbacks)
 - `Get.dialog(...)` / `Get.bottomSheet(...)` → `showLevitDialog(...)` / `showLevitModalBottomSheet(...)`
 
 ### GetX Gotchas to Watch For
-- **Never call `Levit.find<T>()` inside widgets:** Always resolve via `context.levit.find<T>()` so lookups respect nested `LScope` trees (`levit_lints/avoid_global_levit_in_widgets` catches this statically).
+- **Always resolve dependencies with `context.levit.find<T>()` inside widgets:** Use it for both feature-scoped and app-scoped services—`context.levit.find<T>()` walks up nested `LScope` trees and falls back to the root scope automatically, keeping widget tests and scoped overrides working (`levit_lints/avoid_global_levit_in_widgets` enforces this statically). Reserve `Levit.find<T>()` for pure Dart code (`main()`, controllers, services, and `scope.run(...)`).
 - **Always `await` scope disposal & `super.onClose()`:** In pure Dart and tests, `await scope.dispose()` and `await super.onClose()` ensure async cleanup actually finishes (`levit_lints/await_levit_lifecycle` and `discarded_levit_future` enforce this).
-- **No pre-constructed `put`:** Pass builders (`scope.put(() => MyController())`), not already-constructed instances (`scope.put(() => existing)`), so auto-linking captures constructor reactives.
+- **Always pass builders to `put`:** Register factories (`scope.put(() => MyController())`), rather than pre-constructed instances (`scope.put(() => existing)`), so auto-linking captures constructor reactives.
 
 ---
 
