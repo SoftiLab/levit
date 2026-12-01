@@ -3,7 +3,7 @@
 [![Pub Version](https://img.shields.io/pub/v/levit_flutter)](https://pub.dev/packages/levit_flutter)
 [![Platforms](https://img.shields.io/badge/platforms-flutter-blue)](https://pub.dev/packages/levit_flutter)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
-[![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=AESOtS4YPg&flags=levit_flutter)](https://codecov.io/gh/softilab/levit)
+[![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=O8WLU54V7O&flags=levit_flutter)](https://codecov.io/gh/softilab/levit)
 
 ## Purpose & Scope
 
