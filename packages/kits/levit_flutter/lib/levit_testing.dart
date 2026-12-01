@@ -3,7 +3,7 @@
 /// Re-exports `package:levit_flutter/levit_flutter.dart` alongside
 /// [LevitTestScope] and [LevitTestException]. Constructing [LevitTestScope]
 /// automatically calls [LevitFlutter.ensureInitialized], so controllers owning
-/// Flutter [ChangeNotifier] resources dispose cleanly even in non-widget tests.
+/// Flutter `ChangeNotifier` resources dispose cleanly even in non-widget tests.
 ///
 /// ```dart
 /// final testScope = LevitTestScope(overrides: [
@@ -12,7 +12,6 @@
 /// addTearDown(testScope.close);
 /// ```
 ///
-/// @docImport 'package:flutter/foundation.dart';
 /// @docImport 'package:levit_dart/levit_testing.dart';
 library;
 

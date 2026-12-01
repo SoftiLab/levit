@@ -1,3 +1,4 @@
+import 'package:levit_flutter/levit_flutter.dart';
 import 'package:levit_monitor/spi.dart';
 
 /// Response from `ext.levit.getSnapshot`.
@@ -30,7 +31,10 @@ final class LevitRemoteSnapshotResult {
 }
 
 /// Read-only transport abstraction between the DevTools UI and the target app.
-abstract interface class LevitDevToolsClient {
+///
+/// Implements [LevitDisposable] so any [LScope] that constructs a client owns
+/// and awaits its cleanup automatically on scope teardown.
+abstract interface class LevitDevToolsClient implements LevitDisposable {
   /// Fetches the current redacted runtime snapshot and recent error summaries.
   Future<LevitRemoteSnapshotResult> fetchSnapshot();
 
@@ -44,5 +48,6 @@ abstract interface class LevitDevToolsClient {
   Stream<bool> get connectionChanges;
 
   /// Releases subscriptions owned by this client.
+  @override
   Future<void> dispose();
 }

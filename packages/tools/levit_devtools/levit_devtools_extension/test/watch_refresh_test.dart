@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_devtools_extension/src/client/devtools_client.dart';
-import 'package:levit_devtools_extension/src/controller/inspector_controller.dart';
-import 'package:levit_flutter/levit_flutter.dart';
+import 'package:levit_devtools_extension/src/controller/inspector_scope.dart';
+import 'package:levit_devtools_extension/src/controller/inspector_session_controller.dart';
+import 'package:levit_devtools_extension/src/controller/timeline_controller.dart';
+import 'package:levit_flutter/levit_testing.dart';
 import 'package:levit_monitor/spi.dart';
 
 import 'inspector_controller_test.dart' show FakeDevToolsClient;
@@ -23,21 +25,30 @@ void main() {
     runtime.applyEnvelope(change(1, 0));
     LevitRemoteSnapshotResult remote(String session) =>
         LevitRemoteSnapshotResult(
-            attached: true,
-            snapshot: {...runtime.toJson(), 'sessionId': session});
-    final client = FakeDevToolsClient(snapshotResult: remote('first'));
-    final scope = Levit.createScope('watch_refresh');
-    addTearDown(scope.dispose);
-    final inspector = scope.put(() => LevitInspectorController(client));
+          attached: true,
+          snapshot: {...runtime.toJson(), 'sessionId': session},
+        );
+
+    final testScope = LevitTestScope(name: 'watch_refresh');
+    addTearDown(testScope.close);
+    final scope = testScope.scope;
+    final client = scope.put<FakeDevToolsClient>(
+      () => FakeDevToolsClient(snapshotResult: remote('first')),
+    );
+    configureInspectorScope(scope, client: client);
+
+    final session = scope.find<InspectorSessionController>();
+    final timeline = scope.find<TimelineController>();
+
     await Future<void>.delayed(Duration.zero);
-    inspector.armWatch(7, '>', '1');
-    inspector.togglePause();
+    session.armWatch(7, '>', '1');
+    session.togglePause();
     final overshoot = change(2, 1.5), recovered = change(3, 1);
     client.eventStream
       ..add(overshoot)
       ..add(recovered);
     await Future<void>.delayed(Duration.zero);
-    final rule = inspector.watchList!.watches.single;
+    final rule = session.watchList!.watches.single;
     expect(rule.toJson()['hitCount'], 1);
     runtime
       ..applyEnvelope(overshoot)
@@ -45,11 +56,11 @@ void main() {
     client
       ..snapshotResult = remote('first')
       ..history = [overshoot, recovered];
-    await inspector.refresh();
-    inspector.togglePause();
+    await session.refresh();
+    session.togglePause();
     expect(rule.toJson()['hitCount'], 1);
-    expect(inspector.snapshot.variables[7]?.value, '1.0');
-    inspector.togglePause();
+    expect(session.snapshot.variables[7]?.value, '1.0');
+    session.togglePause();
     client.eventStream.add(LevitEventEnvelope({
       'sessionId': 'first',
       'seq': 4,
@@ -58,13 +69,13 @@ void main() {
     }));
     await Future<void>.delayed(Duration.zero);
     expect(rule.toJson()['ended'], true);
-    expect(() => inspector.armWatch(7, '==', '1'), throwsStateError);
-    expect(inspector.snapshot.variables, contains(7));
-    inspector.togglePause();
-    expect(inspector.snapshot.variables, isEmpty);
+    expect(() => session.armWatch(7, '==', '1'), throwsStateError);
+    expect(session.snapshot.variables, contains(7));
+    session.togglePause();
+    expect(session.snapshot.variables, isEmpty);
     client.snapshotResult = remote('second');
-    await inspector.refresh();
-    expect(inspector.watchList!.watches, isEmpty);
-    expect(inspector.filteredTimeline, isEmpty);
+    await session.refresh();
+    expect(session.watchList!.watches, isEmpty);
+    expect(timeline.filteredTimeline, isEmpty);
   });
 }

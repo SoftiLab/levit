@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -434,18 +435,23 @@ void main() {
       (tester) async {
         late FakeDevToolsClient scopedClient;
         var factoryCalls = 0;
+        final lifecycle = LevitScopeLifecycleController();
 
         await tester.pumpWidget(
           MaterialApp(
-            home: LScope.put<LevitDevToolsClient>(
-              () {
-                factoryCalls++;
-                scopedClient = FakeDevToolsClient(
-                  snapshotResult: const LevitRemoteSnapshotResult.unattached(),
-                );
-                return scopedClient;
+            home: LScope(
+              lifecycle: lifecycle,
+              configure: (scope) {
+                scope.put<LevitDevToolsClient>(() {
+                  factoryCalls++;
+                  scopedClient = FakeDevToolsClient(
+                    snapshotResult:
+                        const LevitRemoteSnapshotResult.unattached(),
+                  );
+                  return scopedClient;
+                });
               },
-              child: const LevitDevToolsScreen(ownsClient: true),
+              child: const LevitDevToolsScreen(),
             ),
           ),
         );
@@ -455,7 +461,13 @@ void main() {
         expect(scopedClient.disposed, isFalse);
 
         await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
-        await tester.pumpAndSettle();
+        var closed = false;
+        lifecycle.close().whenComplete(() => closed = true);
+        while (!closed) {
+          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+          await tester.pump();
+        }
+        await lifecycle.close();
 
         expect(scopedClient.disposed, isTrue);
       },

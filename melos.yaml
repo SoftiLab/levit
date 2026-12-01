@@ -135,4 +135,3 @@ scripts:
     packageFilters:
       noPrivate: true
       fileExists: dartdoc_options.yaml
-sdkPath: .fvm/flutter_sdk

@@ -453,7 +453,9 @@ class _UnownedResourceVisitor extends SimpleAstVisitor<void> {
   void visitExpressionStatement(ExpressionStatement node) {
     if (!_isInsideResourceOwner(node)) return;
     final expression = _unwrapParentheses(node.expression);
-    if (_isOwnedExpression(expression)) return;
+    if (expression is AssignmentExpression || _isOwnedExpression(expression)) {
+      return;
+    }
     final type = expression.staticType;
     if (_isTypeNamed(type, 'StreamSubscription') ||
         _isTypeNamed(type, 'Timer')) {

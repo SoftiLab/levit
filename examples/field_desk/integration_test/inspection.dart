@@ -9,6 +9,7 @@ import 'package:field_desk/main.dart' as app;
 import 'package:field_desk/data/work_order.dart';
 import 'package:field_desk/inspection/editor.dart';
 import 'package:field_desk/workspace/workspace.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter/levit_flutter.dart';

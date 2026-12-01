@@ -278,9 +278,12 @@ class Controller extends LevitController {
 import 'dart:async';
 $_ownerStub
 class Controller extends LevitController {
+  StreamSubscription<int>? _sub;
+
   void start(Stream<int> values) {
     own(values.listen((_) {}));
     own(Timer(Duration.zero, () {}));
+    _sub = own(values.listen((_) {}));
   }
 }
 ''');

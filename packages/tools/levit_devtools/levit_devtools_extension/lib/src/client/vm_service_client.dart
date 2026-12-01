@@ -2,26 +2,43 @@ import 'dart:async';
 
 import 'package:devtools_extensions/devtools_extensions.dart';
 import 'package:levit_devtools/levit_devtools.dart';
+import 'package:levit_flutter/levit_flutter.dart';
 import 'package:levit_monitor/spi.dart';
 import 'package:vm_service/vm_service.dart' as vm;
 
 import 'devtools_client.dart';
 
 /// Live [LevitDevToolsClient] backed by `devtools_extensions`'s [serviceManager].
-class VmServiceLevitClient implements LevitDevToolsClient {
-  final StreamController<LevitEventEnvelope> _eventsController =
-      StreamController<LevitEventEnvelope>.broadcast();
-  final StreamController<bool> _connectionController =
-      StreamController<bool>.broadcast();
+///
+/// Extends [LevitController] with [LevitTasksMixin] so VM Service stream
+/// rebinding is serialized via `runLatest` and all listeners/streams are
+/// disposed deterministically by the owning [LScope].
+class VmServiceLevitClient extends LevitController
+    with LevitTasksMixin
+    implements LevitDevToolsClient {
+  late final StreamController<LevitEventEnvelope> _eventsController;
+  late final StreamController<bool> _connectionController;
 
   StreamSubscription<vm.Event>? _extensionSub;
-  bool _disposed = false;
 
-  VmServiceLevitClient() {
+  @override
+  void onInit() {
+    super.onInit();
+    _eventsController = own(StreamController<LevitEventEnvelope>.broadcast());
+    _connectionController = own(StreamController<bool>.broadcast());
+
     serviceManager.connectedState.addListener(_onConnectionChanged);
+    own(() => serviceManager.connectedState.removeListener(
+          _onConnectionChanged,
+        ));
+
     serviceManager.isolateManager.selectedIsolate.addListener(
       _onConnectionChanged,
     );
+    own(() => serviceManager.isolateManager.selectedIsolate.removeListener(
+          _onConnectionChanged,
+        ));
+
     unawaited(_bindEventStream());
   }
 
@@ -32,46 +49,58 @@ class VmServiceLevitClient implements LevitDevToolsClient {
   Stream<bool> get connectionChanges => _connectionController.stream;
 
   void _onConnectionChanged() {
-    if (_disposed) return;
+    if (isClosing || isClosed) return;
     final connected = serviceManager.connectedState.value.connected;
-    _connectionController.add(connected);
+    if (!_connectionController.isClosed) {
+      _connectionController.add(connected);
+    }
     if (connected) {
       unawaited(_bindEventStream());
     }
   }
 
   Future<void> _bindEventStream() async {
-    if (_disposed) return;
-    final service = serviceManager.service;
-    if (service == null) return;
-
-    await _extensionSub?.cancel();
-    _extensionSub = null;
-
+    if (isClosing || isClosed) return;
     try {
-      await service.streamListen(vm.EventStreams.kExtension);
-    } catch (_) {
-      // Stream may already be subscribed by DevTools host.
-    }
+      await runLatest('bind-stream', (task) async {
+        final service = serviceManager.service;
+        if (service == null || task.isCancelled) return;
 
-    if (_disposed) return;
-    _extensionSub = service.onExtensionEvent.listen((vm.Event event) {
-      if (_disposed ||
-          event.isolate?.id != _selectedIsolateId() ||
-          event.extensionKind != LevitDevToolsProtocol.eventKind) {
-        return;
-      }
-      final raw = event.extensionData?.data;
-      if (raw == null) return;
-      try {
-        final envelope = LevitEventEnvelope(Map<String, dynamic>.from(raw));
-        if (!_eventsController.isClosed) {
-          _eventsController.add(envelope);
+        await _extensionSub?.cancel();
+        _extensionSub = null;
+
+        try {
+          await service.streamListen(vm.EventStreams.kExtension);
+        } catch (_) {
+          // Stream may already be subscribed by DevTools host.
         }
-      } catch (_) {
-        // Ignore malformed frames without disrupting live inspection.
-      }
-    });
+
+        if (task.isCancelled || isClosing || isClosed) return;
+        _extensionSub = own(
+          service.onExtensionEvent.listen((vm.Event event) {
+            if (isClosing ||
+                isClosed ||
+                event.isolate?.id != _selectedIsolateId() ||
+                event.extensionKind != LevitDevToolsProtocol.eventKind) {
+              return;
+            }
+            final raw = event.extensionData?.data;
+            if (raw == null) return;
+            try {
+              final envelope =
+                  LevitEventEnvelope(Map<String, dynamic>.from(raw));
+              if (!_eventsController.isClosed) {
+                _eventsController.add(envelope);
+              }
+            } catch (_) {
+              // Ignore malformed frames without disrupting live inspection.
+            }
+          }),
+        );
+      });
+    } on LevitTaskCancelledException {
+      // Superseded by a newer connection/isolate change or controller teardown.
+    }
   }
 
   String? _selectedIsolateId() =>
@@ -138,16 +167,5 @@ class VmServiceLevitClient implements LevitDevToolsClient {
   }
 
   @override
-  Future<void> dispose() async {
-    if (_disposed) return;
-    _disposed = true;
-    serviceManager.connectedState.removeListener(_onConnectionChanged);
-    serviceManager.isolateManager.selectedIsolate.removeListener(
-      _onConnectionChanged,
-    );
-    await _extensionSub?.cancel();
-    _extensionSub = null;
-    await _eventsController.close();
-    await _connectionController.close();
-  }
+  Future<void> dispose() async => await onClose();
 }

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'photo_fixture.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:field_desk/main.dart';

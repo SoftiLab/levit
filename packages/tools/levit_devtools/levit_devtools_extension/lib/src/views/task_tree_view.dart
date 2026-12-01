@@ -1,30 +1,80 @@
 import 'dart:math' as math;
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 
-import '../controller/inspector_controller.dart';
+import '../controller/explorer_controller.dart';
+import '../controller/inspector_session_controller.dart';
 import '../controller/task_groups.dart';
+import '../controller/tasks_controller.dart';
 import 'inspector_widgets.dart';
 import 'timeline_view.dart';
 
-class TaskTreeView extends LView<LevitInspectorController> {
+class TaskTreeView extends StatelessWidget {
   const TaskTreeView({super.key});
 
   @override
-  Widget buildView(BuildContext context, LevitInspectorController c) {
-    final groups = c.taskGroups;
-    final groupKey = c.taskGroupSelection();
-    final executionId = c.taskSelection();
-    if (groups.rows.isEmpty && groupKey == null) {
-      return const Center(
+  Widget build(BuildContext context) {
+    final tasks = context.levit.find<TasksController>();
+
+    return LWatch(() {
+      if (!tasks.hasTaskData) {
+        return const Center(
           child: Padding(
-              padding: panePadding,
-              child: Text(
-                  'No task telemetry recorded. Attach LevitTaskTelemetry to forward transitions, or publish a task group tree.')));
-    }
-    final group =
-        groupKey == null ? groups.rows.first.$1 : groups.byKey[groupKey];
-    final rail = ListView(
+            padding: panePadding,
+            child: Text(
+              'No task telemetry recorded. Attach LevitTaskTelemetry to forward transitions, or publish a task group tree.',
+            ),
+          ),
+        );
+      }
+      return const _TaskTreeBody();
+    });
+  }
+}
+
+class _TaskTreeBody extends StatelessWidget {
+  const _TaskTreeBody();
+
+  @override
+  Widget build(BuildContext context) {
+    final tasks = context.levit.find<TasksController>();
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final narrow = bounds.maxWidth < 650;
+        return LWatch(() {
+          final currentGroupKey = tasks.groupSelection();
+          final executionId = tasks.executionSelection();
+          final backToList = narrow && executionId != null;
+          return InspectorSplit(
+            list: const _TaskGroupsRail(),
+            showDetail: currentGroupKey != null,
+            backLabel: backToList ? 'Executions' : 'Task groups',
+            back: () {
+              if (backToList) {
+                tasks.selectExecution(null);
+              } else {
+                tasks.openGroup(null);
+              }
+            },
+            detail: _GroupPaneSlot(narrow: narrow),
+          );
+        });
+      },
+    );
+  }
+}
+
+class _TaskGroupsRail extends StatelessWidget {
+  const _TaskGroupsRail();
+
+  @override
+  Widget build(BuildContext context) {
+    final tasks = context.levit.find<TasksController>();
+    return LWatch(() {
+      final groups = tasks.taskGroups;
+      final selectedGroup = tasks.selectedGroup;
+      return ListView(
         key: const PageStorageKey('task-groups'),
         padding: const EdgeInsets.all(12),
         children: [
@@ -35,95 +85,105 @@ class TaskTreeView extends LView<LevitInspectorController> {
               child: ListTile(
                 key: ValueKey(g.key),
                 dense: true,
-                selected: g.key == group?.key,
+                selected: g.key == selectedGroup?.key,
                 leading: const Icon(Icons.folder_outlined, size: 18),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                title:
-                    Text(g.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: Text(
+                  g.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 subtitle: switch (g.ownerLabel) {
-                  final String owner =>
-                    Text(owner, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  final String owner => Text(
+                      owner,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   null => null,
                 },
                 trailing: g.running == 0
                     ? null
                     : Tooltip(
                         message: 'Running executions',
-                        child: Text('${g.running}')),
-                onTap: () => c.openTaskGroup(g.key),
+                        child: Text('${g.running}'),
+                      ),
+                onTap: () => tasks.openGroup(g.key),
               ),
             ),
-        ]);
-    return LayoutBuilder(builder: (context, bounds) {
-      final narrow = bounds.maxWidth < 650;
-      final backToList = narrow && executionId != null;
-      return InspectorSplit(
-        list: rail,
-        showDetail: groupKey != null,
-        backLabel: backToList ? 'Executions' : 'Task groups',
-        back: () {
-          if (backToList) {
-            c.selectExecution(null);
-          } else {
-            c.openTaskGroup(null);
-          }
-        },
-        detail: group == null
-            ? const Center(
-                child:
-                    Text('This task group is no longer in retained telemetry.'))
-            : _GroupPane(group, narrow: narrow),
+        ],
       );
     });
   }
 }
 
-class _GroupPane extends LView<LevitInspectorController> {
+class _GroupPaneSlot extends StatelessWidget {
+  const _GroupPaneSlot({required this.narrow});
+  final bool narrow;
+
+  @override
+  Widget build(BuildContext context) {
+    final tasks = context.levit.find<TasksController>();
+    return LWatch(() {
+      final group = tasks.selectedGroup;
+      if (group == null) {
+        return const Center(
+          child: Text('This task group is no longer in retained telemetry.'),
+        );
+      }
+      return _GroupPane(group, narrow: narrow);
+    });
+  }
+}
+
+class _GroupPane extends StatelessWidget {
   const _GroupPane(this.group, {required this.narrow});
   final InspectedTaskGroup group;
   final bool narrow;
 
   @override
-  Widget buildView(BuildContext context, LevitInspectorController c) {
-    final selected = c.taskSelection();
-    final execution = group.executions[selected];
-    final list = _ExecutionList(group);
-    final detail = execution != null
-        ? _ExecutionDetail(execution)
-        : Center(
-            child: Text(selected == null
-                ? 'Select an execution to inspect.'
-                : 'This execution is no longer in retained telemetry.'));
+  Widget build(BuildContext context) {
+    final tasks = context.levit.find<TasksController>();
+
     return LayoutBuilder(
-        builder: (context, bounds) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ConstrainedBox(
-                  constraints:
-                      BoxConstraints(maxHeight: bounds.maxHeight * .36),
-                  child: SingleChildScrollView(child: _GroupSummary(group)),
-                ),
-                const Divider(height: 1),
-                Expanded(
-                    child: narrow
-                        ? (selected == null ? list : detail)
-                        : InspectorSplit(
-                            list: list,
-                            detail: detail,
-                            showDetail: selected != null,
-                            backLabel: 'Executions',
-                            back: () => c.selectExecution(null))),
-              ],
-            ));
+      builder: (context, bounds) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: bounds.maxHeight * .36),
+            child: SingleChildScrollView(child: _GroupSummary(group)),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: LBuilder<String?>(
+              tasks.executionSelection,
+              (selected) => narrow
+                  ? (selected == null
+                      ? _ExecutionList(group)
+                      : const _ExecutionDetailSlot())
+                  : InspectorSplit(
+                      list: _ExecutionList(group),
+                      detail: const _ExecutionDetailSlot(),
+                      showDetail: selected != null,
+                      backLabel: 'Executions',
+                      back: () => tasks.selectExecution(null),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
-class _GroupSummary extends LView<LevitInspectorController> {
+class _GroupSummary extends StatelessWidget {
   const _GroupSummary(this.group);
   final InspectedTaskGroup group;
 
   @override
-  Widget buildView(BuildContext context, LevitInspectorController c) {
+  Widget build(BuildContext context) {
+    final session = context.levit.find<InspectorSessionController>();
+    final explorer = context.levit.find<ExplorerController>();
+
     final owner = group.ownerLabel;
     final tree = group.snapshot;
     final status = tree?['status'] ??
@@ -135,154 +195,221 @@ class _GroupSummary extends LView<LevitInspectorController> {
                     ? 'Open'
                     : null);
     return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
                 child: Semantics(
-                    header: true,
-                    child: Text(group.name,
-                        style: Theme.of(context).textTheme.titleLarge))),
-            if (tree != null)
-              IconButton(
+                  header: true,
+                  child: Text(
+                    group.name,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+              ),
+              if (tree != null)
+                IconButton(
                   tooltip: 'Group snapshot',
                   icon: const Icon(Icons.data_object),
-                  onPressed: () => showDialog<void>(
-                      context: context,
-                      builder: (context) => AlertDialog(
-                            title: const Text('Group snapshot'),
-                            content:
-                                SingleChildScrollView(child: JsonPayload(tree)),
-                            actions: [
-                              TextButton(
-                                  onPressed: () => Navigator.pop(context),
-                                  child: const Text('Close'))
-                            ],
-                          ))),
-          ]),
+                  onPressed: () => showLevitDialog<void>(
+                    context: context,
+                    builder: (dialogContext) => AlertDialog(
+                      title: const Text('Group snapshot'),
+                      content: SingleChildScrollView(child: JsonPayload(tree)),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialogContext),
+                          child: const Text('Close'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
           Wrap(
-              spacing: 16,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (status != null) Text('$status'),
-                if (owner != null)
-                  if (c.explorer.objects.containsKey('registration:$owner'))
-                    TextButton(
-                        onPressed: () => c.openObject('registration:$owner'),
-                        child: Text('Inspect owner · $owner'))
-                  else
-                    Text(owner, style: mono),
-                if (group.key.id != null && group.name != group.key.id)
-                  Text(group.key.id!, style: mono),
-                Text('${group.running} running'),
-                Text('${group.queued} queued'),
-                Text(
-                    '${group.executions.length} ${group.executions.length == 1 ? 'execution' : 'executions'}'),
-              ]),
-        ]));
+            spacing: 16,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (status != null) Text('$status'),
+              if (owner != null)
+                LWatch(() {
+                  if (session.explorer.objects
+                      .containsKey('registration:$owner')) {
+                    return TextButton(
+                      onPressed: () =>
+                          explorer.openObject('registration:$owner'),
+                      child: Text('Inspect owner · $owner'),
+                    );
+                  }
+                  return Text(owner, style: mono);
+                }),
+              if (group.key.id != null && group.name != group.key.id)
+                Text(group.key.id!, style: mono),
+              Text('${group.running} running'),
+              Text('${group.queued} queued'),
+              Text(
+                '${group.executions.length} ${group.executions.length == 1 ? 'execution' : 'executions'}',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 
-class _ExecutionList extends LView<LevitInspectorController> {
+class _ExecutionList extends StatelessWidget {
   const _ExecutionList(this.group);
   final InspectedTaskGroup group;
 
   @override
-  Widget buildView(BuildContext context, LevitInspectorController c) {
-    final filter = c.taskStatus();
-    final selected = c.taskSelection();
-    final all = group.executions.values;
-    final visible = all
-        .where((e) => filter == null || e.status == filter)
-        .toList()
-        .reversed
-        .toList();
-    final statuses = {for (final e in all) e.status, if (filter != null) filter}
-        .toList()
-      ..sort();
-    final names = <String>{}, repeated = <String>{};
-    for (final e in all) {
-      if (!names.add(e.name)) repeated.add(e.name);
-    }
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(
+  Widget build(BuildContext context) {
+    final session = context.levit.find<InspectorSessionController>();
+    final tasks = context.levit.find<TasksController>();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-          child: Row(children: [
-            Text('Executions', style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(width: 12),
-            Expanded(
-                child: DropdownButton<String>(
-              isExpanded: true,
-              isDense: true,
-              value: filter ?? '',
-              items: [
-                const DropdownMenuItem(value: '', child: Text('All statuses')),
-                for (final s in statuses)
-                  DropdownMenuItem(value: s, child: Text(s))
-              ],
-              onChanged: (v) => c.taskStatus.value = v == '' ? null : v,
-            )),
-          ])),
-      const Divider(height: 1),
-      Expanded(
-          child: visible.isEmpty
-              ? Center(
-                  child: Text(filter == null
+          child: Row(
+            children: [
+              Text('Executions', style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(width: 12),
+              Expanded(
+                child: LWatch(() {
+                  final filter = tasks.statusFilter();
+                  final statuses = tasks.visibleExecutions.statuses;
+                  return DropdownButton<String>(
+                    isExpanded: true,
+                    isDense: true,
+                    value: filter ?? '',
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text('All statuses'),
+                      ),
+                      for (final s in statuses)
+                        DropdownMenuItem(value: s, child: Text(s)),
+                    ],
+                    onChanged: tasks.setStatusFilter,
+                  );
+                }),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: LWatch(() {
+            final data = tasks.visibleExecutions;
+            final filter = tasks.statusFilter();
+            final selected = tasks.executionSelection();
+            final visible = data.visible;
+            if (visible.isEmpty) {
+              return Center(
+                child: Text(
+                  filter == null
                       ? 'No executions recorded for this group.'
-                      : 'No executions with this status.'))
-              : ListView.builder(
-                  key: PageStorageKey(group.key),
-                  itemCount: visible.length,
-                  itemBuilder: (context, i) {
-                    final e = visible[i];
-                    final active = c.snapshot.activeIsolates.containsKey(e.id);
-                    final progress = e.progress;
-                    return ListTile(
-                      key: ValueKey(e.id),
-                      dense: true,
-                      selected: e.id == selected,
-                      title: Text(e.name,
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text([
-                        e.status,
-                        if (progress != null) '${(progress * 100).round()}%',
-                        if (active) 'Isolate active',
-                        if (repeated.contains(e.name)) e.id,
-                      ].join(' · ')),
-                      onTap: () => c.openExecution(group.key, e.id),
-                    );
-                  })),
-    ]);
+                      : 'No executions with this status.',
+                ),
+              );
+            }
+            return ListView.builder(
+              key: PageStorageKey(group.key),
+              itemCount: visible.length,
+              itemBuilder: (context, i) {
+                final e = visible[i];
+                final active =
+                    session.snapshot.activeIsolates.containsKey(e.id);
+                final progress = e.progress;
+                return ListTile(
+                  key: ValueKey(e.id),
+                  dense: true,
+                  selected: e.id == selected,
+                  title: Text(
+                    e.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    [
+                      e.status,
+                      if (progress != null) '${(progress * 100).round()}%',
+                      if (active) 'Isolate active',
+                      if (data.repeatedNames.contains(e.name)) e.id,
+                    ].join(' · '),
+                  ),
+                  onTap: () => tasks.openExecution(group.key, e.id),
+                );
+              },
+            );
+          }),
+        ),
+      ],
+    );
   }
 }
 
-class _ExecutionDetail extends LView<LevitInspectorController> {
+class _ExecutionDetailSlot extends StatelessWidget {
+  const _ExecutionDetailSlot();
+
+  @override
+  Widget build(BuildContext context) {
+    final tasks = context.levit.find<TasksController>();
+    return LWatch(() {
+      final selected = tasks.executionSelection();
+      final execution = tasks.selectedExecution;
+      if (execution == null) {
+        return Center(
+          child: Text(
+            selected == null
+                ? 'Select an execution to inspect.'
+                : 'This execution is no longer in retained telemetry.',
+          ),
+        );
+      }
+      return _ExecutionDetail(execution);
+    });
+  }
+}
+
+class _ExecutionDetail extends StatelessWidget {
   const _ExecutionDetail(this.execution);
   final InspectedExecution execution;
 
   @override
-  Widget buildView(BuildContext context, LevitInspectorController c) {
+  Widget build(BuildContext context) {
+    final session = context.levit.find<InspectorSessionController>();
     final last = execution.fields;
     final history = execution.history;
-    final isolate = c.snapshot.activeIsolates[execution.id];
+    final isolate = session.snapshot.activeIsolates[execution.id];
     return ListView(
-        key: PageStorageKey(('execution', execution.id)),
-        padding: panePadding,
-        children: [
-          Semantics(
-              header: true,
-              container: true,
-              child: Text(execution.name,
-                  style: Theme.of(context).textTheme.titleLarge)),
-          const SizedBox(height: 12),
-          Panel(FactList({
+      key: PageStorageKey(('execution', execution.id)),
+      padding: panePadding,
+      children: [
+        Semantics(
+          header: true,
+          container: true,
+          child: Text(
+            execution.name,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Panel(
+          FactList({
             'Execution ID': execution.id,
             'Status': execution.status,
             if (history.isNotEmpty) ...{
               'Isolate': isolate != null
                   ? "Active · step ${isolate.data['attributes']['isolateStep']}"
-                  : c.snapshot.supportsIsolateActivity
+                  : session.snapshot.supportsIsolateActivity
                       ? 'Inactive'
                       : 'Telemetry unavailable',
               'Attempt': last['attempt'],
@@ -295,17 +422,20 @@ class _ExecutionDetail extends LView<LevitInspectorController> {
               if (last['runDurationUs'] != null)
                 'Run duration (µs)': last['runDurationUs'],
               if (execution.progress case final num progress)
-                'Progress': progress
-            }
-          })),
-          const SectionTitle('Task history'),
-          if (history.isEmpty)
-            const Text(
-                'Only a group snapshot is available. No retained task transitions.')
-          else if (history.first.data['attributes']['transition'] != 'queued')
-            const Text('Earlier transitions are outside the retained history.'),
-          for (final e in history.reversed)
-            EventRow(e, summary: c.summarizeEvent(e)),
-        ]);
+                'Progress': progress,
+            },
+          }),
+        ),
+        const SectionTitle('Task history'),
+        if (history.isEmpty)
+          const Text(
+            'Only a group snapshot is available. No retained task transitions.',
+          )
+        else if (history.first.data['attributes']['transition'] != 'queued')
+          const Text('Earlier transitions are outside the retained history.'),
+        for (final e in history.reversed)
+          EventRow(e, summary: session.summarizeEvent(e)),
+      ],
+    );
   }
 }

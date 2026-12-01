@@ -1,9 +1,9 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_devtools_extension/src/client/devtools_client.dart';
 import 'package:levit_devtools_extension/src/controller/task_groups.dart';
 import 'package:levit_devtools_extension/src/views/levit_devtools_screen.dart';
-import 'package:levit_flutter/levit_flutter.dart';
 import 'package:levit_monitor/spi.dart';
 
 import '../../inspector_controller_test.dart';
@@ -45,7 +45,6 @@ const trees = {
 };
 
 void main() {
-  setUpAll(Levit.enableAutoLinking);
   test(
       'nested snapshot groups join transitions while legacy and ungrouped records stay accessible',
       () {

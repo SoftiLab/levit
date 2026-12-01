@@ -2,9 +2,14 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_devtools_extension/src/client/devtools_client.dart';
-import 'package:levit_devtools_extension/src/controller/inspector_controller.dart';
+import 'package:levit_devtools_extension/src/controller/diagnostics_controller.dart';
+import 'package:levit_devtools_extension/src/controller/explorer_controller.dart';
 import 'package:levit_devtools_extension/src/controller/explorer_model.dart';
-import 'package:levit_flutter/levit_flutter.dart';
+import 'package:levit_devtools_extension/src/controller/inspector_scope.dart';
+import 'package:levit_devtools_extension/src/controller/inspector_session_controller.dart';
+import 'package:levit_devtools_extension/src/controller/tasks_controller.dart';
+import 'package:levit_devtools_extension/src/controller/timeline_controller.dart';
+import 'package:levit_flutter/levit_testing.dart';
 import 'package:levit_monitor/spi.dart';
 
 class FakeDevToolsClient implements LevitDevToolsClient {
@@ -52,9 +57,11 @@ class FakeDevToolsClient implements LevitDevToolsClient {
 class _DelayedHistoryClient extends FakeDevToolsClient {
   _DelayedHistoryClient()
       : super(
-            snapshotResult: const LevitRemoteSnapshotResult(
-                attached: true,
-                snapshot: {'sessionId': 'field', 'lastSeq': 0}));
+          snapshotResult: const LevitRemoteSnapshotResult(
+            attached: true,
+            snapshot: {'sessionId': 'field', 'lastSeq': 0},
+          ),
+        );
   final historyRequested = Completer<void>();
   final historyResponse = Completer<List<LevitEventEnvelope>>();
 
@@ -66,16 +73,20 @@ class _DelayedHistoryClient extends FakeDevToolsClient {
 }
 
 void main() {
-  setUpAll(Levit.enableAutoLinking);
-
-  group('LevitInspectorController', () {
+  group('Inspector scoped controllers', () {
     test(
         'a task arriving during refresh survives overflow of the live event queue',
         () async {
-      final client = _DelayedHistoryClient();
-      final scope = Levit.createScope('task refresh');
-      addTearDown(scope.dispose);
-      final controller = scope.put(() => LevitInspectorController(client));
+      final testScope = LevitTestScope(name: 'task_refresh');
+      addTearDown(testScope.close);
+      final scope = testScope.scope;
+      final client =
+          scope.put<_DelayedHistoryClient>(_DelayedHistoryClient.new);
+      configureInspectorScope(scope, client: client);
+
+      final tasks = scope.find<TasksController>();
+      final timeline = scope.find<TimelineController>();
+
       await client.historyRequested.future;
       client.eventStream.add(LevitEventEnvelope({
         'sessionId': 'field',
@@ -84,24 +95,25 @@ void main() {
         'category': 'custom',
         'namespace': 'levit.tasks',
         'name': 'transition',
-        'attributes': {'executionId': 'photo', 'transition': 'finished'}
+        'attributes': {'executionId': 'photo', 'transition': 'finished'},
       }));
       for (var seq = 2;
-          seq <= LevitInspectorController.maxTimelineEvents + 1;
+          seq <= InspectorSessionController.maxTimelineEvents + 1;
           seq++) {
         client.eventStream.add(LevitEventEnvelope({
           'sessionId': 'field',
           'seq': seq,
           'type': 'log',
-          'category': 'log'
+          'category': 'log',
         }));
       }
       await Future<void>.delayed(Duration.zero);
       client.historyResponse.complete([]);
       await Future<void>.delayed(Duration.zero);
-      expect(controller.filteredTimeline.every((e) => e.type == 'log'), isTrue);
-      expect(controller.executions['photo']?.single.seq, 1);
+      expect(timeline.filteredTimeline.every((e) => e.type == 'log'), isTrue);
+      expect(tasks.executions['photo']?.single.seq, 1);
     });
+
     test(
         'pause, timeline clearing and legacy refresh preserve tasks only in their session',
         () async {
@@ -113,34 +125,49 @@ void main() {
             'category': 'custom',
             'namespace': 'levit.tasks',
             'name': 'transition',
-            'attributes': {'executionId': 'photo', 'transition': phase}
+            'attributes': {'executionId': 'photo', 'transition': phase},
           });
-      final client = FakeDevToolsClient(
+
+      final testScope = LevitTestScope(name: 'task_inspector');
+      addTearDown(testScope.close);
+      final scope = testScope.scope;
+      final client = scope.put<FakeDevToolsClient>(
+        () => FakeDevToolsClient(
           snapshotResult: const LevitRemoteSnapshotResult(
-              attached: true, snapshot: {'sessionId': 'first', 'lastSeq': 1}),
-          history: [transition(1, 'queued')]);
-      final scope = Levit.createScope('task inspector');
-      addTearDown(scope.dispose);
-      final controller = scope.put(() => LevitInspectorController(client));
+            attached: true,
+            snapshot: {'sessionId': 'first', 'lastSeq': 1},
+          ),
+          history: [transition(1, 'queued')],
+        ),
+      );
+      configureInspectorScope(scope, client: client);
+
+      final session = scope.find<InspectorSessionController>();
+      final tasks = scope.find<TasksController>();
+      final timeline = scope.find<TimelineController>();
+
       await Future<void>.delayed(Duration.zero);
-      controller.openExecution((owner: null, id: null), 'photo');
-      controller.togglePause();
+      tasks.openExecution((owner: null, id: null), 'photo');
+      session.togglePause();
       client.eventStream.add(transition(2, 'finished'));
       await Future<void>.delayed(Duration.zero);
-      controller.clearLocalTimeline();
-      expect(controller.executions['photo']?.map((e) => e.seq), [1]);
-      controller.togglePause();
-      expect(controller.executions['photo']?.map((e) => e.seq), [1, 2]);
+      timeline.clearLocalHistory();
+      expect(tasks.executions['photo']?.map((e) => e.seq), [1]);
+      session.togglePause();
+      expect(tasks.executions['photo']?.map((e) => e.seq), [1, 2]);
       client.history = [];
-      await controller.refresh();
-      expect(controller.filteredTimeline, isEmpty);
-      expect(controller.executions['photo']?.map((e) => e.seq), [1, 2]);
+      await session.refresh();
+      expect(timeline.filteredTimeline, isEmpty);
+      expect(tasks.executions['photo']?.map((e) => e.seq), [1, 2]);
       client.snapshotResult = const LevitRemoteSnapshotResult(
-          attached: true, snapshot: {'sessionId': 'second'});
-      await controller.refresh();
-      expect(controller.taskSelection.value, isNull);
-      expect(controller.executions, isEmpty);
+        attached: true,
+        snapshot: {'sessionId': 'second'},
+      );
+      await session.refresh();
+      expect(tasks.executionSelection.value, isNull);
+      expect(tasks.executions, isEmpty);
     });
+
     test('Tasks keeps an active isolate visible after its start leaves history',
         () async {
       final start = LevitEventEnvelope({
@@ -159,20 +186,32 @@ void main() {
         },
       });
       final snapshot = LevitStateSnapshot(maxEvents: 0)..applyEnvelope(start);
-      final client = FakeDevToolsClient(
+
+      final testScope = LevitTestScope(name: 'isolate_inspector');
+      addTearDown(testScope.close);
+      final scope = testScope.scope;
+      final client = scope.put<FakeDevToolsClient>(
+        () => FakeDevToolsClient(
           snapshotResult: LevitRemoteSnapshotResult(
-        attached: true,
-        snapshot: {...snapshot.toJson(), 'sessionId': 'field'},
-      ));
-      final scope = Levit.createScope('isolate inspector');
-      addTearDown(scope.dispose);
-      final controller = scope.put(() => LevitInspectorController(client));
+            attached: true,
+            snapshot: {...snapshot.toJson(), 'sessionId': 'field'},
+          ),
+        ),
+      );
+      configureInspectorScope(scope, client: client);
+
+      final session = scope.find<InspectorSessionController>();
+      final tasks = scope.find<TasksController>();
+      final timeline = scope.find<TimelineController>();
+
       await Future<void>.delayed(Duration.zero);
-      controller.clearLocalTimeline();
-      expect(controller.filteredTimeline, isEmpty);
-      final live = controller.executions['upload-1']!.single;
-      expect(controller.summarizeEvent(live),
-          'photo · Isolate step 1 · started · attempt 1');
+      timeline.clearLocalHistory();
+      expect(timeline.filteredTimeline, isEmpty);
+      final live = tasks.executions['upload-1']!.single;
+      expect(
+        session.summarizeEvent(live),
+        'photo · Isolate step 1 · started · attempt 1',
+      );
       final exit = LevitEventEnvelope({
         ...start.data,
         'seq': 2,
@@ -185,81 +224,90 @@ void main() {
       });
       client.eventStream.add(exit);
       await Future<void>.delayed(Duration.zero);
-      expect(controller.snapshot.activeIsolates, isEmpty);
+      expect(session.snapshot.activeIsolates, isEmpty);
       expect(
-          controller.summarizeEvent(controller.executions['upload-1']!.single),
-          'photo · Isolate step 1 · cancelled · 320 µs · attempt 1');
+        session.summarizeEvent(tasks.executions['upload-1']!.single),
+        'photo · Isolate step 1 · cancelled · 320 µs · attempt 1',
+      );
     });
 
     test(
-      'hydrates snapshot, applies live events, and buffers while paused',
+      'hydrates snapshot, applies live events, buffers while paused, and disposes scope-owned client',
       () async {
-        final client = FakeDevToolsClient(
-          snapshotResult: LevitRemoteSnapshotResult(
-            attached: true,
-            snapshot: {
-              'scopes': [
-                {
-                  'id': 1,
-                  'name': 'root',
-                  'parentScopeId': null,
-                  'progress': {},
-                },
-              ],
-              'dependencies': [
-                {
-                  'scopeId': 1,
-                  'key': 'CounterController',
-                  'isLazy': false,
-                  'isFactory': false,
-                  'isAsync': false,
-                  'status': 'active',
-                  'type': 'controller',
-                  'value': 'CounterController',
-                },
-              ],
-              'variables': [
-                {
-                  'id': 100,
-                  'name': 'count',
-                  'ownerId': '1:CounterController',
-                  'isSensitive': false,
-                  'value': '1',
-                  'valueType': 'int',
-                  'dependencies': <int>[],
-                  'listenerCount': 2,
-                },
-                {
-                  'id': 101,
-                  'name': 'orphan',
-                  'ownerId': null,
-                  'isSensitive': true,
-                  'value': '***',
-                  'valueType': 'String',
-                  'dependencies': <int>[],
-                  'listenerCount': 1,
-                },
-              ],
-              'taskTrees': <String, dynamic>{},
-            },
+        final testScope = LevitTestScope(name: 'test_devtools');
+        final scope = testScope.scope;
+        final client = scope.put<LevitDevToolsClient>(
+          () => FakeDevToolsClient(
+            snapshotResult: const LevitRemoteSnapshotResult(
+              attached: true,
+              snapshot: {
+                'scopes': [
+                  {
+                    'id': 1,
+                    'name': 'root',
+                    'parentScopeId': null,
+                    'progress': {},
+                  },
+                ],
+                'dependencies': [
+                  {
+                    'scopeId': 1,
+                    'key': 'CounterController',
+                    'isLazy': false,
+                    'isFactory': false,
+                    'isAsync': false,
+                    'status': 'active',
+                    'type': 'controller',
+                    'value': 'CounterController',
+                  },
+                ],
+                'variables': [
+                  {
+                    'id': 100,
+                    'name': 'count',
+                    'ownerId': '1:CounterController',
+                    'isSensitive': false,
+                    'value': '1',
+                    'valueType': 'int',
+                    'dependencies': <int>[],
+                    'listenerCount': 2,
+                  },
+                  {
+                    'id': 101,
+                    'name': 'orphan',
+                    'ownerId': null,
+                    'isSensitive': true,
+                    'value': '***',
+                    'valueType': 'String',
+                    'dependencies': <int>[],
+                    'listenerCount': 1,
+                  },
+                ],
+                'taskTrees': <String, dynamic>{},
+              },
+            ),
           ),
-        );
+        ) as FakeDevToolsClient;
+        configureInspectorScope(scope);
 
-        final scope = Levit.createScope('test_devtools');
-        final controller = scope.put(() => LevitInspectorController(client));
+        final session = scope.find<InspectorSessionController>();
+        final explorer = scope.find<ExplorerController>();
+        final diagnostics = scope.find<DiagnosticsController>();
+        final timeline = scope.find<TimelineController>();
+
         await Future<void>.delayed(Duration.zero);
 
-        expect(controller.attached.value, isTrue);
-        expect(controller.snapshot.scopes.length, 1);
-        expect(controller.snapshot.variables.length, 2);
+        expect(session.attached.value, isTrue);
+        expect(session.snapshot.scopes.length, 1);
+        expect(session.snapshot.variables.length, 2);
         expect(
-          controller.findings.map((f) => f.code),
+          diagnostics.findings.map((f) => f.code),
           contains('unowned_reactives'),
         );
 
         // Pause stream and emit a live state change; it stays buffered until resumed.
-        controller.togglePause();
-        expect(controller.paused.value, isTrue);
+        session.togglePause();
+        expect(session.paused.value, isTrue);
 
         client.eventStream.add(
           LevitEventEnvelope.stateChange(
@@ -277,35 +325,36 @@ void main() {
         );
         await Future<void>.delayed(Duration.zero);
 
-        expect(controller.pausedCount.value, 1);
-        expect(controller.snapshot.variables[100]!.value, '1');
+        expect(session.pausedCount.value, 1);
+        expect(session.snapshot.variables[100]!.value, '1');
 
         // Resume flushes buffered event.
-        controller.togglePause();
-        expect(controller.paused.value, isFalse);
-        expect(controller.pausedCount.value, 0);
-        expect(controller.snapshot.variables[100]!.value, '42');
-        expect(controller.filteredTimeline.length, 1);
+        session.togglePause();
+        expect(session.paused.value, isFalse);
+        expect(session.pausedCount.value, 0);
+        expect(session.snapshot.variables[100]!.value, '42');
+        expect(timeline.filteredTimeline.length, 1);
 
         // Filters work cleanly.
-        controller.explorerFilter.value = ExplorerFilter.sensitive;
+        explorer.filter.value = ExplorerFilter.sensitive;
         expect(
-            controller.visibleObjects
-                .where((r) => r.$1.reactive != null)
-                .map((r) => r.$1.name),
-            ['orphan']);
+          explorer.visibleObjects
+              .where((r) => r.$1.reactive != null)
+              .map((r) => r.$1.name),
+          ['orphan'],
+        );
 
         // Export contains redacted snapshot JSON.
-        final exported = controller.exportRedactedJson();
+        final exported = session.exportRedactedJson(diagnostics.findings);
         expect(exported, contains('CounterController'));
         expect(exported, contains('unowned_reactives'));
 
         // Clear local timeline empties events while retaining scopes/variables.
-        controller.clearLocalTimeline();
-        expect(controller.filteredTimeline, isEmpty);
-        expect(controller.snapshot.scopes.length, 1);
+        timeline.clearLocalHistory();
+        expect(timeline.filteredTimeline, isEmpty);
+        expect(session.snapshot.scopes.length, 1);
 
-        await scope.dispose();
+        await testScope.close();
         expect(client.disposed, isTrue);
       },
     );

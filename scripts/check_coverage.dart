@@ -6,6 +6,7 @@ Future<void> main(List<String> args) async {
   final rootDir = Directory.current;
   final generateReportFile = args.contains('--generate-report');
   final quiet = args.contains('--quiet');
+  final includePrivate = args.contains('--include-private');
   final onlyPackages = _parseArg(
     args,
     '--only',
@@ -19,7 +20,12 @@ Future<void> main(List<String> args) async {
     if (!quiet) print(message);
   }
 
-  final packages = _discoverPackages(rootDir, targetPaths, onlyPackages);
+  final packages = discoverPackages(
+    rootDir,
+    targetPaths,
+    onlyPackages,
+    includePrivate: includePrivate,
+  );
   if (packages.isEmpty) {
     log('No packages found in target paths.');
     return;
@@ -262,11 +268,17 @@ _runProcess(
   );
 }
 
-List<Directory> _discoverPackages(
+bool isUnpublishedPackage(File pubspec) => RegExp(
+  r'^publish_to:\s*none\b',
+  multiLine: true,
+).hasMatch(pubspec.readAsStringSync());
+
+List<Directory> discoverPackages(
   Directory rootDir,
   List<String> targetPaths,
-  Set<String>? onlyPackages,
-) {
+  Set<String>? onlyPackages, {
+  bool includePrivate = false,
+}) {
   bool isSkipped(String path) {
     final parts = path.split(Platform.pathSeparator);
     return parts.contains('.dart_tool') ||
@@ -284,11 +296,19 @@ List<Directory> _discoverPackages(
     ];
     for (final candidate in candidates) {
       if (isSkipped(candidate.path)) continue;
-      if (!File('${candidate.path}/pubspec.yaml').existsSync()) continue;
+      final pubspec = File('${candidate.path}/pubspec.yaml');
+      if (!pubspec.existsSync()) continue;
       final name = _basename(candidate);
-      if (onlyPackages != null &&
-          !onlyPackages.contains(name) &&
-          !onlyPackages.contains(candidate.path)) {
+      final explicitlySelected =
+          onlyPackages != null &&
+          (onlyPackages.contains(name) ||
+              onlyPackages.contains(candidate.path));
+      if (onlyPackages != null && !explicitlySelected) {
+        continue;
+      }
+      if (!includePrivate &&
+          !explicitlySelected &&
+          isUnpublishedPackage(pubspec)) {
         continue;
       }
       found[candidate.path] = candidate;
