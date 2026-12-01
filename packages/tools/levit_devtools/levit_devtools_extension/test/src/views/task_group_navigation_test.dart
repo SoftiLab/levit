@@ -132,10 +132,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('one')));
     await tester.pumpAndSettle();
     expect(find.text('Execution ID'), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Executions'));
+    await tester.tap(_textButton('Executions'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('one')), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Task groups'));
+    await tester.tap(_textButton('Task groups'));
     await tester.pumpAndSettle();
     expect(find.text('Photos'), findsOneWidget);
     expect(find.byKey(const ValueKey('one')), findsNothing);
@@ -167,3 +167,10 @@ void main() {
         find.descendant(of: detail, matching: find.text('#3')), findsOneWidget);
   });
 }
+
+// Before Flutter 3.24, `TextButton.icon` builds a private TextButton subclass,
+// which an exact-type finder such as `find.widgetWithText` does not match.
+Finder _textButton(String label) => find.ancestor(
+      of: find.text(label),
+      matching: find.byWidgetPredicate((widget) => widget is TextButton),
+    );

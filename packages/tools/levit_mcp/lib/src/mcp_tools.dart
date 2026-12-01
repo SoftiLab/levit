@@ -315,8 +315,8 @@ final class LevitMcpProtocolServer extends MCPServer
       'Record future matching scalar changes to one live reactive in this MCP session.',
       {
         'reactiveId': Schema.int(),
-        'operator': Schema.string(
-          enumValues: ['==', '!=', '<', '<=', '>', '>='],
+        'operator': UntitledSingleSelectEnumSchema(
+          values: ['==', '!=', '<', '<=', '>', '>='],
         ),
         'value': Schema.combined(
           anyOf: [Schema.num(), Schema.string(), Schema.bool(), Schema.nil()],
