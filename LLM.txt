@@ -80,27 +80,26 @@ shadow-state debugging is required.
 Bootstrap
 ---------
 
-Call Levit.enableAutoLinking() once at startup. In Flutter, call it in main()
-before runApp. In pure Dart, call it in main() before creating scopes:
+Auto-linking is enabled by default across Flutter and pure Dart. Reactive
+values (`0.lx`, `LxWorker`, etc.) created during controller construction,
+`onInit()`, or a `LevitStore` builder are automatically linked to their owner
+and closed on disposal—no manual `Levit.enableAutoLinking()` call is required.
 
-```dart
-void main() {
-  Levit.enableAutoLinking();
-  runApp(const MyApp());
-}
-```
+For `late final` Levit fields on a controller or store, prefer the built-in
+`lx*` shorthands:
+- `lxComputed(...)`, `lxAsyncComputed(...)`, `lxStream(...)`, `lxFuture(...)`
+- `lxAsyncMap(...)` (from `utilities.dart`; auto-uses `taskEngine` on `LevitTasksMixin`)
+- `lxValueListenable(...)` (Flutter)
 
-Auto-linking registers reactive values created during controller construction
-or initialization with the returned LevitController lifecycle. With it enabled,
-field-level reactives on a LevitController are cleaned up automatically.
+Reserve `own(...)` primarily for:
+- External / non-reactive resources (`TextEditingController`, streams, timers,
+  owned repositories, third-party clients with `dispose:`).
+- Reactives created dynamically after `onInit()` (or controllers constructed
+  outside a scope).
+- Manual ownership mode when you explicitly opt out with
+  `Levit.disableAutoLinking()` (re-enable with `Levit.enableAutoLinking()`).
 
-Still call own(...) explicitly for:
-
-- Non-reactive resources (TextEditingController, streams, timers).
-- Reactives created outside controller init (e.g. dynamically added items).
-- Workers, computed values, and objects not covered by auto-linking.
-
-levit_monitor never enables auto-linking; configure ownership explicitly before attaching it.
+levit_monitor never alters the auto-linking setting.
 
 
 Dependency Model
@@ -559,8 +558,9 @@ Tooling packages live in packages/tools/:
 - levit_lints (Dart 3.10+): native analyzer plugin checking
   await_levit_lifecycle, avoid_global_levit_in_widgets, discarded_levit_future,
   must_call_super_levit_lifecycle, unowned_levit_resource,
-  avoid_plain_lx_status_fields, avoid_preconstructed_levit_put,
-  avoid_redundant_outer_lwatch, and avoid_unscoped_overlay.
+  avoid_late_lx_worker, avoid_plain_lx_status_fields,
+  avoid_preconstructed_levit_put, avoid_redundant_outer_lwatch, and
+  avoid_unscoped_overlay.
 - levit_mcp (Dart 3.7+): read-only stdio MCP server accepting authenticated
   loopback LevitWebSocketTransport telemetry from running Dart/Flutter apps.
 

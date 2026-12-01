@@ -7,8 +7,10 @@ export 'src/kit_library.dart'
     show
         LevitAsyncMap,
         LevitAsyncMapEntry,
+        LevitControllerAsyncMapExtension,
         LevitCountdown,
         LevitLoopEngine,
         LevitLoopMixin,
         LevitLoopService,
+        LevitRefAsyncMapExtension,
         LevitTimeMixin;

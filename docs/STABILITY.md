@@ -24,9 +24,9 @@ These APIs keep their names, signatures and behavior throughout `0.1.x`.
 | Area | Entry points |
 | --- | --- |
 | Scopes and dependency injection | `LevitScope`, `Levit.put`, `lazyPut`, `lazyPutAsync`, `find`, `findOrNull`, `findAsync`, `delete`, `reset`, `createScope`, `runInScope`, `bindExisting` |
-| Owners and cleanup | `LevitController` and its lifecycle (`onInit`, `onBeforeClose`, `onClose`, `own`, `computed`, `asyncComputed`), `LevitDisposable`, `LevitStore`, `LevitAsyncStore`, `Levit.enableAutoLinking` |
+| Owners and cleanup | `LevitController` and its lifecycle (`onInit`, `onBeforeClose`, `onClose`, `own`, `lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`), `LevitDisposable`, `LevitStore`, `LevitAsyncStore`, `Levit.disableAutoLinking`, `Levit.enableAutoLinking` |
 | Reactive state | `LxVar` (`.lx`), `LxComputed`, `LxAsyncComputed`, `LxFuture`, `LxStream`, `LxList`, `LxMap`, `LxSet`, `LxWorker`, `LxStatus`, `LxReadable`, `Levit.batch`, `Levit.untracked` |
-| Flutter widgets | `LScope`, `LAsyncScope`, `LScopedView`, `LView`, `LAsyncView`, `LRouteScope`, `LAsyncRouteScope`, `LWatch`, `LBuilder`, `LSelectorBuilder`, `LStatusBuilder`, `context.levit`, `showLevitDialog`, `showLevitModalBottomSheet` |
+| Flutter widgets | `LScope`, `LAsyncScope`, `LScopedView`, `LView`, `LAsyncView`, `LRouteScope`, `LAsyncRouteScope`, `LWatch`, `LBuilder`, `LSelectorBuilder`, `LStatusBuilder`, `context.levit`, `showLevitDialog`, `showLevitModalBottomSheet`, `lxValueListenable` |
 | Controller tasks | `LevitTasksMixin` and `LevitReactiveTasksMixin` methods (`runTask`, `runLatest`, `runDrop`, `runQueued`, `runJoin`, `runCoalesceLatest`, `cancelTask`), `LevitTaskContext`, `LevitTaskConflictPolicy`, `LevitRetryPolicy` |
 | Testing | `LevitTestScope` from each kit's `levit_testing.dart` |
 
@@ -38,7 +38,7 @@ while we collect feedback.
 | Area | Entry points | What may change |
 | --- | --- | --- |
 | Advanced tasks | Each kit's `tasks.dart`: `LevitTaskEngine`, `LevitTaskGroup`, isolate scheduling, task caching, `LevitTaskMiddleware`, `LevitTaskTelemetry`, `LevitTaskTracker` | Group policies, event fields and telemetry attributes |
-| Utilities | Each kit's `utilities.dart`: `LevitAsyncMap`, loops, timers and countdowns | Eviction and freshness options |
+| Utilities | Each kit's `utilities.dart`: `LevitAsyncMap`, `lxAsyncMap`, loops, timers and countdowns | Eviction and freshness options |
 | Middleware | `Levit.addDependencyMiddleware`, `Levit.addStateMiddleware` and the middleware classes | Callback signatures and event payloads |
 | Runtime telemetry | `levit_monitor`, including its event schema and `levit_monitor_protocol.dart` | Event names, payload fields and transport options |
 | Developer tools | `levit_devtools`, `levit_mcp` and their MCP tool names | Tool names, arguments and output fields |

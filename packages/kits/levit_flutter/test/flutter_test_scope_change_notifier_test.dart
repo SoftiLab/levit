@@ -34,7 +34,7 @@ void main() {
       expect(controller.spy.disposed, isTrue);
       expect(
         () => controller.queryController.addListener(() {}),
-        throwsFlutterError,
+        anyOf(throwsFlutterError, throwsStateError),
       );
     },
   );

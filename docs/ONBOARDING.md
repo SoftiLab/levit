@@ -9,12 +9,13 @@ For new apps, use **Dart 3.10.0+** or **Flutter 3.38.1+** to use all Levit tools
 
 Four ideas cover 90% of day-to-day Levit code:
 
-1. **Bootstrap once in `main()`** — enable auto-linking and register app-wide
-   dependencies in a root `LScope`.
+1. **Compose a root scope in `main()`** — register app-wide dependencies in a
+   root `LScope`. Auto-linking is enabled by default in both Flutter and pure
+   Dart.
 2. **Put state & logic in controllers or stores** (`LevitController`, `LevitStore`).
 3. **Attach feature lifecycles to scopes** (`LScopedView`, `LScope`). When a
    screen or scope closes, everything it created is disposed automatically.
-4. **Read reactives in thin widgets** (`.lx`, `LxComputed`, `LWatch`,
+4. **Read reactives in thin widgets** (`.lx`, `lxComputed`, `LWatch`,
    `LStatusBuilder`) so only what changed rebuilds.
 
 ---
@@ -31,29 +32,18 @@ flutter pub add levit_flutter
 dart pub add levit
 ```
 
-### Enable auto-linking and compose your root scope
+### Compose your root scope
 
-In Flutter `main()`, do two things before mounting your UI:
-
-1. **Call `Levit.enableAutoLinking()`** — any reactive state (`0.lx`,
-   `LxComputed`, `LxWorker`, etc.) created during a controller's constructor or
-   `onInit()` is automatically linked to that controller and closed when the
-   controller disposes. Mounting an `LScope` or `LAsyncScope` also enables
-   auto-linking automatically in Flutter unless you explicitly call
-   `Levit.disableAutoLinking()`, but calling `Levit.enableAutoLinking()` in
-   `main()` keeps startup explicit and covers controllers registered before the
-   first scope mounts.
-2. **Wrap your app in a root `LScope`** — register long-lived services and
-   app-wide controllers once so every screen below can resolve them via
-   `context.levit.find<T>()`:
+Wrap your app in a root `LScope` so long-lived services and app-wide controllers
+are resolved via `context.levit.find<T>()`. Reactive fields created during a
+controller's constructor or `onInit()`—and inside `LevitStore` builders—are
+auto-linked and disposed automatically by default:
 
 ```dart
 import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 
 void main() {
-  Levit.enableAutoLinking();
-
   runApp(
     LScope(
       configure: (scope) {
@@ -123,13 +113,13 @@ class CounterPage extends StatelessWidget {
 
 `LScopedView` has `autoWatch: true` by default, which is convenient for compact
 screens. On larger screens, set `autoWatch: false` and wrap only the widgets
-that should rebuild in `LWatch`. Use `computed(...)` to declare owned derived
+that should rebuild in `LWatch`. Use `lxComputed(...)` to declare owned derived
 fields without an `onInit()` override:
 
 ```dart
 class CounterController extends LevitController {
   final count = 0.lx;
-  late final doubled = computed(() => count() * 2);
+  late final doubled = lxComputed(() => count() * 2);
 
   void increment() => count.value++;
 }
@@ -198,7 +188,7 @@ child subtree needs its own isolated copy.
 
 ## Step 4: Load Async Data Cleanly
 
-Use `asyncComputed(...)` on your controller and `LStatusBuilder` (or
+Use `lxAsyncComputed(...)` on your controller and `LStatusBuilder` (or
 `results.when(...)` inside `LWatch`) in the UI. Whenever an observed reactive
 input (like `query`) changes, `results` re-fetches automatically and publishes
 loading, error, and success states:
@@ -209,7 +199,7 @@ class CatalogController extends LevitController {
   final CatalogRepository repository;
 
   final query = ''.lx;
-  late final results = asyncComputed(() => repository.search(query()));
+  late final results = lxAsyncComputed(() => repository.search(query()));
 
   void setQuery(String value) => query.value = value;
 }
@@ -263,11 +253,9 @@ import 'package:test/test.dart';
 final counterStore = LevitStore((ref) => 0.lx);
 
 void main() {
-  setUpAll(Levit.enableAutoLinking);
-
   test('counter starts from overridden value', () {
     final harness = LevitTestScope(
-      overrides: [counterStore.overrideWith((ref) => 10.lx)],
+      overrides: [counterStore.overrideWith((_) => 10.lx)],
     );
     addTearDown(harness.close);
 
@@ -289,7 +277,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter/levit_testing.dart';
 
 testWidgets('unmounting disposes the session scope cleanly', (tester) async {
-  Levit.enableAutoLinking();
   final lifecycle = LevitScopeLifecycleController();
 
   await tester.pumpWidget(
@@ -311,16 +298,14 @@ testWidgets('unmounting disposes the session scope cleanly', (tester) async {
 
 ## Using Levit in Pure Dart (CLI, Server, Shared Packages)
 
-Outside Flutter, enable auto-linking once at startup and manage scope boundaries
-with `Levit.runInScope` (short-lived jobs/requests) or `Levit.createScope`
-(long-lived processes):
+Outside Flutter, manage scope boundaries with `Levit.runInScope` (short-lived
+jobs/requests) or `Levit.createScope` (long-lived processes)—auto-linking is
+already enabled by default:
 
 ```dart
 import 'package:levit/levit.dart';
 
 Future<void> main() async {
-  Levit.enableAutoLinking();
-
   // Short-lived scope (automatically disposed when the callback finishes):
   final greeting = await Levit.runInScope(() {
     Levit.put(() => GreetingService());
@@ -344,9 +329,11 @@ Future<void> main() async {
 
 | What you want to do | Reach for |
 | :-- | :-- |
-| Register app-wide services at startup | Root `LScope(configure: ...)` + `Levit.enableAutoLinking()` |
+| Register app-wide services at startup | Root `LScope(configure: ...)` |
 | Create a controller owned by one screen | `LScopedView.put` |
 | Share controllers/services across a feature | `LScope` + `context.levit.find<T>()` |
+| Lightweight reusable/overridable state atom | `LevitStore` + `context.levit.findStore(...)` |
+| Feature logic with methods, tasks, or external resources | `LevitController` (+ `lx*` shorthands & `own(...)`) |
 | Read an already-registered controller in a view | `LView` / `LAsyncView` |
 | Rebuild only a small region on state changes | `LWatch` (implicit) or `LBuilder` (single reactive) |
 | Render loading / error / success async state | `LStatusBuilder` |

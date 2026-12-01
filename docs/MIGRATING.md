@@ -13,10 +13,10 @@ this guide. For deeper architectural rationale, see [Why Levit](WHY_LEVIT.md).
 | Concern | Riverpod | Bloc / Cubit | GetX | Levit |
 | :--- | :--- | :--- | :--- | :--- |
 | Mutable reactive value | `Notifier` / `StateProvider` | `Cubit<T>` | `0.obs` (`Rx<T>`) | `0.lx` (`LxVar<T>`) |
-| Derived / computed state | `Provider((ref) => ...)` | `BlocSelector` / getter | `Obx` / getter | `computed(() => ...)` / `LxComputed` |
-| Async derived state | `FutureProvider` / `AsyncNotifier` | `Bloc` + loading/error state | `StateMixin` / manual `Rx` | `asyncComputed(() async => ...)` + `await computed.wait` |
-| Stream state | `StreamProvider` | `emit.forEach(...)` | `Rx.bindStream` | `LxStream` / `LxStream.defer` |
-| Keyed cached queries | `FutureProvider.family.autoDispose` | Custom repository cache | Manual map of controllers | `LevitAsyncMap<K, V>` |
+| Derived / computed state | `Provider((ref) => ...)` | `BlocSelector` / getter | `Obx` / getter | `lxComputed(() => ...)` / `LxComputed` |
+| Async derived state | `FutureProvider` / `AsyncNotifier` | `Bloc` + loading/error state | `StateMixin` / manual `Rx` | `lxAsyncComputed(() async => ...)` + `await computed.wait` |
+| Stream state | `StreamProvider` | `emit.forEach(...)` | `Rx.bindStream` | `lxStream(() => ...)` / `LxStream.defer` |
+| Keyed cached queries | `FutureProvider.family.autoDispose` | Custom repository cache | Manual map of controllers | `lxAsyncMap<K, V>(...)` / `LevitAsyncMap` |
 | Business logic owner | `Notifier` / `AsyncNotifier` | `Bloc` / `Cubit` | `GetxController` | `LevitController` |
 | Lightweight recipe / token | `Provider<T>` | `RepositoryProvider<T>` | `Get.lazyPut` | `LevitStore<T>` / `LevitAsyncStore<T>` |
 | Subtree / feature scope | `ProviderScope` | `MultiBlocProvider` | `Bindings` + `GetPage` | `LScope` / `LAsyncScope` / `LScopedView` |
@@ -77,7 +77,7 @@ class CatalogController extends LevitController {
   final CatalogRepository repo;
 
   final query = ''.lx;
-  late final results = asyncComputed(() => repo.search(query()));
+  late final results = lxAsyncComputed(() => repo.search(query()));
 
   void setQuery(String value) => query.value = value;
 }
@@ -115,10 +115,10 @@ addTearDown(container.dispose);
 
 **Levit:**
 ```dart
-final counterStore = LevitStore((ref) => ref.own(0.lx));
+final counterStore = LevitStore((_) => 0.lx);
 
 final harness = LevitTestScope(
-  overrides: [counterStore.overrideWith((ref) => ref.own(10.lx))],
+  overrides: [counterStore.overrideWith((_) => 10.lx)],
 );
 addTearDown(harness.close);
 ```
@@ -126,7 +126,7 @@ addTearDown(harness.close);
 ### Riverpod Gotchas to Watch For
 - **Fine-grained mutation vs. whole-state copying:** In Levit, reactive fields (`count.value++`, `LxList.add(...)`, `map.entry(key)`) notify only their direct readers—you do not need `copyWith` on a monolithic state class just to update one counter.
 - **`LevitStore` inherits by default:** Reading a `LevitStore` in a child scope reuses an ancestor instance unless overridden or resolved with `localOnly: true`.
-- **Explicit disposal of non-reactives:** Always wrap `TextEditingController`, `FocusNode`, `StreamSubscription`, `Timer`, or `LevitAsyncMap` in `own(...)`. Flutter `ChangeNotifier` controllers dispose automatically with `own(TextEditingController())` (pass `dispose:` for other third-party objects).
+- **Explicit disposal of external resources:** Always wrap external disposables (`TextEditingController`, `FocusNode`, `StreamSubscription`, `Timer`) in `own(...)`. Flutter `ChangeNotifier` controllers dispose automatically with `own(TextEditingController())` (pass `dispose:` for other third-party objects). For Levit internal `late final` fields, use the `lx*` shorthands (`lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`, `lxAsyncMap`, `lxValueListenable`).
 
 ---
 
@@ -313,7 +313,6 @@ import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 
 void main() {
-  Levit.enableAutoLinking();
   runApp(const MaterialApp(home: OrdersHome()));
 }
 
@@ -390,4 +389,4 @@ Run the [complete Flutter example](../packages/kits/levit_flutter/example/lib/bo
 
 When a feature creates its own disposable repository, register its builder in that feature’s scope so the scope can close it. Registering a host-owned `LevitDisposable` via `scope.put` would also give that scope disposal responsibility. Use constructor injection for a borrowed service. Use `bindExisting` to give an existing local singleton registration another lookup type.
 
-For widgets that expect a Flutter `ValueListenable<T>`, pass `source.asValueListenable()` and own the adapter on the controller. Enable [levit_lints](../packages/tools/levit_lints) for lifecycle and widget scoping diagnostics during migration.
+For widgets that expect a Flutter `ValueListenable<T>`, use `lxValueListenable(source)` on the controller. Enable [levit_lints](../packages/tools/levit_lints) for lifecycle and widget scoping diagnostics during migration.

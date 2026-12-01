@@ -134,6 +134,34 @@ void main() {
       await source.close();
     },
   );
+
+  test(
+    'lxValueListenable owns the adapter on controllers and stores without closing the source',
+    () async {
+      final scope = Levit.createScope('lx-value-listenable');
+      final controller = scope.put(_ShorthandAdapterOwner.new);
+      final store = LevitStore(
+        (ref) => ref.lxValueListenable(controller.source),
+      );
+      final storeAdapter = store.findIn(scope);
+
+      controller.listenable.addListener(() {});
+      storeAdapter.addListener(() {});
+      controller.source.value = 9;
+      expect(controller.listenable.value, 9);
+      expect(storeAdapter.value, 9);
+
+      await scope.dispose();
+      expect(controller.listenable.isDisposed, isTrue);
+      expect(storeAdapter.isDisposed, isTrue);
+      expect(controller.source.isDisposed, isTrue);
+    },
+  );
 }
 
 class _AdapterOwner extends LevitController {}
+
+class _ShorthandAdapterOwner extends LevitController {
+  final source = 0.lx;
+  late final listenable = lxValueListenable(source);
+}

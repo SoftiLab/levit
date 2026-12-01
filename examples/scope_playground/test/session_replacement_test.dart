@@ -55,8 +55,8 @@ void main() {
               configure: (scope) {
                 expect(sessionLabel.findIn(scope), same(parent));
                 scope.applyOverrides([
-                  sessionLabel.overrideWith((ref) {
-                    final value = ref.own('Test session'.lx);
+                  sessionLabel.overrideWith((_) {
+                    final value = 'Test session'.lx;
                     overridden = value;
                     return value;
                   }),

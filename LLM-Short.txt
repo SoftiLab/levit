@@ -41,16 +41,20 @@ nexus_studio.
 Bootstrap
 ---------
 
-Call Levit.enableAutoLinking() once at startup: in Flutter main() before runApp,
-and in pure Dart main() before creating scopes. Without it, pure Dart
-controllers do not close their reactives. (In Flutter, mounting an LScope or
-LAsyncScope also enables auto-linking and registers the Flutter ChangeNotifier
-disposal adapter automatically unless Levit.disableAutoLinking() was called;
-check Levit.isAutoLinkingEnabled, or call LevitFlutter.ensureInitialized() in
-non-widget Flutter tests). Monitoring never enables auto-linking. Call own(...)
-for non-reactive resources (Flutter ChangeNotifiers like TextEditingController,
-FocusNode, ScrollController dispose automatically with own(...); pass `dispose:`
-for third-party objects) and reactives/workers created outside controller init.
+Auto-linking is enabled by default in both Flutter and pure Dart: reactive
+values created in a controller's constructor or `onInit()`—and inside
+`LevitStore` builders—are linked to their owner automatically. Call
+`Levit.disableAutoLinking()` only if opting into fully manual ownership
+(`Levit.enableAutoLinking()` re-enables it; check `Levit.isAutoLinkingEnabled`).
+In Flutter, mounting an LScope or LAsyncScope also registers the Flutter
+ChangeNotifier disposal adapter automatically (call
+`LevitFlutter.ensureInitialized()` in non-widget Flutter tests). Monitoring
+never alters the auto-linking setting. Use `lx*` shorthands (`lxComputed`,
+`lxAsyncComputed`, `lxStream`, `lxFuture`, `lxAsyncMap`, `lxValueListenable`)
+for `late final` Levit fields; reserve `own(...)` for external disposables
+(Flutter ChangeNotifiers like TextEditingController, FocusNode,
+ScrollController dispose automatically with `own(...)`; pass `dispose:` for
+third-party objects) and reactives created dynamically after `onInit()`.
 
 
 Dependency Injection
@@ -83,16 +87,19 @@ Reactive State
 - .named('label') — diagnostics; mark isSensitive at construction
 - LxList / LxMap / LxSet or <T>[].lx — collections (borrow contents)
 - LxComputed(() => ...) / LxComputed.async(() async => ...) — derived state
-  (inside controllers/stores prefer `late final x = computed(() => ...)` /
-  `asyncComputed(() async => ...)`; await `computed.wait` for the next settled
+  (inside controllers/stores prefer `late final x = lxComputed(() => ...)` /
+  `lxAsyncComputed(() async => ...)`; await `computed.wait` for the next settled
   async value/error)
 - LxAsyncConcurrency.exhaustLatest — one running + one coalesced trailing run
-- LxStream completionPolicy: retain — preserve/rebind a completed source
-- LxMap/LxList.entry — borrowed address; LevitAsyncMap — keyed task-backed queries
+- LxStream completionPolicy: retain — preserve/rebind a completed source (prefer
+  `late final s = lxStream(() => ...)` on controllers/stores)
+- LxMap/LxList.entry — borrowed address; LevitAsyncMap — keyed task-backed
+  queries (prefer `late final q = lxAsyncMap(...)` from `utilities.dart`)
 - LxReadable<T> / state.asReadable — observation-only interface
 - LxStatus<T> + LStatusBuilder / status.when(...) / status.maybeWhen(...) —
   async UI states (check status.hasLastValue)
-- LxWorker / LxWorker.withContext — side effects (prefer own(LxWorker(...)))
+- LxWorker / LxWorker.withContext — side effects in `onInit()` (auto-linked;
+  never declare `late final w = LxWorker(...)`)
 - Levit.batch / Levit.batchAsync — context-local notification coalescing
 - Reactive close() returns Future<void> and aggregates errors in LxCleanupException
 
@@ -104,9 +111,9 @@ Extend LevitController for feature/screen logic (or services that own resources)
 Implement LevitDisposable for simple 1-method dispose() services. Keep widgets thin.
 Use own(...) for resources; cleanup is awaited, LIFO, and idempotent.
 Always delegate super.onInit and await/return super.onBeforeClose / super.onClose.
-Reload on context changes:
+Reload on context changes (inside `onInit()`, auto-linked by default):
 
-  own(LxWorker(contextVar, (_) async { await reload(); }));
+  LxWorker(contextVar, (_) async { await reload(); });
 
 
 Flutter Widgets
@@ -119,7 +126,7 @@ Flutter Widgets
 - LView / LAsyncView — consume existing dep (no .put; pass args to refetch)
 - LScopedView.put or subclass + onConfigureScope — create scope + controller
 - LevitScopeLifecycleController — serialized replacement, retry(), awaited close()
-- source.asValueListenable() — borrowing adapter; own outside build
+- `lxValueListenable(source)` / `source.asValueListenable()` — borrowing adapter; own outside build
 
 Kit extras (levit_flutter): showLevitDialog, showLevitModalBottomSheet,
 LevitAppLifecycleMixin. Add utilities.dart for LevitLoopLifecycleMixin.
@@ -167,7 +174,7 @@ in the application composition layer.
 
 Optional tooling in packages/tools/:
 - levit_devtools (Dart 3.4+) — read-only Flutter DevTools extension (`LevitDevTools.attach()`)
-- levit_lints (Dart 3.10+) — native analyzer plugin (9 lifecycle/scoping/overlay rules)
+- levit_lints (Dart 3.10+) — native analyzer plugin (10 lifecycle/scoping/overlay rules, including `avoid_late_lx_worker`)
 - levit_mcp (Dart 3.7+) — read-only live runtime MCP server (`levit_mcp`)
 - skills/levit/ — portable Agent Skill
 

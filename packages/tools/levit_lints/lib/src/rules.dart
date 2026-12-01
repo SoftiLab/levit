@@ -280,15 +280,104 @@ class _SuperLifecycleCallVisitor extends RecursiveAstVisitor<void> {
   }
 }
 
-/// Flags unowned subscriptions, timers, and `late` reactive fields inside Levit
-/// resource owners (`unowned_levit_resource`).
+/// Flags `late` `LxWorker` fields with an inline initializer on Levit resource
+/// owners (`avoid_late_lx_worker`).
+///
+/// Dart evaluates a `late` field's initializer only when that field is first
+/// read. Because side-effect workers are rarely read after declaration, a
+/// `late final worker = LxWorker(...)` field silently never starts observing
+/// its source. Create `LxWorker` instances in `onInit()` instead, where default
+/// auto-linking owns and closes them automatically.
+///
+/// **Bad:**
+/// ```dart
+/// class SyncController extends LevitController {
+///   final query = ''.lx;
+///   late final watcher = LxWorker(query, (_) => reload());
+/// }
+/// ```
+///
+/// **Good:**
+/// ```dart
+/// class SyncController extends LevitController {
+///   final query = ''.lx;
+///
+///   @override
+///   void onInit() {
+///     super.onInit();
+///     LxWorker(query, (_) => reload());
+///   }
+/// }
+/// ```
+///
+/// Uninitialized `late final LxWorker<T> watcher;` fields assigned inside
+/// `onInit()` are allowed. Suppress with
+/// `// ignore: levit_lints/avoid_late_lx_worker`.
+///
+/// {@category Reactive Rules}
+class AvoidLateLxWorker extends AnalysisRule {
+  /// Diagnostic code reported for `late` `LxWorker` fields with an initializer.
+  static const LintCode code = LintCode(
+    'avoid_late_lx_worker',
+    'A late LxWorker field with an initializer does not start until it is read.',
+    correctionMessage:
+        'Create the LxWorker inside onInit() instead so it starts immediately '
+        'and is owned by the controller.',
+  );
+
+  /// Creates the `avoid_late_lx_worker` analysis rule.
+  AvoidLateLxWorker()
+    : super(
+        name: 'avoid_late_lx_worker',
+        description:
+            'Prevent lazy late LxWorker fields that never start observing.',
+      );
+
+  @override
+  LintCode get diagnosticCode => code;
+
+  @override
+  void registerNodeProcessors(
+    RuleVisitorRegistry registry,
+    RuleContext context,
+  ) {
+    registry.addFieldDeclaration(this, _LateWorkerFieldVisitor(this));
+  }
+}
+
+class _LateWorkerFieldVisitor extends SimpleAstVisitor<void> {
+  final AnalysisRule rule;
+
+  _LateWorkerFieldVisitor(this.rule);
+
+  @override
+  void visitFieldDeclaration(FieldDeclaration node) {
+    if (node.isStatic ||
+        node.fields.lateKeyword == null ||
+        !_isInsideResourceOwner(node)) {
+      return;
+    }
+    for (final variable in node.fields.variables) {
+      if (variable.initializer == null) continue;
+      final type = variable.declaredFragment?.element.type;
+      if (_isTypeNamed(type, 'LxWorker')) {
+        rule.reportAtToken(variable.name);
+      }
+    }
+  }
+}
+
+/// Flags unowned subscriptions, timers, and `late` reactive/disposable fields
+/// inside Levit resource owners (`unowned_levit_resource`).
 ///
 /// Reports two resource-leak patterns inside `LevitController` subtypes:
 /// 1. Statement-level discarded `StreamSubscription` or `Timer` expressions not
 ///    wrapped in `own(...)`.
-/// 2. Non-static `late` fields initialized with an `LxReactive`/`LxBase`
-///    expression outside `own(...)` (lazy initialization runs after constructor
-///    auto-linking finishes).
+/// 2. Non-static `late` fields initialized with an `LxReactive`/`LxBase`,
+///    `LevitAsyncMap`, or `LevitValueListenable` expression outside `own(...)`
+///    or an `lx*` shorthand (`lxComputed`, `lxAsyncComputed`, `lxStream`,
+///    `lxFuture`, `lxAsyncMap`, `lxValueListenable`), since lazy initialization
+///    runs after constructor auto-linking finishes.
 ///
 /// **Bad:**
 /// ```dart
@@ -307,6 +396,7 @@ class _SuperLifecycleCallVisitor extends RecursiveAstVisitor<void> {
 /// ```dart
 /// class FeedController extends LevitController {
 ///   late final items = own(<String>[].lx);
+///   late final count = lxComputed(() => items.length);
 ///
 ///   @override
 ///   void onInit() {
@@ -321,13 +411,13 @@ class _SuperLifecycleCallVisitor extends RecursiveAstVisitor<void> {
 /// {@category Lifecycle Rules}
 class UnownedLevitResource extends AnalysisRule {
   /// Diagnostic code reported for discarded subscriptions/timers and unowned
-  /// `late` reactive fields.
+  /// `late` reactive/disposable fields.
   static const LintCode code = LintCode(
     'unowned_levit_resource',
     'This lifecycle resource is not owned by its Levit resource owner.',
     correctionMessage:
-        'Wrap the resource in own(...), or return/store it '
-        'behind an explicit lifecycle contract.',
+        'Use an lx* shorthand or wrap the resource in own(...), or return/store '
+        'it behind an explicit lifecycle contract.',
   );
 
   /// Creates the `unowned_levit_resource` analysis rule.
@@ -380,9 +470,11 @@ class _UnownedResourceVisitor extends SimpleAstVisitor<void> {
     }
     for (final variable in node.fields.variables) {
       final initializer = variable.initializer;
-      if (initializer == null ||
-          _isOwnedExpression(initializer) ||
-          !_isReactiveType(initializer.staticType)) {
+      if (initializer == null || _isOwnedExpression(initializer)) {
+        continue;
+      }
+      final type = initializer.staticType;
+      if (_isTypeNamed(type, 'LxWorker') || !_isLateOwnedResourceType(type)) {
         continue;
       }
       rule.reportAtToken(variable.name);
@@ -402,7 +494,13 @@ bool _isOwnedExpression(Expression expression) {
   final current = _unwrapParentheses(expression);
   if (current is! MethodInvocation) return false;
   final name = current.methodName.name;
-  return name == 'own' || name == 'computed' || name == 'asyncComputed';
+  return name == 'own' ||
+      name == 'lxComputed' ||
+      name == 'lxAsyncComputed' ||
+      name == 'lxStream' ||
+      name == 'lxFuture' ||
+      name == 'lxAsyncMap' ||
+      name == 'lxValueListenable';
 }
 
 bool _endsInStatusRead(Expression expression) {
@@ -450,8 +548,11 @@ bool _isResourceOwnerType(DartType? type) {
   return _isTypeNamed(type, 'LevitController');
 }
 
-bool _isReactiveType(DartType? type) =>
-    _isTypeNamed(type, 'LxReactive') || _isTypeNamed(type, 'LxBase');
+bool _isLateOwnedResourceType(DartType? type) =>
+    _isTypeNamed(type, 'LxReactive') ||
+    _isTypeNamed(type, 'LxBase') ||
+    _isTypeNamed(type, 'LevitAsyncMap') ||
+    _isTypeNamed(type, 'LevitValueListenable');
 
 bool _isTypeNamed(DartType? type, String name) {
   if (type is! InterfaceType) return false;

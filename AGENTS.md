@@ -21,8 +21,11 @@ Start with `LLM-Short.txt`. Open `LLM.txt` when the short doc is not enough.
 2. Prefer kit imports: `levit_flutter` (Flutter) or `levit` (pure Dart).
 3. In Flutter widgets, resolve deps with `context.levit.find` — not bare
    `Levit.find` when an `LScope` is in the tree.
-4. Call `Levit.enableAutoLinking()` once at startup: in Flutter `main()` before
-   `runApp`, and in pure Dart `main()` before creating scopes.
+4. Auto-linking is enabled by default in both Flutter and pure Dart; use `own(...)`
+   primarily for external disposables (Flutter controllers, timers, stream
+   subscriptions, third-party clients) and `lx*` shorthands (`lxComputed`,
+   `lxAsyncComputed`, `lxStream`, `lxFuture`, `lxAsyncMap`, `lxValueListenable`)
+   for `late final` Levit fields.
 5. Keep business logic in controllers/stores; keep widgets thin.
 6. Use `LWatch` for focused reactive rebuilds.
 

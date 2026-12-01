@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:levit_flutter_core/levit_flutter_core.dart';
 
 void main() {
-  Levit.enableAutoLinking();
   runApp(const TaskBoardApp());
 }
 
@@ -44,36 +43,24 @@ class TaskBoardController extends LevitController {
     LxIdle<String>(),
   ).named('saveStatus');
 
-  late final LxComputed<int> completedCount;
-  late final LxComputed<List<TaskItem>> visibleTasks;
+  late final completedCount = lxComputed(
+    () => tasks.where((task) => task.done).length,
+    name: 'completedCount',
+  );
+  late final visibleTasks = lxComputed(() {
+    return switch (filter.value) {
+      TaskFilter.all => tasks.toList(growable: false),
+      TaskFilter.active =>
+        tasks.where((task) => !task.done).toList(growable: false),
+      TaskFilter.done =>
+        tasks.where((task) => task.done).toList(growable: false),
+    };
+  }, name: 'visibleTasks');
   int _nextId = 1;
 
   @override
   void onInit() {
     super.onInit();
-    own(tasks);
-    own(filter);
-    own(isBulkUpdating);
-    own(saveStatus);
-
-    completedCount = own(
-      LxComputed(
-        () => tasks.where((task) => task.done).length,
-      ).named('completedCount'),
-    );
-
-    visibleTasks = own(
-      LxComputed(() {
-        return switch (filter.value) {
-          TaskFilter.all => tasks.toList(growable: false),
-          TaskFilter.active =>
-            tasks.where((task) => !task.done).toList(growable: false),
-          TaskFilter.done =>
-            tasks.where((task) => task.done).toList(growable: false),
-        };
-      }).named('visibleTasks'),
-    );
-
     addTask('Document architecture decisions');
     addTask('Write widget tests');
     addTask('Ship 0.1.0 release notes');

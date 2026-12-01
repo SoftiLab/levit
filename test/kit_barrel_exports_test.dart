@@ -7,10 +7,12 @@ import 'package:test/test.dart';
 const dartUtilities = {
   'LevitAsyncMap',
   'LevitAsyncMapEntry',
+  'LevitControllerAsyncMapExtension',
   'LevitCountdown',
   'LevitLoopEngine',
   'LevitLoopMixin',
   'LevitLoopService',
+  'LevitRefAsyncMapExtension',
   'LevitTimeMixin',
 };
 

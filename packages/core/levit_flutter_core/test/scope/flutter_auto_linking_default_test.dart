@@ -9,8 +9,7 @@ class _AutoLinkedController extends LevitController {
 
 void main() {
   tearDown(() {
-    Levit.disableAutoLinking();
-    LevitAutoLinkSpi.resetAutoLinkingPreference();
+    Levit.enableAutoLinking();
   });
 
   group('Flutter default auto-linking', () {
@@ -19,7 +18,6 @@ void main() {
     ) async {
       Levit.disableAutoLinking();
       LevitAutoLinkSpi.resetAutoLinkingPreference();
-      expect(Levit.isAutoLinkingEnabled, isFalse);
 
       late _AutoLinkedController controller;
       final lifecycle = LevitScopeLifecycleController();
@@ -51,7 +49,6 @@ void main() {
       (tester) async {
         Levit.disableAutoLinking();
         LevitAutoLinkSpi.resetAutoLinkingPreference();
-        expect(Levit.isAutoLinkingEnabled, isFalse);
 
         late _AutoLinkedController controller;
         final lifecycle = LevitScopeLifecycleController();

@@ -6,8 +6,6 @@ import 'package:levit_flutter/utilities.dart';
 
 /// Runs the `levit_flutter` example application.
 void main() {
-  // Auto-linking ensures controller-owned reactives are disposed with controller lifecycle.
-  Levit.enableAutoLinking();
   runApp(const MyApp());
 }
 
@@ -83,8 +81,6 @@ class CircleController extends LevitController
   @override
   void onInit() {
     super.onInit();
-    own(circles);
-    own(selectedIds);
 
     // Spawn loop adds circles while canvas bounds are known.
     loopEngine.startLoop('spawn', () async {

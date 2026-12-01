@@ -25,10 +25,9 @@ class WorkspaceController extends LevitController with LevitTasksMixin {
   LxMapEntry<WorkOrder> orderEntry(String id) =>
       _entries.putIfAbsent(id, () => orders.entry(id));
   final reports = false.lx;
-  late final orderSnapshots = own(
-    LxStream<List<WorkOrder>>.defer(
-      repository.watchOrders,
-    ).named('workOrderSnapshots'),
+  late final orderSnapshots = lxStream<List<WorkOrder>>(
+    repository.watchOrders,
+    name: 'workOrderSnapshots',
   );
   final busy = false.lx.named('exporting');
   final progress = 0.0.lx.named('progress');
@@ -36,7 +35,7 @@ class WorkspaceController extends LevitController with LevitTasksMixin {
   final published = <String>[].lx.named('publishedOrders');
   String? _report;
   String? get report => _report;
-  late final visible = computed(() {
+  late final visible = lxComputed(() {
     final query = search().trim().toLowerCase();
     return orders.values
         .where(
@@ -44,7 +43,7 @@ class WorkspaceController extends LevitController with LevitTasksMixin {
         )
         .toList();
   }, name: 'visibleOrders');
-  late final closedCount = computed(
+  late final closedCount = lxComputed(
     () => orders.values.where((o) => o.closed).length,
     name: 'closedCount',
   );
@@ -68,17 +67,15 @@ class WorkspaceController extends LevitController with LevitTasksMixin {
   @override
   void onInit() {
     super.onInit();
-    own(
-      LxWorker(orderSnapshots, (snapshot) {
-        if (snapshot case LxSuccess(:final value)) {
-          Levit.batch(() {
-            orders.value = {for (final row in value) row.id: row};
-            selected.removeWhere((id) => !orders.containsKey(id));
-            _entries.removeWhere((id, _) => !orders.containsKey(id));
-          });
-        }
-      }, name: 'indexWorkOrders'),
-    );
+    LxWorker(orderSnapshots, (snapshot) {
+      if (snapshot case LxSuccess(:final value)) {
+        Levit.batch(() {
+          orders.value = {for (final row in value) row.id: row};
+          selected.removeWhere((id) => !orders.containsKey(id));
+          _entries.removeWhere((id, _) => !orders.containsKey(id));
+        });
+      }
+    }, name: 'indexWorkOrders');
   }
 
   void toggle(String id) {

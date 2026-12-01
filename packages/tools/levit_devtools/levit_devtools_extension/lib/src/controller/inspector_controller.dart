@@ -62,7 +62,7 @@ class LevitInspectorController extends LevitController {
   final taskStatus = LxVar<String?>(null);
   final findingSelection = LxVar<String?>(null);
   final severity = LxVar<LevitDiagnosticSeverity?>(null);
-  late final _explorer = computed(() {
+  late final _explorer = lxComputed(() {
     revision();
     return ExplorerModel(_snapshot);
   });
@@ -219,7 +219,7 @@ class LevitInspectorController extends LevitController {
     dispose: (controller) => controller.dispose(),
   );
 
-  late final _findings = computed(() {
+  late final _findings = lxComputed(() {
     revision();
     return LevitSnapshotDiagnostics.analyze(
       _snapshot,
@@ -228,7 +228,7 @@ class LevitInspectorController extends LevitController {
     );
   }, name: 'findings');
 
-  late final _filteredTimeline = computed(() {
+  late final _filteredTimeline = lxComputed(() {
     revision();
     final query = timelineSearch().trim().toLowerCase();
     final category = timelineCategory();
@@ -241,7 +241,7 @@ class LevitInspectorController extends LevitController {
   }, name: 'filteredTimeline');
 
   late final _taskGroups =
-      computed(() => TaskGroups(snapshot.taskTrees, executions));
+      lxComputed(() => TaskGroups(snapshot.taskTrees, executions));
 
   TaskGroups get taskGroups => _taskGroups();
 

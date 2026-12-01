@@ -34,6 +34,7 @@ plugins:
       await_levit_lifecycle: true
       avoid_global_levit_in_widgets: true
       discarded_levit_future: true
+      avoid_late_lx_worker: true
       avoid_redundant_outer_lwatch: true
       avoid_unscoped_overlay: true
 ''');
@@ -48,6 +49,8 @@ plugins:
     await source.writeAsString('''
 import 'package:levit/levit.dart';
 class Owner extends LevitController {
+  final count = 0.lx;
+  late final watcher = LxWorker(count, (_) {});
   @override
   Future<void> onBeforeClose() async { super.onBeforeClose(); }
 }
@@ -62,6 +65,7 @@ void main() {
     final diagnostics = '${invalid.stdout}\n${invalid.stderr}'.toLowerCase();
     if (invalid.exitCode == 0 ||
         !diagnostics.contains('await_levit_lifecycle') ||
+        !diagnostics.contains('avoid_late_lx_worker') ||
         RegExp('discarded_levit_future').allMatches(diagnostics).length != 3 ||
         diagnostics.contains('error|')) {
       throw StateError(

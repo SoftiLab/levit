@@ -911,3 +911,76 @@ final class LevitAsyncMap<K, T>
     return done.future;
   }
 }
+
+/// Owned [LevitAsyncMap] shorthand for [LevitController].
+///
+/// {@category Tasks & Concurrency}
+extension LevitControllerAsyncMapExtension on LevitController {
+  /// Creates a [LevitAsyncMap] and registers it with [own].
+  ///
+  /// When [engine] is omitted on a controller mixing in [LevitTasksMixin], the
+  /// controller's `taskEngine` is used automatically so in-flight loads drain
+  /// alongside controller tasks in `onBeforeClose`.
+  LevitAsyncMap<K, T> lxAsyncMap<K, T>(
+    FutureOr<T> Function(K key, LevitTaskContext context) load, {
+    LevitTaskEngine? engine,
+    Duration staleTime = const Duration(seconds: 30),
+    Duration gracePeriod = const Duration(seconds: 30),
+    int maxInactiveEntries = 128,
+    LevitRetryPolicy? retryPolicy,
+    LevitTaskCachePolicy<T>? Function(K key)? cachePolicy,
+    String? name,
+    String Function(K key)? debugKey,
+    DateTime Function()? now,
+  }) {
+    final resolvedEngine = engine ??
+        (this is LevitTasksMixin ? (this as LevitTasksMixin).taskEngine : null);
+    return own(
+      LevitAsyncMap<K, T>(
+        load,
+        engine: resolvedEngine,
+        staleTime: staleTime,
+        gracePeriod: gracePeriod,
+        maxInactiveEntries: maxInactiveEntries,
+        retryPolicy: retryPolicy,
+        cachePolicy: cachePolicy,
+        name: name,
+        debugKey: debugKey,
+        now: now,
+      ),
+    );
+  }
+}
+
+/// Owned [LevitAsyncMap] shorthand for [LevitRef].
+///
+/// {@category Tasks & Concurrency}
+extension LevitRefAsyncMapExtension on LevitRef {
+  /// Creates a [LevitAsyncMap] and registers it with [own].
+  LevitAsyncMap<K, T> lxAsyncMap<K, T>(
+    FutureOr<T> Function(K key, LevitTaskContext context) load, {
+    LevitTaskEngine? engine,
+    Duration staleTime = const Duration(seconds: 30),
+    Duration gracePeriod = const Duration(seconds: 30),
+    int maxInactiveEntries = 128,
+    LevitRetryPolicy? retryPolicy,
+    LevitTaskCachePolicy<T>? Function(K key)? cachePolicy,
+    String? name,
+    String Function(K key)? debugKey,
+    DateTime Function()? now,
+  }) =>
+      own(
+        LevitAsyncMap<K, T>(
+          load,
+          engine: engine,
+          staleTime: staleTime,
+          gracePeriod: gracePeriod,
+          maxInactiveEntries: maxInactiveEntries,
+          retryPolicy: retryPolicy,
+          cachePolicy: cachePolicy,
+          name: name,
+          debugKey: debugKey,
+          now: now,
+        ),
+      );
+}

@@ -19,9 +19,8 @@ class LoopExampleController extends LevitController with LevitLoopMixin {}
 /// A comprehensive example demonstrating the high-level utility mixins
 /// provided by the `levit_dart` package.
 void main() async {
-  Levit.enableAutoLinking();
-  // Example runs in an isolated root scope and disposes it at the end.
-  final scope = LevitScope.root();
+  // Example runs in an isolated scope and disposes it at the end.
+  final scope = Levit.createScope('example');
 
   print('--- Levit Dart Example ---');
 

@@ -12,8 +12,6 @@ import 'package:levit_flutter/levit_flutter.dart';
 import 'package:levit_monitor/levit_monitor.dart';
 
 Future<void> main() async {
-  Levit.enableAutoLinking();
-
   if (kDebugMode) {
     final token = const String.fromEnvironment('LEVIT_MCP_TOKEN');
     if (token.isNotEmpty) {
@@ -36,7 +34,7 @@ Future<void> main() async {
 }
 ```
 
-- Monitoring does **not** implicitly call `Levit.enableAutoLinking()`. Bootstrap auto-linking explicitly.
+- Monitoring never alters the auto-linking setting (if you explicitly opted out via `Levit.disableAutoLinking()`, monitoring preserves that choice).
 - Mark secret values with `.sensitive()` (or configure `LevitMonitor.setObfuscator(...)`) so sensitive values are redacted before leaving the app process.
 - Always `await LevitMonitor.detach()` on graceful shutdown when flushing buffered telemetry.
 

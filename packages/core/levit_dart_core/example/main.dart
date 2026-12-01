@@ -3,7 +3,7 @@ import 'package:levit_dart_core/levit_dart_core.dart';
 // --- PATTERN 1: Functional State (LevitStore) ---
 // Best for stateless logic, simple shared atoms, or derived global state.
 final settingsStore = LevitStore((ref) {
-  final theme = ref.own('light'.lx);
+  final theme = 'light'.lx;
 
   // React to changes within the functional block
   ref.onDispose(() => print('SettingsState: Cleaned up resources'));
@@ -14,7 +14,7 @@ final settingsStore = LevitStore((ref) {
 // A derived functional state that watches settingsState
 final themeLabelStore = LevitStore((ref) {
   final theme = settingsStore.find();
-  return ref.own(LxComputed(() => 'Theme is: ${theme.value.toUpperCase()}'));
+  return ref.lxComputed(() => 'Theme is: ${theme.value.toUpperCase()}');
 });
 
 // --- PATTERN 2: Class-based Logic (LevitController) ---
@@ -30,11 +30,9 @@ class AuthController extends LevitController {
 
     // We can also watch functional state from a controller!
     final theme = settingsStore.find();
-    own(
-      LxWorker(theme, (val) {
-        print('AuthController: Detected theme change to $val');
-      }),
-    );
+    LxWorker(theme, (val) {
+      print('AuthController: Detected theme change to $val');
+    });
   }
 
   void login(String name) {
@@ -49,7 +47,6 @@ class AuthController extends LevitController {
 }
 
 void main() async {
-  Levit.enableAutoLinking();
   print('=== Levit State Management Demo ===\n');
 
   // --- Using Functional State ---

@@ -95,7 +95,12 @@ class ProjectController extends LevitController {
   /// Showcase: LxComputed (Pillar 1)
   /// This box wraps all selected elements. It recomputes automatically
   /// whenever any selected node moves, or when the selection set changes.
-  late final LxComputed<Rect?> selectionBounds;
+  late final selectionBounds = lxComputed(() {
+    final selectedNodes = engine.nodes.where(
+      (n) => selectedIds.contains(n.id),
+    );
+    return NexusEngine.calculateBounds(selectedNodes);
+  }, name: 'selectionBounds');
 
   /// Explicit, bounded local edits with inverse server messages.
   late final history = own(
@@ -124,17 +129,6 @@ class ProjectController extends LevitController {
   @override
   void onInit() {
     super.onInit();
-    own(exportStatus);
-
-    // Initialize the computed property with auto-dispose tracking
-    selectionBounds = own(
-      LxComputed(() {
-        final selectedNodes = engine.nodes.where(
-          (n) => selectedIds.contains(n.id),
-        );
-        return NexusEngine.calculateBounds(selectedNodes);
-      }).named('selectionBounds'),
-    );
 
     // Showcase: Lx.select (Pillar 6)
     // Optimization: Only notifies when length changes, ignoring other node updates
@@ -164,17 +158,15 @@ class ProjectController extends LevitController {
 
       // Showcase: LxStream (Pillar 4)
       // Wrap WebSocket in LxStream to track connection status (Success, Error, Waiting)
-      final connection = own(LxStream(channel.stream.cast<String>()));
+      final connection = LxStream(channel.stream.cast<String>());
 
-      own(
-        LxWorker(connection, (status) {
-          if (status is LxSuccess<String>) {
-            _handleServerMessage(jsonDecode(status.value));
-          } else if (status is LxError<String>) {
-            debugPrint('Project connection failed: ${status.error}');
-          }
-        }),
-      );
+      LxWorker(connection, (status) {
+        if (status is LxSuccess<String>) {
+          _handleServerMessage(jsonDecode(status.value));
+        } else if (status is LxError<String>) {
+          debugPrint('Project connection failed: ${status.error}');
+        }
+      });
     } catch (_) {
       // Background connection failure handled by LxStream
     }

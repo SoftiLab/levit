@@ -120,11 +120,9 @@ class ProductsController extends LevitController with LevitTasksMixin {
   ProductsController(this.repo);
   final ProductRepository repo;
 
-  late final byQuery = own(
-    LevitAsyncMap<String, List<Product>>(
-      (query, task) => repo.search(query, cancelled: task.cancelled),
-      engine: taskEngine,
-    ),
+  // Automatically uses taskEngine when mixed with LevitTasksMixin:
+  late final byQuery = lxAsyncMap<String, List<Product>>(
+    (query, task) => repo.search(query, cancelled: task.cancelled),
   );
 
   // Pull-to-refresh triggers a reload while keeping current items visible:
@@ -158,24 +156,19 @@ LStatusBuilder<List<Product>>(
 to disconnect and reconnect on demand—for example, after a network drop or auth
 token refresh—without making every listening widget resubscribe.
 
-Use `LxStream.defer` with `LxStreamCompletionPolicy.retain`, then call
-`restartDeferred(...)` whenever you want to bind a fresh stream:
+Use `lxStream(...)` (which wraps `LxStream.defer` with `own`) with
+`LxStreamCompletionPolicy.retain`, then call `restartDeferred(...)` whenever you
+want to bind a fresh stream:
 
 ```dart
 class FeedController extends LevitController {
   FeedController(this.socket);
   final SocketClient socket;
 
-  late final LxStream<Event> feed;
-
-  @override
-  void onInit() {
-    super.onInit();
-    feed = LxStream<Event>.defer(
-      () => socket.watchEvents(),
-      completionPolicy: LxStreamCompletionPolicy.retain,
-    );
-  }
+  late final feed = lxStream<Event>(
+    () => socket.watchEvents(),
+    completionPolicy: LxStreamCompletionPolicy.retain,
+  );
 
   void reconnect() {
     feed.restartDeferred(() => socket.watchEvents());
@@ -183,9 +176,9 @@ class FeedController extends LevitController {
 }
 ```
 
-- **Lazy & auto-linked:** Because `LxStream` is created in `onInit()`,
-  auto-linking disposes it when `FeedController` closes, and the underlying
-  stream only subscribes while something is listening.
+- **Lazy & owned:** `lxStream(...)` registers the stream with the controller so
+  it closes when `FeedController` closes, and the underlying stream only
+  subscribes while something is listening.
 - **Why `completionPolicy: retain`?** By default, an `LxStream` closes when its
   source stream ends. Setting `retain` keeps its last value visible so you can
   call `restartDeferred(...)` later to start a fresh run.
@@ -257,11 +250,11 @@ Install overrides before the store is first read in that scope—the child scope
 owns the overridden value and cleans it up when it closes:
 
 ```dart
-final counterStore = LevitStore((ref) => ref.own(0.lx));
+final counterStore = LevitStore((_) => 0.lx);
 
 final child = parent.createScope('feature');
 child.applyOverrides([
-  counterStore.overrideWith((ref) => ref.own(10.lx)),
+  counterStore.overrideWith((_) => 10.lx),
 ]);
 
 final parentCount = counterStore.findIn(parent); // 0
@@ -307,18 +300,22 @@ them automatically when the scope disposes. To release one instance early, call
 
 ### When to use `own(...)`
 
-With `Levit.enableAutoLinking()` enabled, reactive values (`0.lx`, `LxComputed`,
-`LxWorker`, etc.) created during controller construction or `onInit()` are
-disposed automatically. Reach for `own(...)` (or `ref.own(...)` in `LevitStore`)
-whenever auto-linking cannot capture a resource:
+Auto-linking is **enabled by default** in both Flutter and pure Dart—reactive
+values (`0.lx`, `LxWorker`, etc.) created during controller construction,
+`onInit()`, or a `LevitStore` builder are disposed automatically. For `late final`
+Levit fields, prefer the built-in `lx*` shorthands (`lxComputed`,
+`lxAsyncComputed`, `lxStream`, `lxFuture`, `lxAsyncMap`, `lxValueListenable`).
 
-1. **Non-reactive resources** — Flutter objects (`TextEditingController`,
-   `ScrollController`), `StreamSubscription`, `Timer`, `Sink`, `LevitAsyncMap`,
-   or custom `LevitDisposable` objects.
-2. **Lazily or dynamically created reactives** — `late final x = ...` fields
-   evaluated after `onInit()`, or reactives allocated later inside event
-   handlers.
-3. **Pure Dart code running without `Levit.enableAutoLinking()`**.
+Reach for `own(...)` (or `ref.own(...)` in `LevitStore`) primarily for:
+
+1. **External / non-reactive resources** — Flutter objects (`TextEditingController`,
+   `ScrollController`, `FocusNode`), `StreamSubscription`, `Timer`, `Sink`,
+   owned `LevitDisposable` repositories, or third-party clients with `dispose:`.
+2. **Dynamically created reactives** — reactives allocated later inside event
+   handlers after `onInit()`, or controllers constructed directly outside a
+   scope.
+3. **Manual ownership mode** — when you explicitly opt out of auto-linking via
+   `Levit.disableAutoLinking()`.
 
 ```dart
 class SearchController extends LevitController {
@@ -339,14 +336,21 @@ class SearchController extends LevitController {
     dispose: (client) => client.shutdown(),
   );
 
-  // Lazy reactive fields initialized on first read should be wrapped in own()
-  // (or declared with computed(...) / asyncComputed(...)):
-  late final filter = own(''.lx);
-  late final trimmedFilter = computed(() => filter().trim());
+  // Prefer lx* shorthands for late Levit fields:
+  final filter = ''.lx;
+  late final trimmedFilter = lxComputed(() => filter().trim());
 
   void refresh() {}
 }
 ```
+
+#### Advanced: Disabling Auto-Linking
+
+If your application prefers fully manual `own(...)` registration without
+constructor/`onInit()` capture zones, call `Levit.disableAutoLinking()` once at
+startup (and `Levit.enableAutoLinking()` to re-enable it later). When disabled,
+register every controller/store reactive explicitly via `own(...)` or an `lx*`
+shorthand.
 
 ### Choosing between `LevitController` and `LevitDisposable`
 
@@ -385,16 +389,17 @@ Future<void> onBeforeClose() async {
 
 ## 6. Flutter Interop & Built-In Controller Mixins
 
-### Bridging to `ValueListenable<T>` (`asValueListenable`)
+### Bridging to `ValueListenable<T>` (`lxValueListenable` / `asValueListenable`)
 
 **Use when:** A Flutter widget or third-party package only accepts a
 `ValueListenable<T>` (such as `ValueListenableBuilder`, animations, or map
-controllers). Create the adapter once on your controller—never inside `build()`:
+controllers). Create the adapter once on your controller with
+`lxValueListenable(...)`—never inside `build()`:
 
 ```dart
 class CounterController extends LevitController {
   final count = 0.lx;
-  late final listenable = own(count.asValueListenable());
+  late final listenable = lxValueListenable(count);
 }
 
 ValueListenableBuilder<int>(
@@ -473,8 +478,9 @@ profiling shows a specific hotspot:
 ```dart
 final quantity = 1.lx;
 final unitPrice = 250.lx;
-late final total = own(
-  LxComputed(() => quantity.value * unitPrice.value, staticDeps: true),
+late final total = lxComputed(
+  () => quantity.value * unitPrice.value,
+  staticDeps: true,
 );
 ```
 
@@ -494,7 +500,6 @@ import 'package:levit/levit.dart';
 import 'package:levit_monitor/levit_monitor.dart';
 
 Future<void> main() async {
-  Levit.enableAutoLinking(); // Monitoring never enables auto-linking implicitly.
   await LevitMonitor.attach(transport: LevitConsoleTransport());
 }
 ```

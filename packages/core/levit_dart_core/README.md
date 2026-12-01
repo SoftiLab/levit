@@ -39,13 +39,6 @@ class CounterController extends LevitController {
   final count = 0.lx;
 
   void increment() => count.value++;
-
-  @override
-  void onInit() {
-    super.onInit();
-    // Explicit ownership when Levit.enableAutoLinking() is not enabled.
-    own(count);
-  }
 }
 
 Future<void> main() async {
@@ -83,10 +76,12 @@ final class SessionService extends LevitController {
   third-party types, pass an explicit disposer:
   `own(resource, dispose: (r) => r.dispose())` (no reflective method-name
   guessing).
-- **Auto-linking:** When `Levit.enableAutoLinking()` is enabled, reactives
-  created during construction/init of any returned `LevitController` link to
-  that controller, while nested dependency lookups keep their own registration's
-  lifetime.
+- **Auto-linking (enabled by default):** Reactives created during
+  construction/init of any returned `LevitController` (and inside `LevitStore`
+  builders) link to their owner automatically, while nested dependency lookups
+  keep their own registration's lifetime. Use `lxComputed`, `lxAsyncComputed`,
+  `lxStream`, and `lxFuture` for `late final` fields, and call
+  `Levit.disableAutoLinking()` only if opting into fully manual ownership.
 - **Ordered cleanup (`onBeforeClose` → LIFO `onClose`):** Override
   `onBeforeClose` for async preparation that must complete before owned
   resources close (closing is already active; new resources cannot be owned).

@@ -112,15 +112,35 @@ final class _ValueListenableNotifier extends ChangeNotifier {
 extension LxReadableValueListenable<T> on LxReadable<T> {
   /// Creates an independently disposable [LevitValueListenable] adapter.
   ///
-  /// Retain and own it outside `build` (for example via `own(...)` in a
-  /// controller) and dispose it at its owning boundary.
+  /// Retain and own it outside `build` (for example via `lxValueListenable(...)`
+  /// or `own(...)` in a controller) and dispose it at its owning boundary.
   ///
   /// ```dart
   /// class CounterController extends LevitController {
   ///   final count = 0.lx;
   ///   late final ValueListenable<int> countListenable =
-  ///       own(count.asValueListenable());
+  ///       lxValueListenable(count);
   /// }
   /// ```
   LevitValueListenable<T> asValueListenable() => LevitValueListenable<T>(this);
+}
+
+/// Owned [LevitValueListenable] shorthand for [LevitController].
+///
+/// {@category Flutter Widgets & Interop}
+extension LevitControllerValueListenableExtension on LevitController {
+  /// Creates a borrowing [LevitValueListenable] for [source] and registers it
+  /// with [own].
+  LevitValueListenable<T> lxValueListenable<T>(LxReadable<T> source) =>
+      own(source.asValueListenable());
+}
+
+/// Owned [LevitValueListenable] shorthand for [LevitRef].
+///
+/// {@category Flutter Widgets & Interop}
+extension LevitRefValueListenableExtension on LevitRef {
+  /// Creates a borrowing [LevitValueListenable] for [source] and registers it
+  /// with [own].
+  LevitValueListenable<T> lxValueListenable<T>(LxReadable<T> source) =>
+      own(source.asValueListenable());
 }

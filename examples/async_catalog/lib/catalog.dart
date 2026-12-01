@@ -77,23 +77,14 @@ class CatalogRepository implements LevitDisposable {
 class CatalogController extends LevitController with LevitTasksMixin {
   CatalogController({CatalogRepository? repository}) {
     _repository = own(repository ?? CatalogRepository());
-    own(key);
-    own(favorites);
-    own(saving);
-    own(message);
-    own(failNextSave);
-    queries = own(
-      LevitAsyncMap<CatalogKey, CatalogPage>(
-        _repository.search,
-        engine: taskEngine,
-        name: 'catalog',
-        maxInactiveEntries: 16,
-        gracePeriod: const Duration(seconds: 5),
-      ),
-    );
   }
   late final CatalogRepository _repository;
-  late final LevitAsyncMap<CatalogKey, CatalogPage> queries;
+  late final queries = lxAsyncMap<CatalogKey, CatalogPage>(
+    _repository.search,
+    name: 'catalog',
+    maxInactiveEntries: 16,
+    gracePeriod: const Duration(seconds: 5),
+  );
   final key = LxVar<CatalogKey>((search: '', page: 0));
   final favorites = <int, bool>{}.lx;
   final saving = <int>{}.lx;

@@ -9,9 +9,9 @@ part of 'dart_core_library.dart';
 ///
 /// Use [put] / [lazyPut] / [lazyPutAsync] to register dependencies and [find]
 /// to resolve them in pure Dart. In Flutter widget trees that use `LScope`,
-/// prefer `context.levit.find<T>()` over bare [Levit.find]. Call
-/// [enableAutoLinking] once at startup (for example in Flutter `main()` before
-/// `runApp`).
+/// prefer `context.levit.find<T>()` over bare [Levit.find]. Auto-linking of
+/// reactive state to [LevitController] lifecycles is enabled by default; call
+/// [disableAutoLinking] only when opting into fully manual ownership.
 ///
 /// {@category Scopes & DI}
 class Levit {
@@ -107,7 +107,10 @@ class Levit {
   // ------------------------------------------------------------
 
   /// The currently active [LevitScope] for this execution zone, or the root scope.
-  static LevitScope get currentScope => Ls.currentScope;
+  static LevitScope get currentScope {
+    _ensureDefaultAutoLinking();
+    return Ls.currentScope;
+  }
 
   /// Instantiates and registers a dependency.
   ///
@@ -121,6 +124,7 @@ class Levit {
   /// final service = Levit.put(() => AuthService());
   /// ```
   static S put<S>(S Function() builder, {Object? tag, bool permanent = false}) {
+    _ensureDefaultAutoLinking();
     return Ls.put<S>(builder, tag: tag, permanent: permanent);
   }
 
@@ -138,6 +142,7 @@ class Levit {
     bool permanent = false,
     bool isFactory = false,
   }) {
+    _ensureDefaultAutoLinking();
     Ls.lazyPut<S>(
       builder,
       tag: tag,
@@ -157,6 +162,7 @@ class Levit {
     bool permanent = false,
     bool isFactory = false,
   }) {
+    _ensureDefaultAutoLinking();
     return Ls.lazyPutAsync<S>(
       builder,
       tag: tag,
@@ -247,6 +253,7 @@ class Levit {
   /// [ownedByParent] is `true` (default), disposing the parent automatically
   /// disposes this child first; always `await scope.dispose()` when done.
   static LevitScope createScope(String name, {bool ownedByParent = true}) {
+    _ensureDefaultAutoLinking();
     return Ls.createScope(name, ownedByParent: ownedByParent);
   }
 
@@ -274,6 +281,7 @@ class Levit {
     String name = 'scoped_run',
     LevitScope? parentScope,
   }) async {
+    _ensureDefaultAutoLinking();
     final scope = (parentScope ?? Ls.currentScope).createScope(name);
     try {
       return await scope.run(callback);
@@ -343,25 +351,36 @@ class Levit {
   static LevitScopeMiddleware? _autoDisposeMiddleware;
   static bool _autoLinkingDisabledByUser = false;
 
+  static void _ensureDefaultAutoLinking() {
+    if (_autoLinkMiddleware == null && !_autoLinkingDisabledByUser) {
+      enableAutoLinking();
+    }
+  }
+
   /// Whether automatic linking of reactive state to [LevitController]
   /// lifecycles is currently enabled.
-  static bool get isAutoLinkingEnabled => _autoLinkMiddleware != null;
+  ///
+  /// Auto-linking is enabled by default across pure Dart and Flutter runtimes
+  /// unless explicitly opted out via [disableAutoLinking].
+  static bool get isAutoLinkingEnabled {
+    _ensureDefaultAutoLinking();
+    return _autoLinkMiddleware != null;
+  }
 
   /// Enables automatic linking of reactive state to [LevitController]
   /// lifecycles.
   ///
-  /// When enabled, [LxReactive] objects created while instantiating or
-  /// initializing a [LevitController] are automatically registered through
-  /// [LevitController.own] and closed when that controller closes.
+  /// Auto-linking is enabled by default; call this method only to re-enable it
+  /// after [disableAutoLinking]. When enabled, [LxReactive] objects created
+  /// while instantiating or initializing a [LevitController] (or inside a
+  /// [LevitStore] builder) are automatically registered through
+  /// [LevitController.own] and closed when that owner closes.
   ///
-  /// In Flutter apps, mounting an `LScope` or `LAsyncScope` enables
-  /// auto-linking automatically unless [disableAutoLinking] was explicitly
-  /// called. Calling [enableAutoLinking] in `main()` remains recommended when
-  /// controllers are registered before the first `LScope` mounts, and is still
-  /// required in pure Dart entry points. Monitoring (`levit_monitor`) never
-  /// enables auto-linking. Non-reactive resources and reactives created
-  /// outside construction or `onInit` must still be registered explicitly with
-  /// `own(...)`.
+  /// Monitoring (`levit_monitor`) never alters the auto-linking preference.
+  /// External/non-reactive resources and reactives created outside construction
+  /// or `onInit` must still be registered explicitly with `own(...)` (or an
+  /// `lx*` shorthand such as `lxComputed`, `lxAsyncComputed`, `lxStream`, or
+  /// `lxFuture`).
   static void enableAutoLinking() {
     _autoLinkingDisabledByUser = false;
     if (_autoLinkMiddleware != null) return; // Already enabled
@@ -373,7 +392,10 @@ class Levit {
     LevitScope.addMiddleware(_autoDisposeMiddleware!);
   }
 
-  /// Disables automatic linking and opts out of automatic Flutter activation.
+  /// Disables automatic linking and opts out of default activation.
+  ///
+  /// Advanced option for applications that prefer fully manual `own(...)`
+  /// registration without constructor/`onInit` capture zones.
   static void disableAutoLinking() {
     _autoLinkingDisabledByUser = true;
     if (_autoLinkMiddleware == null) return; // Already disabled

@@ -31,8 +31,19 @@ class InspectionController extends LevitController {
   final PhotoQueueController photos;
   final PhotoResizer resizer;
   final String orderId;
-  late final LxStream<List<Evidence>> files;
-  late final LevitAsyncMap<String, PhotoPreview> thumbnails;
+  late final files = lxStream<List<Evidence>>(
+    () => repo.watchFiles(orderId),
+    name: 'evidenceFiles',
+  );
+  late final thumbnails = lxAsyncMap<String, PhotoPreview>(
+    (id, ctx) async {
+      final bytes = await photoBytes(id);
+      ctx.throwIfCancelled();
+      return PhotoPreview(await resizer.resize(bytes, 256, ctx));
+    },
+    name: 'thumbnail',
+    debugKey: (id) => id,
+  );
   Future<Uint8List> photoBytes(String id) async =>
       base64Decode((await repo.attachment(orderId, id)).content);
 
@@ -48,33 +59,15 @@ class InspectionController extends LevitController {
   @override
   void onInit() {
     super.onInit();
-    files = own(
-      LxStream<List<Evidence>>.defer(
-        () => repo.watchFiles(orderId),
-      ).named('evidenceFiles'),
-    );
-    thumbnails = own(
-      LevitAsyncMap<String, PhotoPreview>(
-        (id, ctx) async {
-          final bytes = await photoBytes(id);
-          ctx.throwIfCancelled();
-          return PhotoPreview(await resizer.resize(bytes, 256, ctx));
-        },
-        name: 'thumbnail',
-        debugKey: (id) => id,
-      ),
-    );
-    own(
-      LxWorker.debounce<int>(revision, const Duration(milliseconds: 350), (
-        _,
-      ) async {
-        try {
-          await flush();
-        } catch (_) {
-          /* The draft remains dirty and the view offers retry. */
-        }
-      }).named('autosaveWorker'),
-    );
+    LxWorker.debounce<int>(revision, const Duration(milliseconds: 350), (
+      _,
+    ) async {
+      try {
+        await flush();
+      } catch (_) {
+        /* The draft remains dirty and the view offers retry. */
+      }
+    }).named('autosaveWorker');
   }
 
   void changed({String? result, String? note, bool? closed}) {

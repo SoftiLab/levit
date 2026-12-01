@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 
 void main() {
-  Levit.enableAutoLinking();
   runApp(const MaterialApp(home: OrdersHome()));
 }
 

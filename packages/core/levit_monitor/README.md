@@ -76,17 +76,21 @@ LevitMonitor.emitCustomEvent(
   transport `close` all return futures. Transport failures never corrupt
   application state and are aggregated in `LevitMonitorException` on awaited
   `flush` / `detach`.
-- **Explicit bootstrap:** Attaching monitoring never enables auto-linking; call
-  `Levit.enableAutoLinking()` explicitly during app startup.
+- **Auto-linking independence:** Attaching monitoring never alters the
+  auto-linking setting (if you explicitly opted out via
+  `Levit.disableAutoLinking()`, `LevitMonitor.attach()` preserves that choice).
 - **Redaction at construction:** Set `isSensitive: true` when constructing a
   reactive (for example `LxVar(token, isSensitive: true)`) so the creation event
   is redacted before buffering or retention.
-- **Bounded defaults:** History (`historyCapacity: 0`) and worker statistics
+- **Bounded defaults & production filtering:** History (`historyCapacity: 0`) and worker statistics
   (`enableWorkerStatistics: false`) default off; `maxPendingEvents` defaults to
   `1024`. `LevitWebSocketTransport` buffers up to `256` events with sequence
   acknowledgements (5s timeout), drop accounting (`droppedEvents`), and
   reconnect snapshots (`historyComplete: false`). Optional
-  `includeStackTrace: true` captures write call stacks.
+  `includeStackTrace: true` captures write call stacks. Unfiltered high-frequency
+  reactive telemetry adds substantial overhead (see the native AOT release
+  benchmark), so in production use `LevitMonitor.setFilter(...)` to forward only
+  low-volume lifecycle, error, or domain events.
 
 ## Platform Imports & Live MCP Inspection
 

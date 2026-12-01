@@ -48,7 +48,6 @@ class CounterController extends LevitController {
 }
 
 void main() {
-  Levit.enableAutoLinking();
   runApp(
     MaterialApp(
       home: LScope.put(

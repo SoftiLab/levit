@@ -1,3 +1,7 @@
+analyzer:
+  exclude:
+    - web/**
+    - macos/**
 include: ../../analysis_options.yaml
 
 plugins:
@@ -9,6 +13,7 @@ plugins:
       discarded_levit_future: true
       must_call_super_levit_lifecycle: true
       unowned_levit_resource: true
+      avoid_late_lx_worker: true
       avoid_plain_lx_status_fields: true
       avoid_preconstructed_levit_put: true
       avoid_redundant_outer_lwatch: true

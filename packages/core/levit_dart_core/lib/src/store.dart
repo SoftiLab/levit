@@ -87,7 +87,7 @@ abstract class LevitRef {
   T own<T>(T object, {FutureOr<void> Function(T object)? dispose});
 
   /// Creates a synchronous [LxComputed] and registers it with [own].
-  LxComputed<T> computed<T>(
+  LxComputed<T> lxComputed<T>(
     T Function() compute, {
     bool Function(T previous, T current)? equals,
     bool staticDeps = false,
@@ -96,7 +96,7 @@ abstract class LevitRef {
   });
 
   /// Creates an asynchronous [LxAsyncComputed] and registers it with [own].
-  LxAsyncComputed<T> asyncComputed<T>(
+  LxAsyncComputed<T> lxAsyncComputed<T>(
     Future<T> Function() compute, {
     bool Function(T previous, T current)? equals,
     bool showWaiting = false,
@@ -104,6 +104,21 @@ abstract class LevitRef {
     T? initial,
     String? name,
     LxAsyncConcurrency concurrency = LxAsyncConcurrency.latest,
+  });
+
+  /// Creates a deferred [LxStream] and registers it with [own].
+  LxStream<T> lxStream<T>(
+    Stream<T> Function() factory, {
+    T? initial,
+    LxStreamCompletionPolicy completionPolicy = LxStreamCompletionPolicy.close,
+    String? name,
+  });
+
+  /// Creates an [LxFuture] and registers it with [own].
+  LxFuture<T> lxFuture<T>(
+    Future<T> future, {
+    T? initial,
+    String? name,
   });
 }
 
@@ -145,6 +160,7 @@ class LevitStore<T> {
   /// this store (for the matching [tag]) has already been resolved locally in
   /// the target scope.
   LevitOverride overrideWith(T Function(LevitRef ref) builder, {Object? tag}) {
+    Levit._ensureDefaultAutoLinking();
     final key = tag == null ? _defaultKey : _LevitStoreKey(this, tag);
     return _LevitStoreOverride<T>._((scope) {
       if (scope.isRegisteredLocally<_LevitStoreInstance>(tag: key)) {
@@ -171,6 +187,7 @@ class LevitStore<T> {
   ///
   /// Throws any error thrown while building the store value.
   T findIn(LevitScope scope, {Object? tag, bool localOnly = false}) {
+    Levit._ensureDefaultAutoLinking();
     final instanceKey = tag != null ? _LevitStoreKey(this, tag) : _defaultKey;
 
     final instance = (localOnly &&

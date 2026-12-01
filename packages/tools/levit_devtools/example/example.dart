@@ -16,7 +16,6 @@ class ReportController extends LevitController with LevitTasksMixin {
 }
 
 Future<void> main() async {
-  Levit.enableAutoLinking();
   const inspect = !bool.fromEnvironment('dart.vm.product');
   if (inspect) {
     await LevitDevTools.attach();

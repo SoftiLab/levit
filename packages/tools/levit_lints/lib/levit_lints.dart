@@ -18,6 +18,7 @@
 ///       discarded_levit_future: true
 ///       must_call_super_levit_lifecycle: true
 ///       unowned_levit_resource: true
+///       avoid_late_lx_worker: true
 ///       avoid_plain_lx_status_fields: true
 ///       avoid_preconstructed_levit_put: true
 ///       avoid_redundant_outer_lwatch: true
@@ -37,7 +38,10 @@
 /// - [MustCallSuperLevitLifecycle] (`must_call_super_levit_lifecycle`): Require
 ///   `LevitController` lifecycle overrides to delegate to `super`.
 /// - [UnownedLevitResource] (`unowned_levit_resource`): Detect discarded
-///   `StreamSubscription`/`Timer` handles and unowned `late` reactive fields.
+///   `StreamSubscription`/`Timer` handles and unowned `late` reactive or
+///   disposable fields.
+/// - [AvoidLateLxWorker] (`avoid_late_lx_worker`): Prevent `late` `LxWorker`
+///   fields with inline initializers that never start observing until read.
 /// - [AvoidPlainLxStatusFields] (`avoid_plain_lx_status_fields`): Flag mutable
 ///   plain `LxStatus` fields and retained `.status` snapshots on owners.
 /// - [AvoidPreconstructedLevitPut] (`avoid_preconstructed_levit_put`): Prevent

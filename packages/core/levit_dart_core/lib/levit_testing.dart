@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 import 'levit_dart_core.dart';
+import 'spi.dart' show LevitAutoLinkSpi;
 export 'levit_dart_core.dart';
 
 /// Owns one test's isolated root [LevitScope], typed store overrides, and
@@ -50,6 +51,7 @@ base class LevitTestScope {
     String name = 'test',
     Iterable<LevitOverride> overrides = const [],
   }) : scope = LevitScope.root(name) {
+    LevitAutoLinkSpi.ensureDefaultAutoLinking();
     scope.applyOverrides(overrides);
   }
 

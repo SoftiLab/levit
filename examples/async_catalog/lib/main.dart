@@ -3,7 +3,6 @@ import 'package:levit_flutter/levit_flutter.dart';
 import 'catalog.dart';
 
 void main() {
-  Levit.enableAutoLinking();
   runApp(const AsyncCatalogApp());
 }
 

@@ -4,7 +4,6 @@ import 'package:nexus_studio_server/server.dart';
 import 'package:nexus_studio_shared/shared.dart';
 
 Future<void> main() async {
-  Levit.enableAutoLinking();
   // Connect to levit_mcp in debug mode
   const token = String.fromEnvironment('LEVIT_MCP_TOKEN');
   var warnedAboutRelay = false;

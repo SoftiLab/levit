@@ -18,7 +18,6 @@ Future<void> startFieldDesk({
   PhotoResizer Function() createResizer = PhotoResizer.new,
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
-  Levit.enableAutoLinking();
   if (kDebugMode) {
     const token = String.fromEnvironment('LEVIT_MCP_TOKEN'),
         port = int.fromEnvironment('LEVIT_MCP_PORT', defaultValue: 9200);

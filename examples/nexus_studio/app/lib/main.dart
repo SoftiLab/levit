@@ -12,7 +12,6 @@ Future<void> main({
   WebSocketChannel Function(Uri uri)? projectChannelBuilder,
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
-  Levit.enableAutoLinking();
 
   // Connect to levit_mcp in debug mode
   if (kDebugMode && enableDevTools) {

@@ -18,6 +18,7 @@ plugins:
       discarded_levit_future: true
       must_call_super_levit_lifecycle: true
       unowned_levit_resource: true
+      avoid_late_lx_worker: true
       avoid_plain_lx_status_fields: true
       avoid_preconstructed_levit_put: true
       avoid_redundant_outer_lwatch: true
@@ -40,7 +41,8 @@ server after changing plugin configuration; run `dart analyze --fatal-infos` or
 | `avoid_global_levit_in_widgets` | Resolved global `Levit.find*` calls inside Flutter `Widget`/`State` implementations, including aliased imports. Use `context.levit.find*`. |
 | `discarded_levit_future` | Directly discarded futures from known Levit disposal, scope replacement and worker cleanup APIs. Await, return, retain, or explicitly observe the future. |
 | `must_call_super_levit_lifecycle` | Owner lifecycle overrides that omit the corresponding super call. |
-| `unowned_levit_resource` | Discarded subscriptions/timers and lazy reactive owner fields outside `own`. |
+| `unowned_levit_resource` | Discarded subscriptions/timers and lazy reactive, `LevitAsyncMap`, or `LevitValueListenable` fields outside `own` or `lx*` shorthands. |
+| `avoid_late_lx_worker` | `late` `LxWorker` fields with an inline initializer (which never start until read); create workers in `onInit()` instead. |
 | `avoid_plain_lx_status_fields` | Mutable plain status fields and retained `.status` snapshots. |
 | `avoid_preconstructed_levit_put` | A registration builder returning an already constructed owner. |
 | `avoid_redundant_outer_lwatch` | Returning a root `LWatch` inside `LView` / `LScopedView` / `LAsyncView` when `autoWatch` is enabled. |

@@ -20,7 +20,7 @@ scope (lifetime) -> controller / store (owner) -> reactive state -> Flutter bind
    - Keyed async maps, managed loops and timers: add the kit’s `utilities.dart`. Flutter lifecycle-aware loops use `package:levit_flutter/utilities.dart`.
    - Tests: use the kit’s `levit_testing.dart` and add `utilities.dart` when needed.
    - Advanced task engines/groups/cache/middleware (opt-in): `package:levit_flutter/tasks.dart` or `package:levit/tasks.dart`
-3. **Bootstrap auto-linking once:** Call `Levit.enableAutoLinking();` in `main()` before `runApp(...)` in Flutter, and before creating scopes in pure Dart. Still call `own(...)` explicitly for non-reactive resources (timers, streams, `TextEditingController`) and any reactive created outside controller initialization.
+3. **Auto-linking is enabled by default:** Reactive fields created in a controller constructor, `onInit()`, or `LevitStore` builder are disposed automatically (call `Levit.disableAutoLinking()` only when opting into fully manual ownership). Use `lx*` shorthands (`lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`, `lxAsyncMap`, `lxValueListenable`) for `late final` Levit fields; reserve `own(...)` for external disposables (timers, streams, `TextEditingController`, owned repositories) and dynamically allocated reactives. Never declare `late final w = LxWorker(...)` (create workers in `onInit()`).
 4. **Resolve via `context.levit.find<T>()` in Flutter widgets** — never bare `Levit.find<T>()` when an `LScope` or `LScopedView` is in the widget tree.
 5. **Read with `.value` or `call()`, write only with `.value`:** `count()` and `count.value` both read; `count.value = next` writes.
 6. **Always `await` lifecycle teardown:** `await scope.dispose()`, `await Levit.delete<T>()`, `await Levit.reset()`, `await rx.close()`, and `await controller.stopService(id)`. Always call `super.onInit()`, `super.onBeforeClose()`, and `super.onClose()` in overrides.
@@ -39,11 +39,11 @@ scope (lifetime) -> controller / store (owner) -> reactive state -> Flutter bind
 | Pure Dart short-lived scope / unit test | `await Levit.runInScope(() async { ... })` |
 | Pure Dart long-lived scope | `final s = Levit.createScope(); ... await s.dispose();` |
 | Mutable reactive value / collection | `0.lx`, `<T>[].lx`, `<K, V>{}.lx`, `<T>{}.lx` |
-| Derived synchronous / async state | `LxComputed(() => ...)` / `LxComputed.async(() async => ...)` |
+| Derived synchronous / async state | `lxComputed(() => ...)` / `lxAsyncComputed(() async => ...)` |
 | Single keyed entry without rebuilding whole collection | `map.entry(key)` / `list.entry(index)` |
-| Reconnectable live stream | `LxStream.defer(..., completionPolicy: retain)` + `restartDeferred` |
-| Keyed task-backed async loading | `LevitAsyncMap<K, T>` + `LStatusBuilder(queries.entry(k), ...)` |
-| Side effects reacting to state changes | `own(LxWorker(source, (value) async { ... }))` |
+| Reconnectable live stream | `lxStream(() => ..., completionPolicy: retain)` + `restartDeferred` |
+| Keyed task-backed async loading | `lxAsyncMap<K, T>(...)` + `LStatusBuilder(queries.entry(k), ...)` |
+| Side effects reacting to state changes | `LxWorker(source, (value) async { ... })` in `onInit()` |
 | Controller task orchestration / retries / isolates | `LevitReactiveTasksMixin` / `LevitTasksMixin` |
 
 ## Minimal Idiomatic Flutter Feature
@@ -54,29 +54,21 @@ import 'package:levit_flutter/levit_flutter.dart';
 
 class CounterController extends LevitController {
   final count = 0.lx.named('count');
-  late final doubled = LxComputed(() => count.value * 2).named('doubled');
-
-  @override
-  void onInit() {
-    super.onInit();
-    own(count);
-    own(doubled);
-  }
+  late final doubled = lxComputed(() => count() * 2, name: 'doubled');
 
   void increment() => count.value++;
 }
 
 void main() {
-  Levit.enableAutoLinking();
   runApp(
     MaterialApp(
       home: LScopedView<CounterController>.put(
-        () => CounterController(),
+        CounterController.new,
         autoWatch: false,
         builder: (context, controller) => Scaffold(
           body: Center(
             child: LWatch(
-              () => Text('${controller.count.value} (x2: ${controller.doubled.value})'),
+              () => Text('${controller.count()} (x2: ${controller.doubled()})'),
             ),
           ),
           floatingActionButton: FloatingActionButton(
@@ -97,6 +89,7 @@ void main() {
 - Importing `Lx` or `Ls` directly (hidden in kits; use `Levit.*` facade methods instead).
 - Wrapping an entire `LView` / `LScopedView` return tree in `LWatch` when `autoWatch: true`.
 - Mutating state or performing async work directly inside `build`.
+- Declaring `late final w = LxWorker(...)` (lazy workers never start observing until read; create workers in `onInit()` instead).
 - Creating imperative dialogs/sheets without `showLevitDialog` / `showLevitModalBottomSheet` / `LScope.capture`.
 - Replacing an instantiated registration without first `await`ing `delete`.
 - Forgetting `dispose:` adapter when calling `own(...)` on third-party objects (Flutter `ChangeNotifier` subclasses like `TextEditingController`, `FocusNode`, and `ScrollController` dispose automatically via `own(...)`; third-party resources still need `own(client, dispose: (c) => c.close())`).
