@@ -61,9 +61,26 @@ jobs:
       - name: Run Pana
         id: run_pana
         run: |
+          PORT_FILE="$RUNNER_TEMP/pub_proxy.port"
+          rm -f "$PORT_FILE"
+          dart run scripts/local_pub_proxy.dart --port-file="$PORT_FILE" &
+          PROXY_PID=$!
+          trap 'kill "$PROXY_PID" 2>/dev/null || true' EXIT
+
+          for _ in $(seq 1 60); do
+            [ -s "$PORT_FILE" ] && break
+            sleep 0.5
+          done
+
+          PORT=$(tr -d '[:space:]' < "$PORT_FILE" || true)
+          if [ -z "$PORT" ]; then
+            echo "Failed to start local pub proxy" >&2
+            exit 1
+          fi
+
           cd ${{ matrix.path }}
           echo "Generating JSON report for score check..."
-          dart pub global run pana --json . > "$RUNNER_TEMP/pana_output.json"
+          PUB_HOSTED_URL="http://127.0.0.1:$PORT" dart pub global run pana --hosted-url="http://127.0.0.1:$PORT" --json . > "$RUNNER_TEMP/pana_output.json"
 
       - name: Check Pana Score
         run: |

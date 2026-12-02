@@ -153,4 +153,37 @@ end_of_record
     expect(stats.coveredLines, 1);
     expect(stats.coveragePercent, 100.0);
   });
+
+  test('passes threshold check when every selected package is barrel-only', () {
+    final barrel = coverage.PackageStats('levit');
+    final global = coverage.PackageStats('Global')..merge(barrel);
+
+    expect(
+      coverage.isThresholdMet(
+        stats: {'levit': barrel},
+        globalStats: global,
+        barrelOnlyPackages: {'levit'},
+        failUnder: 100.0,
+      ),
+      isTrue,
+    );
+  });
+
+  test(
+    'fails threshold check for a non-barrel package with zero instrumented lines',
+    () {
+      final emptyNonBarrel = coverage.PackageStats('levit_core');
+      final global = coverage.PackageStats('Global')..merge(emptyNonBarrel);
+
+      expect(
+        coverage.isThresholdMet(
+          stats: {'levit_core': emptyNonBarrel},
+          globalStats: global,
+          barrelOnlyPackages: const {},
+          failUnder: 100.0,
+        ),
+        isFalse,
+      );
+    },
+  );
 }

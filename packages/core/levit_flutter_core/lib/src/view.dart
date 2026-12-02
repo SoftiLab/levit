@@ -145,6 +145,7 @@ class _LViewState<T> extends State<LView<T>> {
   T? controller;
   LevitScope? _boundScope;
   bool _hasResolved = false;
+  bool _needsResolve = false;
 
   @override
   void initState() {
@@ -159,8 +160,7 @@ class _LViewState<T> extends State<LView<T>> {
     if (!_hasResolved || !identical(_boundScope, nextScope)) {
       _hasResolved = true;
       _boundScope = nextScope;
-      // Resolver is memoized per scope/args lifecycle to avoid rebuild side effects.
-      controller = _resolveController();
+      _needsResolve = true;
     }
   }
 
@@ -173,7 +173,7 @@ class _LViewState<T> extends State<LView<T>> {
         : false;
 
     if (shouldUpdate) {
-      controller = _resolveController();
+      _needsResolve = true;
     }
   }
 
@@ -193,6 +193,12 @@ class _LViewState<T> extends State<LView<T>> {
 
   @override
   Widget build(BuildContext context) {
+    if (_needsResolve) {
+      // Resolver is memoized per scope/args lifecycle to avoid rebuild side effects.
+      // Resolving inside build keeps mount intact if the resolver throws.
+      controller = _resolveController();
+      _needsResolve = false;
+    }
     final c = controller;
     if (c == null) {
       final fallback = widget.orElse;
@@ -332,9 +338,10 @@ class LAsyncView<T> extends StatefulWidget {
 }
 
 class _LAsyncViewState<T> extends State<LAsyncView<T>> {
-  late Future<T> future;
+  Future<T>? _future;
   LevitScope? _boundScope;
   bool _hasResolved = false;
+  bool _needsResolve = false;
 
   @override
   void initState() {
@@ -349,8 +356,7 @@ class _LAsyncViewState<T> extends State<LAsyncView<T>> {
     if (!_hasResolved || !identical(_boundScope, nextScope)) {
       _hasResolved = true;
       _boundScope = nextScope;
-      // Future is memoized per scope/args lifecycle to avoid repeated async resolution.
-      future = _resolveFuture();
+      _needsResolve = true;
     }
   }
 
@@ -359,7 +365,7 @@ class _LAsyncViewState<T> extends State<LAsyncView<T>> {
     super.didUpdateWidget(oldWidget);
 
     if (!_argsMatch(widget.args, oldWidget.args)) {
-      future = _resolveFuture();
+      _needsResolve = true;
     }
   }
 
@@ -378,8 +384,13 @@ class _LAsyncViewState<T> extends State<LAsyncView<T>> {
 
   @override
   Widget build(BuildContext context) {
+    if (_needsResolve) {
+      // Future is memoized per scope/args lifecycle to avoid repeated async resolution.
+      _future = _resolveFuture();
+      _needsResolve = false;
+    }
     return FutureBuilder<T>(
-      future: future,
+      future: _future,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return widget.buildLoading(context);

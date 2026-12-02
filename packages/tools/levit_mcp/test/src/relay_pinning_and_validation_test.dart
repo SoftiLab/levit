@@ -246,7 +246,7 @@ void main() {
             ws.add(
               jsonEncode({
                 'seq': 1,
-                'sessionId': 'sess-a',
+                'sessionId': 'session-a',
                 'type': 'scope_create',
                 'category': 'di',
                 'timestamp': '2026-01-01T00:00:00Z',
@@ -256,13 +256,13 @@ void main() {
             );
             await Future<void>.delayed(const Duration(milliseconds: 50));
             expect(acks, isNotEmpty);
-            expect(store['sess-a'], isNotNull);
+            expect(store['session-a'], isNotNull);
 
             // Attempting to switch sessionId on the same socket is rejected.
             ws.add(
               jsonEncode({
                 'seq': 1,
-                'sessionId': 'sess-b',
+                'sessionId': 'session-b',
                 'type': 'scope_create',
                 'category': 'di',
                 'timestamp': '2026-01-01T00:00:01Z',
@@ -272,7 +272,7 @@ void main() {
             );
             await closed.future.timeout(const Duration(seconds: 3));
             expect(ws.closeCode, WebSocketStatus.policyViolation);
-            expect(store['sess-b'], isNull);
+            expect(store['session-b'], isNull);
             await sub.cancel();
           } finally {
             await ws.close();

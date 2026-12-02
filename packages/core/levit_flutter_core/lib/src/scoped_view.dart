@@ -157,6 +157,7 @@ class _LScopedViewBodyState<T> extends State<_LScopedViewBody<T>> {
   T? _controller;
   LevitScope? _boundScope;
   bool _hasResolved = false;
+  bool _needsResolve = false;
 
   @override
   void didChangeDependencies() {
@@ -165,7 +166,7 @@ class _LScopedViewBodyState<T> extends State<_LScopedViewBody<T>> {
     if (!_hasResolved || !identical(_boundScope, nextScope)) {
       _hasResolved = true;
       _boundScope = nextScope;
-      _controller = _resolve();
+      _needsResolve = true;
     }
   }
 
@@ -176,6 +177,10 @@ class _LScopedViewBodyState<T> extends State<_LScopedViewBody<T>> {
 
   @override
   Widget build(BuildContext context) {
+    if (_needsResolve) {
+      _controller = _resolve();
+      _needsResolve = false;
+    }
     final controller = _controller;
     if (controller == null) {
       final fallback = widget.owner.orElse;

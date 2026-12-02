@@ -185,9 +185,9 @@ void main() {
       expect(() => scope.lazyPut<int>(() => 2, tag: 'perm'), throwsStateError);
 
       scope.lazyPutAsync<String>(() async => 'a',
-          tag: 'aperm', permanent: true);
+          tag: 'async_perm', permanent: true);
       expect(
-        () => scope.lazyPutAsync<String>(() async => 'b', tag: 'aperm'),
+        () => scope.lazyPutAsync<String>(() async => 'b', tag: 'async_perm'),
         throwsStateError,
       );
 

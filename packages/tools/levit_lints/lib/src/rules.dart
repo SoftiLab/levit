@@ -156,7 +156,7 @@ class _PreconstructedPutVisitor extends SimpleAstVisitor<void> {
       return;
     }
     Expression? firstPositional;
-    for (final arg in node.argumentList.arguments) {
+    for (final Object arg in node.argumentList.arguments) {
       if (arg is Expression && arg.beginToken.next?.lexeme != ':') {
         firstPositional = arg;
         break;

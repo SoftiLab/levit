@@ -115,17 +115,21 @@ Future<void> main(List<String> args) async {
     quiet: quiet,
   );
 
+  final allBarrelOnly =
+      stats.isNotEmpty && stats.keys.every(barrelOnlyPackages.contains);
+
   if (failUnder != null) {
-    final failing =
-        stats.values
-            .where(
-              (s) =>
-                  !barrelOnlyPackages.contains(s.name) &&
-                  s.coveragePercent < failUnder,
-            )
-            .toList()
-          ..sort((a, b) => a.name.compareTo(b.name));
-    if (globalStats.coveragePercent < failUnder || failing.isNotEmpty) {
+    final failing = failingPackages(
+      stats: stats,
+      barrelOnlyPackages: barrelOnlyPackages,
+      failUnder: failUnder,
+    );
+    if (!isThresholdMet(
+      stats: stats,
+      globalStats: globalStats,
+      barrelOnlyPackages: barrelOnlyPackages,
+      failUnder: failUnder,
+    )) {
       print(
         'Coverage threshold failed: expected >= ${failUnder.toStringAsFixed(2)}% '
         '(global: ${globalStats.coveragePercent.toStringAsFixed(2)}%).',
@@ -139,12 +143,48 @@ Future<void> main(List<String> args) async {
 
   if (quiet && !hasFailures) {
     print(
-      'Coverage: ${globalStats.coveragePercent.toStringAsFixed(2)}% '
-      'across ${stats.length} package(s).',
+      allBarrelOnly
+          ? 'Coverage: N/A (barrel-only, 0 executable lines) '
+                'across ${stats.length} package(s).'
+          : 'Coverage: ${globalStats.coveragePercent.toStringAsFixed(2)}% '
+                'across ${stats.length} package(s).',
     );
   }
 
   if (hasFailures) exit(1);
+}
+
+List<PackageStats> failingPackages({
+  required Map<String, PackageStats> stats,
+  required Set<String> barrelOnlyPackages,
+  required double failUnder,
+}) {
+  return stats.values
+      .where(
+        (s) =>
+            !barrelOnlyPackages.contains(s.name) &&
+            s.coveragePercent < failUnder,
+      )
+      .toList()
+    ..sort((a, b) => a.name.compareTo(b.name));
+}
+
+bool isThresholdMet({
+  required Map<String, PackageStats> stats,
+  required PackageStats globalStats,
+  required Set<String> barrelOnlyPackages,
+  required double failUnder,
+}) {
+  final failing = failingPackages(
+    stats: stats,
+    barrelOnlyPackages: barrelOnlyPackages,
+    failUnder: failUnder,
+  );
+  if (failing.isNotEmpty) return false;
+  final allBarrelOnly =
+      stats.isNotEmpty && stats.keys.every(barrelOnlyPackages.contains);
+  if (allBarrelOnly) return true;
+  return globalStats.coveragePercent >= failUnder;
 }
 
 class PackageStats {

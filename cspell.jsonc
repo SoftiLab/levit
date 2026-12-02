@@ -109,7 +109,17 @@
         "reconnectable",
         "firestore",
         "retrywaiting",
-        "timedout"
+        "timedout",
+        "acks",
+        "copyfile",
+        "endtemplate",
+        "posix",
+        "rebindings",
+        "rethrowing",
+        "skwasm",
+        "unadmitted",
+        "uninstantiated",
+        "untruncated"
     ],
     // flagWords - list of words to be always considered incorrect
     // This is useful for offensive words and common spelling errors.

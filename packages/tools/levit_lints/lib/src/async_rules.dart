@@ -78,11 +78,12 @@ class _AwaitLifecycleVisitor extends SimpleAstVisitor<void> {
     }
     AstNode child = node;
     var parent = node.parent;
-    while (parent is ParenthesizedExpression ||
-        (parent is ConditionalExpression &&
-            (identical(parent.thenExpression, child) ||
-                identical(parent.elseExpression, child)))) {
-      child = parent!;
+    while (parent != null &&
+        (parent is ParenthesizedExpression ||
+            (parent is ConditionalExpression &&
+                (identical(parent.thenExpression, child) ||
+                    identical(parent.elseExpression, child))))) {
+      child = parent;
       parent = parent.parent;
     }
     if (parent is AwaitExpression ||
