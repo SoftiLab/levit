@@ -287,4 +287,112 @@ void main() {
       await scope.dispose();
     },
   );
+
+  test(
+    'LevitTaskEngine emits group-tagged events and invokes onEvent on reject, drop, queue-full, and isolates throwing onStart',
+    () async {
+      final engine = LevitTaskEngine(maxConcurrent: 1, maxPending: 1);
+      final gate = Completer<void>();
+      final group = LevitTaskGroup(engine: engine, name: 'grp-1');
+      final subGroup = LevitTaskGroup(
+        engine: engine,
+        parent: group,
+        name: 'grp-2',
+      );
+
+      final running = subGroup.schedule<int>(
+        (_) async {
+          await gate.future;
+          return 1;
+        },
+        id: 'work',
+      );
+
+      final rejectEvents = <LevitTaskEvent>[];
+      expect(
+        () => engine.schedule<int>(
+          (_) async => 2,
+          id: 'work',
+          group: subGroup,
+          conflictPolicy: LevitTaskConflictPolicy.reject,
+          onEvent: rejectEvents.add,
+        ),
+        throwsA(isA<LevitTaskConflictException>()),
+      );
+      expect(rejectEvents, hasLength(1));
+      expect(rejectEvents.single.type, LevitTaskEventType.rejected);
+      expect(rejectEvents.single.groupId, subGroup.id);
+      expect(rejectEvents.single.parentGroupId, group.id);
+
+      final dropEvents = <LevitTaskEvent>[];
+      final dropped = engine.submit<int>(
+        (_) async => 3,
+        id: 'work',
+        group: subGroup,
+        conflictPolicy: LevitTaskConflictPolicy.drop,
+        onEvent: dropEvents.add,
+      );
+      await expectLater(
+          dropped.result, throwsA(isA<LevitTaskDroppedException>()));
+      expect(dropEvents, hasLength(1));
+      expect(dropEvents.single.outcome, LevitTaskOutcome.dropped);
+      expect(dropEvents.single.groupId, subGroup.id);
+
+      // Fill the single pending queue slot.
+      final queued = engine.schedule<int>(
+        (_) async => 4,
+        id: 'other',
+        onStart: () => throw StateError('observer boom'),
+      );
+
+      // General queue-full emits rejected event before throwing.
+      final fullEvents = <LevitTaskEvent>[];
+      expect(
+        () => engine.schedule<int>(
+          (_) async => 5,
+          id: 'third',
+          group: subGroup,
+          onEvent: fullEvents.add,
+        ),
+        throwsA(isA<LevitTaskQueueFullException>()),
+      );
+      expect(fullEvents, hasLength(1));
+      expect(fullEvents.single.type, LevitTaskEventType.rejected);
+
+      // Restart queue-full (when running task cannot free a queued slot) also emits rejected.
+      final restartFullEvents = <LevitTaskEvent>[];
+      expect(
+        () => engine.schedule<int>(
+          (_) async => 6,
+          id: 'work',
+          group: subGroup,
+          conflictPolicy: LevitTaskConflictPolicy.restart,
+          onEvent: restartFullEvents.add,
+        ),
+        throwsA(isA<LevitTaskQueueFullException>()),
+      );
+      expect(restartFullEvents, hasLength(1));
+      expect(restartFullEvents.single.type, LevitTaskEventType.rejected);
+
+      gate.complete();
+      expect(await running, 1);
+      // Throwing onStart observer does not fail or strand the queued task.
+      expect(await queued, 4);
+      await engine.dispose();
+    },
+  );
+
+  test(
+    'LevitTasksMixin rejects first lazy taskEngine access while controller is closing',
+    () async {
+      final scope = LevitScope.root('closing_tasks_mixin');
+      final controller = scope.put(_LazyClosingTasksController.new);
+      controller.requestCancel();
+      expect(() => controller.taskEngine, throwsStateError);
+      await scope.dispose();
+    },
+  );
 }
+
+class _LazyClosingTasksController extends LevitController
+    with LevitTasksMixin {}

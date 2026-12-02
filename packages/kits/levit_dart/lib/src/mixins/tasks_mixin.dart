@@ -45,7 +45,7 @@ LevitTaskEngine _tasksEngineFor(
   void Function(Object error, StackTrace stackTrace)? onTaskError,
   void Function(LevitTaskEvent event)? onTaskEvent,
 }) {
-  if (controller.isClosed) {
+  if (controller.isClosing || controller.isClosed) {
     throw StateError('taskEngine accessed after the controller was closed.');
   }
 

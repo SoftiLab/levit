@@ -4,6 +4,8 @@ import 'dart:io';
 /// consumer, with local runtime dependencies and an unpublished plugin path.
 Future<void> main() async {
   final root = Directory.current.absolute.path;
+  String yamlPath(String relative) =>
+      "'${'$root/$relative'.replaceAll("'", "''")}'";
   final temporary = await Directory.systemTemp.createTemp(
     'levit-lint-consumer-',
   );
@@ -15,21 +17,21 @@ environment:
   sdk: ^3.10.0
 dependencies:
   levit:
-    path: $root/packages/kits/levit
+    path: ${yamlPath('packages/kits/levit')}
 dependency_overrides:
   levit_dart:
-    path: $root/packages/kits/levit_dart
+    path: ${yamlPath('packages/kits/levit_dart')}
   levit_dart_core:
-    path: $root/packages/core/levit_dart_core
+    path: ${yamlPath('packages/core/levit_dart_core')}
   levit_scope:
-    path: $root/packages/core/levit_scope
+    path: ${yamlPath('packages/core/levit_scope')}
   levit_reactive:
-    path: $root/packages/core/levit_reactive
+    path: ${yamlPath('packages/core/levit_reactive')}
 ''');
     await File('${temporary.path}/analysis_options.yaml').writeAsString('''
 plugins:
   levit_lints:
-    path: $root/packages/tools/levit_lints
+    path: ${yamlPath('packages/tools/levit_lints')}
     diagnostics:
       await_levit_lifecycle: true
       avoid_global_levit_in_widgets: true

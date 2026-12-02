@@ -75,8 +75,13 @@ class _AwaitLifecycleVisitor extends SimpleAstVisitor<void> {
         !_isAsync(node.staticType)) {
       return;
     }
+    AstNode child = node;
     var parent = node.parent;
-    while (parent is ParenthesizedExpression) {
+    while (parent is ParenthesizedExpression ||
+        (parent is ConditionalExpression &&
+            (identical(parent.thenExpression, child) ||
+                identical(parent.elseExpression, child)))) {
+      child = parent!;
       parent = parent.parent;
     }
     if (parent is AwaitExpression ||
@@ -183,10 +188,10 @@ class _GlobalLookupVisitor extends SimpleAstVisitor<void> {
 /// (`discarded_levit_future`).
 ///
 /// Checks resolved calls on `Levit` (`delete`, `reset`, `runInScope`),
-/// `LevitScope`, `LevitScopeDisposable`, `LevitController`,
-/// `LevitScopeLifecycleController`, `LxReactive`, `LxBase`, `LxWorker`,
-/// `LevitAsyncMap`, `LevitLoopService`, `LevitLoopEngine`, `LevitTaskEngine`,
-/// and `LevitTaskGroup`.
+/// `LevitScope`, `LevitScopeDisposable`, `LevitDisposable`, `LevitDrainable`,
+/// `LevitController`, `LevitScopeLifecycleController`, `LxReactive`, `LxBase`,
+/// `LxVar`, `LxWorker`, `LevitAsyncMap`, `LevitLoopService`,
+/// `LevitLoopEngine`, `LevitTaskEngine`, and `LevitTaskGroup`.
 ///
 /// `super.*` lifecycle invocations are intentionally excluded here and handled
 /// by [AwaitLevitLifecycle]. Awaiting, returning, storing, or explicitly
@@ -261,14 +266,17 @@ class _DiscardedFutureVisitor extends SimpleAstVisitor<void> {
         'waitForInitialization',
       },
       'LevitScopeDisposable': {'onClose'},
+      'LevitDisposable': {'dispose'},
+      'LevitDrainable': {'drain'},
       'LevitController': {'onClose', 'onBeforeClose'},
       'LevitScopeLifecycleController': {'close', 'replace', 'retry'},
       'LxReactive': {'close'},
       'LxBase': {'close'},
+      'LxVar': {'unbind', 'drain'},
       'LxWorker': {'close'},
-      'LevitLoopService': {'stop'},
-      'LevitLoopEngine': {'stopService', 'stopAllServices', 'dispose'},
-      'LevitTaskEngine': {'dispose'},
+      'LevitLoopService': {'stop', 'drain'},
+      'LevitLoopEngine': {'stopService', 'stopAllServices', 'dispose', 'drain'},
+      'LevitTaskEngine': {'dispose', 'drain'},
       'LevitTaskGroup': {'dispose', 'drain'},
       'LevitAsyncMap': {
         'fetch',

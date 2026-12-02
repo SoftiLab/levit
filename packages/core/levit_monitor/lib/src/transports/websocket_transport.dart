@@ -174,7 +174,10 @@ class LevitWebSocketTransport extends LevitTransport {
         if (message is String) {
           try {
             final data = jsonDecode(message);
-            if (data is Map && data['ack'] == _inFlight?.event.seq) {
+            final inFlight = _inFlight;
+            if (inFlight != null &&
+                data is Map &&
+                data['ack'] == inFlight.event.seq) {
               _acknowledge();
             }
           } catch (_) {
@@ -292,7 +295,9 @@ class LevitWebSocketTransport extends LevitTransport {
     try {
       _connection!.send(delivery.event.encode());
       if (!requireAcknowledgement) {
-        scheduleMicrotask(_acknowledge);
+        scheduleMicrotask(() {
+          if (identical(_inFlight, delivery)) _acknowledge();
+        });
       } else {
         _ackTimer = Timer(acknowledgementTimeout, () {
           final connection = _connection;

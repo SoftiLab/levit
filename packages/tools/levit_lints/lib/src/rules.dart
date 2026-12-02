@@ -260,7 +260,7 @@ class _LifecycleSuperVisitor extends SimpleAstVisitor<void> {
     if (owner?.name == 'LevitController') return;
     // Avoid deprecated isAbstract (analyzer 14+) and missing isComplete (analyzer 12).
     if (node.isStatic ||
-        (node.body is EmptyFunctionBody && node.externalKeyword == null) ||
+        node.body is EmptyFunctionBody ||
         !_isInsideResourceOwner(node)) {
       return;
     }

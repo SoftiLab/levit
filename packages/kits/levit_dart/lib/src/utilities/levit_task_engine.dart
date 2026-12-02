@@ -171,6 +171,37 @@ class LevitTaskEngine
   static void _onTaskErrorUnset(Object error, StackTrace stackTrace) {}
   static void _onTaskEventUnset(LevitTaskEvent event) {}
 
+  void _emitUnadmittedEvent({
+    required String taskId,
+    required String executionId,
+    required _TaskExecutionConfig config,
+    required LevitTaskEventType type,
+    required LevitTaskOutcome outcome,
+    LevitTaskSkipReason? skipReason,
+  }) {
+    final now = DateTime.now();
+    _emitTaskEvent(
+      LevitTaskEvent(
+        type: type,
+        taskId: taskId,
+        executionId: executionId,
+        ownerPath: ownerPath,
+        metadata: config.metadata,
+        groupId: config.group.id,
+        parentGroupId: config.group.parent?.id,
+        deadline: config.deadline,
+        priority: config.priority,
+        queuedAt: now,
+        finishedAt: now,
+        queueDuration: Duration.zero,
+        runDuration: Duration.zero,
+        skipReason: skipReason,
+        outcome: outcome,
+      ),
+      onEvent: config.onEvent,
+    );
+  }
+
   void _emitTaskEvent(
     LevitTaskEvent? event, {
     void Function(LevitTaskEvent)? onEvent,
@@ -416,43 +447,25 @@ class LevitTaskEngine
       switch (conflictPolicy) {
         case LevitTaskConflictPolicy.reject:
           final executionId = _generateExecutionId();
-          final now = DateTime.now();
-          _emitTaskEvent(
-            LevitTaskEvent(
-              type: LevitTaskEventType.rejected,
-              taskId: taskId,
-              executionId: executionId,
-              ownerPath: ownerPath,
-              metadata: config.metadata,
-              priority: config.priority,
-              queuedAt: now,
-              finishedAt: now,
-              queueDuration: Duration.zero,
-              runDuration: Duration.zero,
-              outcome: LevitTaskOutcome.rejected,
-            ),
+          _emitUnadmittedEvent(
+            taskId: taskId,
+            executionId: executionId,
+            config: config,
+            type: LevitTaskEventType.rejected,
+            outcome: LevitTaskOutcome.rejected,
           );
           throw LevitTaskConflictException(taskId);
         case LevitTaskConflictPolicy.join:
           return _handleFor<T>(existing, LevitTaskSubmissionDisposition.joined);
         case LevitTaskConflictPolicy.drop:
           final executionId = _generateExecutionId();
-          final now = DateTime.now();
-          _emitTaskEvent(
-            LevitTaskEvent(
-              type: LevitTaskEventType.skipped,
-              taskId: taskId,
-              executionId: executionId,
-              ownerPath: ownerPath,
-              metadata: config.metadata,
-              priority: config.priority,
-              queuedAt: now,
-              finishedAt: now,
-              queueDuration: Duration.zero,
-              runDuration: Duration.zero,
-              skipReason: LevitTaskSkipReason.dropped,
-              outcome: LevitTaskOutcome.dropped,
-            ),
+          _emitUnadmittedEvent(
+            taskId: taskId,
+            executionId: executionId,
+            config: config,
+            type: LevitTaskEventType.skipped,
+            outcome: LevitTaskOutcome.dropped,
+            skipReason: LevitTaskSkipReason.dropped,
           );
           return LevitTaskExecution<T>._(
             taskId: taskId,
@@ -466,6 +479,13 @@ class LevitTaskEngine
               .where((item) => item.state == _TaskExecutionState.queued)
               .length;
           if (maxPending != null && pendingCount - freed >= maxPending!) {
+            _emitUnadmittedEvent(
+              taskId: taskId,
+              executionId: _generateExecutionId(),
+              config: config,
+              type: LevitTaskEventType.rejected,
+              outcome: LevitTaskOutcome.rejected,
+            );
             throw LevitTaskQueueFullException(maxPending!);
           }
           _supersedeGroup(group);
@@ -498,6 +518,13 @@ class LevitTaskEngine
     }
 
     if (maxPending != null && pendingCount >= maxPending!) {
+      _emitUnadmittedEvent(
+        taskId: taskId,
+        executionId: _generateExecutionId(),
+        config: config,
+        type: LevitTaskEventType.rejected,
+        outcome: LevitTaskOutcome.rejected,
+      );
       throw LevitTaskQueueFullException(maxPending!);
     }
     final execution = _TaskExecution(
@@ -704,7 +731,11 @@ class LevitTaskEngine
         return;
       }
 
-      config.onStart?.call();
+      try {
+        config.onStart?.call();
+      } catch (_) {
+        // Start observers must not fail or strand task execution.
+      }
       if (execution.cancellation.isCancelled) {
         _completeCancelled(
           execution,

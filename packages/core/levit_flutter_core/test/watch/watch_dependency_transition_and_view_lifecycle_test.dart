@@ -282,6 +282,19 @@ void main() {
       inRoute.dispose();
     },
   );
+
+  testWidgets(
+    'LevitScopeLifecycleController disposes internal notifier on close and ignores post-close listener calls',
+    (tester) async {
+      final lifecycle = LevitScopeLifecycleController();
+      void listener() {}
+      lifecycle.addListener(listener);
+
+      await lifecycle.close();
+      expect(() => lifecycle.addListener(listener), returnsNormally);
+      expect(() => lifecycle.removeListener(listener), returnsNormally);
+    },
+  );
 }
 
 final class _DisposeRecorder extends LevitReactiveMiddleware {

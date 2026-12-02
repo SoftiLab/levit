@@ -3,16 +3,18 @@ import 'dart:convert';
 /// Compares two UTF-8 strings without early exit on byte mismatches.
 ///
 /// Execution time is independent of byte values when [a] and [b] have the same
-/// UTF-8 byte length; iteration count scales with `min(aBytes.length, bBytes.length)`.
+/// UTF-8 byte length; iteration count scales with `max(aBytes.length, bBytes.length)`.
 ///
 /// {@category Relay & Security}
 bool constantTimeEquals(String a, String b) {
   final aBytes = utf8.encode(a);
   final bBytes = utf8.encode(b);
   var diff = aBytes.length ^ bBytes.length;
-  final length = aBytes.length < bBytes.length ? aBytes.length : bBytes.length;
+  final length = aBytes.length > bBytes.length ? aBytes.length : bBytes.length;
   for (var i = 0; i < length; i++) {
-    diff |= aBytes[i] ^ bBytes[i];
+    final aByte = i < aBytes.length ? aBytes[i] : 0;
+    final bByte = i < bBytes.length ? bBytes[i] : 0;
+    diff |= aByte ^ bByte;
   }
   return diff == 0;
 }
@@ -24,13 +26,17 @@ abstract final class LevitRelaySecurity {
   /// Validates that `Host` is present exactly once and targets IPv4 loopback
   /// [port].
   ///
-  /// Accepts only `127.0.0.1:<port>` and `localhost:<port>` (case-insensitive)
-  /// to match `InternetAddress.loopbackIPv4`; IPv6 `[::1]` and duplicate
-  /// headers are rejected.
+  /// Accepts `127.0.0.1:<port>` and `localhost:<port>` (case-insensitive) to
+  /// match `InternetAddress.loopbackIPv4`, plus `127.0.0.1` and `localhost`
+  /// when [port] is `80`; IPv6 `[::1]` and duplicate headers are rejected.
   static bool isValidLoopbackHost(List<String>? hostHeaders, int port) {
     if (hostHeaders == null || hostHeaders.length != 1) return false;
     final normalized = hostHeaders.first.trim().toLowerCase();
-    return normalized == '127.0.0.1:$port' || normalized == 'localhost:$port';
+    if (normalized == '127.0.0.1:$port' || normalized == 'localhost:$port') {
+      return true;
+    }
+    return port == 80 &&
+        (normalized == '127.0.0.1' || normalized == 'localhost');
   }
 
   /// Validates the `Origin` header against [allowedWebOrigins].

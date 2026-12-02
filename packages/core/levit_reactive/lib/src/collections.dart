@@ -246,7 +246,7 @@ class LxList<E> extends LxVar<List<E>>
   @override
   E get last {
     final n = length;
-    _observe(_ReadKind.element, n - 1);
+    if (n > 0) _observe(_ReadKind.element, n - 1);
     return _value.last;
   }
 

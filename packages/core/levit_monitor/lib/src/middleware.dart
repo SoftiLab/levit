@@ -137,11 +137,13 @@ class LevitMonitorMiddleware
     final subscription = _connectSubscription;
     _connectSubscription = null;
     if (subscription != null) {
-      _subscriptionCleanup.add(
-        Future<void>.sync(subscription.cancel).catchError(
-          (Object error, StackTrace stack) => _recordFailure(error, stack),
-        ),
-      );
+      late final Future<void> cleanup;
+      cleanup = Future<void>.sync(subscription.cancel)
+          .catchError(
+            (Object error, StackTrace stack) => _recordFailure(error, stack),
+          )
+          .whenComplete(() => _subscriptionCleanup.remove(cleanup));
+      _subscriptionCleanup.add(cleanup);
     }
   }
 

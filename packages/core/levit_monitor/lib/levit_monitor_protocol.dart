@@ -57,7 +57,7 @@ final class LevitEventEnvelope {
           typedValue is String && typedValue.length > maxPreviewStringLength
               ? Map<String, Object?>.unmodifiable({
                   'value':
-                      '${typedValue.substring(0, maxPreviewStringLength)}<truncated>',
+                      '${_truncateUtf16(typedValue, maxPreviewStringLength)}<truncated>',
                   'truncated': true
                 })
               : _ScalarPreview(typedValue),
@@ -317,4 +317,16 @@ final class _EnvelopeFields extends MapBase<String, dynamic> {
     _checkMutable();
     _data.clear();
   }
+}
+
+String _truncateUtf16(String text, int maxLength) {
+  var end = maxLength;
+  if (end > 0 && end < text.length) {
+    final prev = text.codeUnitAt(end - 1);
+    final next = text.codeUnitAt(end);
+    if (prev >= 0xD800 && prev <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF) {
+      end--;
+    }
+  }
+  return text.substring(0, end);
 }

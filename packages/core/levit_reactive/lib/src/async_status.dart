@@ -114,6 +114,7 @@ final class LxIdle<T> extends LxStatus<T> {
 
   @override
   bool operator ==(Object other) =>
+      other.runtimeType == runtimeType &&
       other is LxIdle<T> &&
       other.lastValue == lastValue &&
       other.hasLastValue == hasLastValue;
@@ -154,6 +155,7 @@ final class LxWaiting<T> extends LxStatus<T> {
 
   @override
   bool operator ==(Object other) =>
+      other.runtimeType == runtimeType &&
       other is LxWaiting<T> &&
       other.lastValue == lastValue &&
       other.hasLastValue == hasLastValue;
@@ -177,7 +179,9 @@ final class LxSuccess<T> extends LxStatus<T> {
 
   @override
   bool operator ==(Object other) =>
-      other is LxSuccess<T> && other.value == value;
+      other.runtimeType == runtimeType &&
+      other is LxSuccess<T> &&
+      other.value == value;
 
   @override
   int get hashCode => Object.hash(runtimeType, value);
@@ -217,6 +221,7 @@ final class LxError<T> extends LxStatus<T> {
 
   @override
   bool operator ==(Object other) =>
+      other.runtimeType == runtimeType &&
       other is LxError<T> &&
       other.error == error &&
       other.lastValue == lastValue &&
@@ -291,7 +296,10 @@ extension LxStatusReactiveExtensions<T> on LxReadable<LxStatus<T>> {
     );
 
     if (terminalStatus is LxSuccess<T>) return terminalStatus.value;
-    throw (terminalStatus as LxError<T>).error;
+    final err = terminalStatus as LxError<T>;
+    final trace = err.stackTrace;
+    if (trace != null) Error.throwWithStackTrace(err.error, trace);
+    throw err.error;
   }
 
   /// Pattern-matches the current [value] into a result of type [R].

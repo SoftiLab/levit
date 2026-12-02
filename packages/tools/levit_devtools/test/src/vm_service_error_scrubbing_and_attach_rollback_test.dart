@@ -1,3 +1,5 @@
+import 'dart:developer' as developer;
+
 import 'package:levit_devtools/levit_devtools.dart';
 import 'package:levit_monitor/spi.dart';
 import 'package:test/test.dart';
@@ -95,6 +97,31 @@ void main() {
           throwsA(isA<RangeError>()),
         );
         expect(LevitDevTools.isAttached, isFalse);
+      },
+    );
+
+    test(
+      'getDiagnostics returns a ServiceExtensionResponse error when snapshot decoding fails',
+      () async {
+        final handlers = <String, developer.ServiceExtensionHandler>{};
+        final transport = LevitVmServiceTransport(
+          postEvent: (_, __) {},
+          registerExtension: (method, handler) => handlers[method] = handler,
+          readSnapshot: () => {'scopes': 'invalid-not-a-list'},
+          readHistory: () => const [],
+          readDroppedEvents: () => 0,
+        );
+        try {
+          final handler =
+              handlers[LevitDevToolsProtocol.getDiagnosticsExtension]!;
+          final response = await handler(
+            LevitDevToolsProtocol.getDiagnosticsExtension,
+            const {},
+          );
+          expect(response.isError(), isTrue);
+        } finally {
+          await transport.close();
+        }
       },
     );
   });

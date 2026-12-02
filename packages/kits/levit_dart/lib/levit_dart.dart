@@ -21,6 +21,8 @@ export 'src/kit_library.dart'
     show
         LevitReactiveTasksMixin,
         LevitRetryPolicy,
+        LevitTaskCancellationKind,
+        LevitTaskCancellationReason,
         LevitTaskCancelledException,
         LevitTaskConflictException,
         LevitTaskConflictPolicy,
@@ -28,6 +30,7 @@ export 'src/kit_library.dart'
         LevitTaskDetails,
         LevitTaskDroppedException,
         LevitTaskMetadata,
+        LevitTaskOutcome,
         LevitTaskPhase,
         LevitTaskPriority,
         LevitTaskQueueFullException,

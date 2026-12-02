@@ -34,7 +34,7 @@ void main() {
         '--token',
         'cli-secret',
         '--allow-web-origin',
-        'http://localhost:8080',
+        'HTTP://LOCALHOST:8080',
         '--history-capacity',
         '250',
         '--max-sessions',
@@ -80,6 +80,13 @@ void main() {
       );
       expect(
         () => LevitMcpConfig.parseArgs(const ['--max-sessions', '0']),
+        throwsFormatException,
+      );
+      expect(
+        () => LevitMcpConfig.parseArgs(const [
+          '--allow-web-origin',
+          'http://localhost:8080/path',
+        ]),
         throwsFormatException,
       );
     });

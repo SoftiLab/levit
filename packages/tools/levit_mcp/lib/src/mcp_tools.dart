@@ -68,6 +68,9 @@ final class LevitMcpProtocolServer extends MCPServer
              'Start with list_sessions, then inspect scopes, reactive graphs, '
              'timelines, task trees, or run diagnose_runtime.',
        ) {
+    if (maxTaskTreeDepth < 1) {
+      throw RangeError.value(maxTaskTreeDepth, 'maxTaskTreeDepth');
+    }
     _registerTools();
     _registerInspectionTools();
     _registerResources();
@@ -509,6 +512,11 @@ final class LevitMcpProtocolServer extends MCPServer
     final visited = <int>{};
     for (final scope in childrenByParent[null] ?? const []) {
       roots.add(buildNode(scope, visited));
+    }
+    for (final scope in snapshot.scopes.values) {
+      if (!visited.contains(scope.id)) {
+        roots.add(buildNode(scope, visited));
+      }
     }
 
     return _jsonResult({

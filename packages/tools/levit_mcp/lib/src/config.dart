@@ -6,6 +6,8 @@ import 'dart:math';
 
 import 'package:args/args.dart';
 
+import 'security.dart';
+
 /// Generates a 128-bit cryptographically random hexadecimal authentication
 /// token (32 lowercase hex characters).
 ///
@@ -205,10 +207,19 @@ final class LevitMcpConfig {
     final effectiveToken =
         (cliToken != null && cliToken.isNotEmpty) ? cliToken : envToken;
 
+    final normalizedOrigins = <String>{};
+    for (final raw in results.multiOption('allow-web-origin')) {
+      final normalized = LevitRelaySecurity.normalizeOrigin(raw);
+      if (normalized == null) {
+        throw FormatException('Invalid value for --allow-web-origin: $raw');
+      }
+      normalizedOrigins.add(normalized);
+    }
+
     return LevitMcpConfig(
       port: parsePositiveInt('port', min: 0, max: 65535),
       token: effectiveToken,
-      allowWebOrigins: results.multiOption('allow-web-origin').toSet(),
+      allowWebOrigins: normalizedOrigins,
       historyCapacity: parsePositiveInt('history-capacity', min: 0),
       maxSessions: parsePositiveInt('max-sessions', min: 1),
       maxConnections: parsePositiveInt('max-connections', min: 1),

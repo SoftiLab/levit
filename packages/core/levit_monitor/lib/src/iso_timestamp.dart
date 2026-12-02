@@ -3,7 +3,7 @@ library;
 
 // Local ISO-8601 text changes only with the wall-clock second, including its
 // time-zone offset, so events within one second share the formatted prefix.
-int _cachedSecond = -1;
+int? _cachedSecond;
 String _cachedPrefix = '';
 
 /// Formats [time] exactly as [DateTime.toIso8601String] does.

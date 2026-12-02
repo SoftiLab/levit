@@ -445,6 +445,42 @@ void main() {
           ),
           throwsA(anything),
         );
+
+        // Cyclic scope graphs are still surfaced by inspect_scope_tree.
+        store.applyEnvelope(
+          's1',
+          LevitEventEnvelope({
+            'seq': 10,
+            'type': 'snapshot',
+            'category': 'system',
+            'timestamp': '2026-01-01T00:00:05Z',
+            'state': {
+              'scopes': [
+                {'id': 10, 'name': 'cycleA', 'parentScopeId': 11},
+                {'id': 11, 'name': 'cycleB', 'parentScopeId': 10},
+              ],
+            },
+          }),
+        );
+        final cyclic = await connection.callTool(
+          CallToolRequest(name: 'inspect_scope_tree'),
+        );
+        expect(cyclic.isError, isNot(true));
+        final cyclicJson = Map<String, dynamic>.from(
+          jsonDecode((cyclic.content.first as TextContent).text) as Map,
+        );
+        expect((cyclicJson['roots'] as List), hasLength(1));
+
+        // Invalid maxTaskTreeDepth throws RangeError on construction.
+        final badPipe = StreamChannelController<String>();
+        expect(
+          () => LevitMcpProtocolServer(
+            badPipe.local,
+            store: store,
+            maxTaskTreeDepth: 0,
+          ),
+          throwsRangeError,
+        );
       },
     );
   });

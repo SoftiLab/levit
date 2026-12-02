@@ -15,6 +15,7 @@ scripts:
   ci:
     run: >-
       dart run scripts/check_test_names.dart &&
+      dart run scripts/check_devtools_version.dart &&
       dart test &&
       dart run melos run test:lints &&
       dart run melos run analyze --no-select &&
@@ -73,6 +74,7 @@ scripts:
 
   build:devtools:
     run: >-
+      dart run scripts/check_devtools_version.dart &&
       cd packages/tools/levit_devtools/levit_devtools_extension &&
       flutter build web --release --no-tree-shake-icons --no-web-resources-cdn --output=../extension/devtools/build &&
       find ../extension/devtools/build -type f \( -name '*.js.symbols' -o -name '*.js.map' -o -name 'skwasm*' -o -name 'wimp*' \) -delete &&

@@ -272,7 +272,6 @@ class LevitMonitor {
     bool enableWorkerStatistics = false,
   }) =>
       _serialize(() async {
-        await _detachNow();
         final all = [if (transport != null) transport, ...?transports];
         final sink = all.isEmpty
             ? LevitConsoleTransport()
@@ -285,6 +284,7 @@ class LevitMonitor {
           historyCapacity: historyCapacity,
           maxPendingEvents: maxPendingEvents,
         );
+        await _detachNow();
         _previousWorkerMonitoring = Lx.enableWatchMonitoring;
         if (enableWorkerStatistics) Lx.enableWatchMonitoring = true;
         _middleware = middleware;

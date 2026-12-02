@@ -408,6 +408,7 @@ class LevitReactiveErrorEvent extends LevitMonitorEvent {
     ..['type'] = 'reactive_error'
     ..['reactiveId'] = reactive?.id.toString()
     ..['name'] = reactive?.name
+    ..['ownerId'] = reactive?.ownerId
     ..['isSensitive'] = reactive?.isSensitive ?? false
     ..['error'] = LevitMonitorEvent._stringify(
       error,

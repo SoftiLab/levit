@@ -1179,7 +1179,7 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
 
   /// Notifies observers of a graph change only if the dependencies have actually changed.
   void maybeNotifyGraphChange(Iterable<LxReactive> reactives) {
-    if (reactives.isEmpty) return;
+    if (reactives.isEmpty && _lastReactivesLength == 0) return;
 
     int hash = 0;
     int length = 0;

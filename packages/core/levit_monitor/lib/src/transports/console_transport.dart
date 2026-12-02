@@ -324,7 +324,7 @@ class LevitConsoleTransport extends LevitTransport {
       LevitReactiveBatchEvent e =>
         'BATCH: ${e.change.batchId} (${e.change.length} changes)',
       LevitReactiveInitEvent e =>
-        'INIT: ${e.reactive.name ?? '[anon]'} <${e.reactive.runtimeType}> = ${safeValue(e.reactive.value, sensitive: e.reactive.isSensitive)}',
+        'INIT: ${e.reactive.name ?? '[anon]'} <${e.reactive.runtimeType}> = ${safeValue(LxSpi.cachedValue(e.reactive), sensitive: e.reactive.isSensitive)}',
       LevitReactiveDisposeEvent e => 'DISPOSE: ${e.reactive.name ?? '[anon]'}',
       LevitReactiveGraphChangeEvent e =>
         'GRAPH: ${e.reactive.name} dependencies changed',

@@ -9,6 +9,7 @@ void main() {
         expect(constantTimeEquals('secret-123', 'secret-123'), isTrue);
         expect(constantTimeEquals('secret-123', 'secret-124'), isFalse);
         expect(constantTimeEquals('short', 'much-longer'), isFalse);
+        expect(constantTimeEquals('much-longer', 'short'), isFalse);
         expect(constantTimeEquals('', ''), isTrue);
       },
     );
@@ -21,6 +22,12 @@ void main() {
       expect(
         LevitRelaySecurity.isValidLoopbackHost(['LOCALHOST:9200'], 9200),
         isTrue,
+      );
+      expect(LevitRelaySecurity.isValidLoopbackHost(['localhost'], 80), isTrue);
+      expect(LevitRelaySecurity.isValidLoopbackHost(['127.0.0.1'], 80), isTrue);
+      expect(
+        LevitRelaySecurity.isValidLoopbackHost(['localhost'], 9200),
+        isFalse,
       );
       expect(LevitRelaySecurity.isValidLoopbackHost(null, 9200), isFalse);
       expect(LevitRelaySecurity.isValidLoopbackHost([], 9200), isFalse);

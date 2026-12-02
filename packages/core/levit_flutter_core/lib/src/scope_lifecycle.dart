@@ -15,6 +15,7 @@ class LevitScopeLifecycleController implements Listenable {
   bool _running = false;
   bool _closing = false;
   bool _ready = false;
+  bool _changesDisposed = false;
   int _generation = 0;
   Future<void> _settled = Future<void>.value();
   Object? _error;
@@ -46,10 +47,16 @@ class LevitScopeLifecycleController implements Listenable {
   Future<void> get closed => _closed.future;
 
   @override
-  void addListener(VoidCallback listener) => _changes.addListener(listener);
+  void addListener(VoidCallback listener) {
+    if (_changesDisposed) return;
+    _changes.addListener(listener);
+  }
+
   @override
-  void removeListener(VoidCallback listener) =>
-      _changes.removeListener(listener);
+  void removeListener(VoidCallback listener) {
+    if (_changesDisposed) return;
+    _changes.removeListener(listener);
+  }
 
   /// Serializes scope replacement under [parent] with [name] and [initialize],
   /// coalescing rapid requests to the latest configuration.
@@ -125,6 +132,8 @@ class LevitScopeLifecycleController implements Listenable {
         // That new pump owns completion; it must drain before closed resolves.
         if (_closing && !_running && _scope == null && !_closed.isCompleted) {
           _closed.complete();
+          _changesDisposed = true;
+          _changes.dispose();
         }
       }
     }

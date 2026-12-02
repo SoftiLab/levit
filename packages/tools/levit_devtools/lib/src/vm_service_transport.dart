@@ -286,31 +286,38 @@ class LevitVmServiceTransport extends LevitTransport {
             LevitSnapshotDiagnostics.defaultHighListenerThreshold)
         .clamp(1, 100000);
 
-    final rebuilt = LevitStateSnapshot();
-    rebuilt.applyEnvelope(
-      LevitEventEnvelope({
-        'sessionId': 'devtools',
-        'seq': 0,
-        'timestamp': DateTime.now().toUtc().toIso8601String(),
-        'type': 'snapshot',
-        'category': 'system',
-        'state': rawSnapshot,
-      }),
-    );
+    try {
+      final rebuilt = LevitStateSnapshot();
+      rebuilt.applyEnvelope(
+        LevitEventEnvelope({
+          'sessionId': 'devtools',
+          'seq': 0,
+          'timestamp': DateTime.now().toUtc().toIso8601String(),
+          'type': 'snapshot',
+          'category': 'system',
+          'state': rawSnapshot,
+        }),
+      );
 
-    final findings = LevitSnapshotDiagnostics.analyze(
-      rebuilt,
-      recentErrors: active.recentErrors,
-      highListenerThreshold: threshold,
-    );
+      final findings = LevitSnapshotDiagnostics.analyze(
+        rebuilt,
+        recentErrors: active.recentErrors,
+        highListenerThreshold: threshold,
+      );
 
-    return developer.ServiceExtensionResponse.result(
-      jsonEncode({
-        'attached': true,
-        'protocolVersion': LevitDevToolsProtocol.protocolVersion,
-        'findings': findings.map((f) => f.toJson()).toList(),
-      }),
-    );
+      return developer.ServiceExtensionResponse.result(
+        jsonEncode({
+          'attached': true,
+          'protocolVersion': LevitDevToolsProtocol.protocolVersion,
+          'findings': findings.map((f) => f.toJson()).toList(),
+        }),
+      );
+    } catch (error) {
+      return developer.ServiceExtensionResponse.error(
+        developer.ServiceExtensionResponse.extensionError,
+        '$error',
+      );
+    }
   }
 }
 

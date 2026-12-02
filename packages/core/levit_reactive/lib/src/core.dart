@@ -511,31 +511,30 @@ class LevitReactiveNotifier {
   void addListener(void Function() listener) {
     if (_disposed) return;
 
+    var added = false;
+    if (_singleListener == null && _setListeners == null) {
+      _singleListener = listener;
+      added = true;
+    } else if (_setListeners != null) {
+      if (_setListeners!.add(listener)) {
+        _setGeneration++;
+        added = true;
+      }
+    } else if (_singleListener != listener) {
+      _setListeners = {_singleListener!, listener};
+      _singleListener = null;
+      _setGeneration++;
+      added = true;
+    }
+
     // Listener middleware receives context for diagnostics/monitoring.
-    if (LevitReactiveMiddleware._hasListenerMiddlewares && this is LxReactive) {
+    if (added &&
+        LevitReactiveMiddleware._hasListenerMiddlewares &&
+        this is LxReactive) {
       _LevitReactiveMiddlewareChain.applyOnListenerAdd(
         this as LxReactive,
         _LevitReactiveCore.listenerContext,
       );
-    }
-
-    if (_singleListener == null && _setListeners == null) {
-      _singleListener = listener;
-      return;
-    }
-
-    if (_setListeners != null) {
-      if (_setListeners!.add(listener)) {
-        _setGeneration++;
-      }
-      return;
-    }
-
-    if (_singleListener != null) {
-      if (_singleListener == listener) return;
-      _setListeners = {_singleListener!, listener};
-      _singleListener = null;
-      _setGeneration++;
     }
   }
 
@@ -543,31 +542,33 @@ class LevitReactiveNotifier {
   void removeListener(void Function() listener) {
     if (_disposed) return;
 
+    var removed = false;
+    if (_singleListener != null) {
+      if (_singleListener == listener) {
+        _singleListener = null;
+        removed = true;
+      }
+    } else {
+      final listeners = _setListeners;
+      if (listeners != null && listeners.remove(listener)) {
+        _setGeneration++;
+        removed = true;
+        if (listeners.length == 1) {
+          _singleListener = listeners.first;
+          _setListeners = null;
+          _notifySnapshot = null;
+        }
+      }
+    }
+
     // Listener middleware receives context for diagnostics/monitoring.
-    if (LevitReactiveMiddleware._hasListenerMiddlewares && this is LxReactive) {
+    if (removed &&
+        LevitReactiveMiddleware._hasListenerMiddlewares &&
+        this is LxReactive) {
       _LevitReactiveMiddlewareChain.applyOnListenerRemove(
         this as LxReactive,
         _LevitReactiveCore.listenerContext,
       );
-    }
-
-    if (_singleListener != null) {
-      if (_singleListener == listener) {
-        _singleListener = null;
-      }
-      return;
-    }
-
-    final listeners = _setListeners;
-    if (listeners != null) {
-      if (listeners.remove(listener)) {
-        _setGeneration++;
-      }
-      if (listeners.length == 1) {
-        _singleListener = listeners.first;
-        _setListeners = null;
-        _notifySnapshot = null;
-      }
     }
   }
 

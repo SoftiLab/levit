@@ -77,10 +77,7 @@ class _RedundantOuterLWatchVisitor extends SimpleAstVisitor<void> {
 
     final builder = _namedArgumentValue(node.argumentList, 'builder');
     if (builder is! FunctionExpression) return;
-    final returned = _singleReturnedExpression(builder.body);
-    if (returned != null && _isLWatchCreation(returned)) {
-      rule.reportAtNode(_unwrapParentheses(returned));
-    }
+    _reportIfAllReturnsAreLWatch(builder.body);
   }
 
   @override
@@ -90,9 +87,15 @@ class _RedundantOuterLWatchVisitor extends SimpleAstVisitor<void> {
     if (owner == null || !_isLevitAutoWatchViewType(owner.thisType)) return;
     if (_classDisablesAutoWatch(node)) return;
 
-    final returned = _singleReturnedExpression(node.body);
-    if (returned != null && _isLWatchCreation(returned)) {
-      rule.reportAtNode(_unwrapParentheses(returned));
+    _reportIfAllReturnsAreLWatch(node.body);
+  }
+
+  void _reportIfAllReturnsAreLWatch(FunctionBody body) {
+    final returns = _directReturnedExpressions(body);
+    if (returns.isNotEmpty && returns.every(_isLWatchCreation)) {
+      for (final returned in returns) {
+        rule.reportAtNode(_unwrapParentheses(returned));
+      }
     }
   }
 
@@ -364,4 +367,34 @@ bool _isLWatchCreation(Expression expression) {
         'levit_flutter_core',
         'levit_flutter',
       }.contains(uri.pathSegments.first);
+}
+
+List<Expression> _directReturnedExpressions(FunctionBody body) {
+  if (body is ExpressionFunctionBody) return [body.expression];
+  if (body is! BlockFunctionBody) return const [];
+  final collector = _DirectReturnCollector();
+  body.block.accept(collector);
+  return collector.expressions;
+}
+
+class _DirectReturnCollector extends RecursiveAstVisitor<void> {
+  final List<Expression> expressions = [];
+
+  @override
+  void visitReturnStatement(ReturnStatement node) {
+    final expression = node.expression;
+    if (expression != null) {
+      expressions.add(expression);
+    }
+  }
+
+  @override
+  void visitFunctionExpression(FunctionExpression node) {
+    // Do not descend into nested closures or callbacks.
+  }
+
+  @override
+  void visitFunctionDeclaration(FunctionDeclaration node) {
+    // Do not descend into nested local functions.
+  }
 }
