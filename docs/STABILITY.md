@@ -13,9 +13,8 @@ Levit packages follow [Dart's semantic versioning for 0.x releases](https://dart
   Each one is listed under **Breaking** in the package's `CHANGELOG.md` with
   migration notes.
 
-The packages are released together, with matching versions. Use a caret
-constraint such as `levit_flutter: ^0.1.0` to receive fixes without breaking
-changes.
+Each package is versioned and released independently. Use a caret constraint
+such as `levit_flutter: ^0.1.0` to receive compatible fixes and additions.
 
 ## Stable APIs
 

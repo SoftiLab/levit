@@ -58,41 +58,5 @@ jobs:
       - name: Install Pana
         run: dart pub global activate pana 0.23.17
 
-      - name: Run Pana
-        id: run_pana
-        run: |
-          PORT_FILE="$RUNNER_TEMP/pub_proxy.port"
-          rm -f "$PORT_FILE"
-          dart run scripts/local_pub_proxy.dart --port-file="$PORT_FILE" &
-          PROXY_PID=$!
-          trap 'kill "$PROXY_PID" 2>/dev/null || true' EXIT
-
-          for _ in $(seq 1 60); do
-            [ -s "$PORT_FILE" ] && break
-            sleep 0.5
-          done
-
-          PORT=$(tr -d '[:space:]' < "$PORT_FILE" || true)
-          if [ -z "$PORT" ]; then
-            echo "Failed to start local pub proxy" >&2
-            exit 1
-          fi
-
-          cd ${{ matrix.path }}
-          echo "Generating JSON report for score check..."
-          PUB_HOSTED_URL="http://127.0.0.1:$PORT" dart pub global run pana --hosted-url="http://127.0.0.1:$PORT" --json . > "$RUNNER_TEMP/pana_output.json"
-
-      - name: Check Pana Score
-        run: |
-          SCORE=$(jq '.scores.grantedPoints' "$RUNNER_TEMP/pana_output.json")
-          MAX=$(jq '.scores.maxPoints' "$RUNNER_TEMP/pana_output.json")
-          echo "Package: ${{ matrix.package }}"
-          echo "Score: $SCORE / $MAX"
-
-          if [ "$SCORE" -lt 160 ]; then
-            echo "❌ Error: Pana score $SCORE is less than 160"
-            jq -r '.report.sections[] | select(.grantedPoints < .maxPoints) | "[\(.grantedPoints)/\(.maxPoints)] \(.title)\n\(.summary)\n"' "$RUNNER_TEMP/pana_output.json"
-            exit 1
-          else
-            echo "✅ Pana score is $SCORE/$MAX!"
-          fi
+      - name: Run Pana and check score
+        run: dart run scripts/check_pana.dart "${{ matrix.path }}"

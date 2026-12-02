@@ -109,6 +109,12 @@ Because missing types can occasionally cause misleading lints, confirmed false p
 
 Keep `scripts/` limited to maintained development, CI, build, and release checks. Use Dart for reusable tooling and Melos directly when no script is needed. Keep temporary investigations outside the repository.
 
+To reproduce a package's CI score locally, activate Pana with
+`dart pub global activate pana 0.23.17` and run
+`dart run scripts/check_pana.dart packages/core/levit_scope` from the
+workspace root. The command serves workspace packages from a temporary local
+registry and reports any sections that put the score below 160.
+
 Regenerate the retained performance reports from the repository root on an idle machine:
 
 ```bash
@@ -129,6 +135,39 @@ This writes `coverage/packages_test_coverage.md` (git-ignored).
 ---
 
 ## Release Checks
+
+### One-time publishing setup
+
+1. Create the `pub-dev` environment in the GitHub settings for `SoftiLab/levit`.
+2. Create a fine-grained personal access token for that repository with
+   **Contents** read and write access. Save it as the Actions **repository
+   secret** `RELEASE_TAG_TOKEN` and rotate it before expiry. The tagging job
+   uses this token so each tag push starts its own GitHub Actions run.
+3. For each public package, open its **Admin** tab on pub.dev and enable
+   publishing from GitHub Actions. Enter `SoftiLab/levit`, set the tag pattern
+   to the package name followed by `-v{{version}}` (for example,
+   `levit_flutter-v{{version}}`), and require the GitHub environment `pub-dev`.
+   Run `dart run melos list --no-private` to list the packages. Pub.dev requires
+   an uploader or publisher admin for this setup and a manual first release for
+   newly created packages. See the [Dart automated publishing guide](https://dart.dev/tools/pub/automated-publishing).
+
+### Release a package
+
+1. Bump the package's `version` in its `pubspec.yaml` and update its
+   `CHANGELOG.md`. If it needs a new sibling API, raise the corresponding
+   dependency constraint. For `levit_devtools`, also update
+   `extension/devtools/config.yaml` in that package.
+2. Merge to `main`. Once **Main Pipeline** passes, **Release** pushes one tag
+   per unpublished package version at the tested commit. For example, bumping
+   only `levit_flutter` to `0.1.1` creates `levit_flutter-v0.1.1`.
+3. The tag run checks the commit's successful main CI run and publishes the
+   matching package using OIDC. If a required sibling version is pending, the
+   run waits up to 15 minutes and reports the missing tags on timeout. After
+   resolving a transient failure or publishing the sibling, rerun the failed
+   job on the original tag. Existing tags and published versions are skipped.
+   Use the manual **Publish** workflow for a read-only workspace dry run.
+
+### Verify a release
 
 Before announcing a release, verify the published packages from outside the repository:
 

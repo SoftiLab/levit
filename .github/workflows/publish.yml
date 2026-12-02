@@ -1,0 +1,68 @@
+name: Publish
+
+on:
+  workflow_call:
+    inputs:
+      dry-run:
+        description: Validate the workspace without uploading packages.
+        type: boolean
+        default: true
+  workflow_dispatch:
+
+jobs:
+  publish-dry-run:
+    name: Publish Dry Run
+    if: github.event_name == 'workflow_dispatch' || inputs.dry-run
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Levit
+        uses: ./.github/actions/setup-levit
+        with:
+          pub-cache-suffix: ${{ hashFiles('**/pubspec.yaml', 'melos.yaml') }}
+
+      - name: Build DevTools and validate packages
+        run: dart run melos run publish:dry-run --no-select
+
+  publish:
+    name: Publish tagged package
+    if: >-
+      !inputs.dry-run && github.event_name == 'push' &&
+      github.ref_type == 'tag' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    concurrency: publish-${{ github.ref }}
+    environment: pub-dev
+    # Inherit the release caller's OIDC grant. The CI caller is read-only.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-levit
+        with:
+          pub-cache-suffix: ${{ hashFiles('**/pubspec.yaml', 'melos.yaml') }}
+
+      - name: Verify package tag and wait for required sibling releases
+        id: package
+        run: dart run scripts/package_release.dart prepare
+
+      - name: Build and validate DevTools web extension
+        if: steps.package.outputs.pending == 'true' && steps.package.outputs.name == 'levit_devtools'
+        run: dart run melos run build:devtools
+
+      - name: Configure pub.dev OIDC authentication
+        if: steps.package.outputs.pending == 'true'
+        uses: dart-lang/setup-dart@e51d8e571e22473a2ddebf0ef8a2123f0ab2c02c # v1.7.1
+        with:
+          sdk: ${{ steps.package.outputs.dart-version }}
+
+      - name: Publish package
+        if: steps.package.outputs.pending == 'true'
+        working-directory: ${{ steps.package.outputs.directory }}
+        run: '"${{ env.FLUTTER_ROOT }}/bin/dart" pub publish --force'

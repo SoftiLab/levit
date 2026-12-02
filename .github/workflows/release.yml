@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  workflow_run:
+    workflows: [Main Pipeline]
+    types: [completed]
+    branches: [main]
+  push:
+    tags: ['*-v[0-9]*']
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Tag unpublished versions
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/pipeline.yml'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-levit
+        with:
+          bootstrap: 'false'
+          pub-cache-suffix: ${{ hashFiles('pubspec.yaml') }}
+
+      - run: dart pub get
+
+      - name: Determine pending package tags
+        id: pending
+        run: dart run scripts/package_release.dart pending-tags
+
+      - name: Push each missing tag at the tested commit
+        if: steps.pending.outputs.tags != '[]'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN }}
+          RELEASE_TAGS: ${{ steps.pending.outputs.tags }}
+        run: dart run scripts/package_release.dart push-tags
+
+  verify-ci:
+    name: Verify main CI for tagged commit
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Find a successful main push at this SHA
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/pipeline.yml/runs" \
+            -f branch=main -f event=push -f status=success -f head_sha="$GITHUB_SHA" \
+            | jq -es --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" \
+                'any(.[].workflow_runs[]; .head_sha == $sha and .head_repository.full_name == $repo)'
+
+  publish:
+    needs: verify-ci
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      dry-run: false

@@ -72,7 +72,7 @@ scripts:
     run: >-
       dart run scripts/check_devtools_version.dart &&
       cd packages/tools/levit_devtools/levit_devtools_extension &&
-      flutter build web --release --no-tree-shake-icons --no-web-resources-cdn --output=../extension/devtools/build &&
+      flutter build web --release --no-tree-shake-icons --no-web-resources-cdn --output=../extension/devtools/build --no-wasm-dry-run &&
       find ../extension/devtools/build -type f \( -name '*.js.symbols' -o -name '*.js.map' -o -name 'skwasm*' -o -name 'wimp*' \) -delete &&
       dart run devtools_extensions validate --package=..
     description: Build and validate the DevTools web extension into the levit_devtools package
