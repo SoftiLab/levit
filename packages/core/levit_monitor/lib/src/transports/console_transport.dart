@@ -42,19 +42,26 @@ enum LevitLogLevel {
 }
 
 /// Formats a single console log line for [LevitConsoleTransport].
+///
+/// {@category Middleware & Monitoring}
 typedef LevitLogFormatter = String Function(
     LevitLogLevel level, String message);
 
 /// Writes a formatted console log line produced by [LevitConsoleTransport].
+///
+/// {@category Middleware & Monitoring}
 typedef LevitLogOutput = void Function(String line);
 
 /// Configuration for log level overrides per event type.
 ///
 /// Allows fine-grained control over the [LevitLogLevel] assigned to each
-/// monitor event type. Only loggable levels (`trace` through `fatal`) may be
-/// assigned — using [LevitLogLevel.off] or [LevitLogLevel.all] as an event
-/// level throws an [ArgumentError]. To suppress specific event types
-/// completely, use [LevitMonitor.setFilter].
+/// monitor event type. Only loggable levels (`trace` through `fatal`) should
+/// be assigned—[LevitConsoleTransport.send] validates lazily *after* applying
+/// `minLevel` filtering and throws an [ArgumentError] if a non-filtered event
+/// resolves to [LevitLogLevel.off] or [LevitLogLevel.all] (so an `all`
+/// override under default `minLevel: trace` is silently filtered, whereas an
+/// `off` override throws even when `minLevel == LevitLogLevel.off`). To
+/// suppress specific event types completely, use [LevitMonitor.setFilter].
 ///
 /// ```dart
 /// LevitConsoleTransport(
@@ -131,7 +138,10 @@ class LevitLogLevelConfig {
 /// type. When attached through [LevitMonitor], events are frozen into
 /// [LevitEventEnvelope]s before delivery and logged as JSON strings; unfrozen
 /// typed events passed directly to [send] are formatted with human-readable
-/// summaries.
+/// summaries while still respecting `isSensitive` obfuscation and reading
+/// `LxSpi.cachedValue` for `LevitReactiveInitEvent` (never forcing lazy
+/// `LxComputed` evaluation or registering a dependency). Calling [send] after
+/// [close] is a silent no-op.
 ///
 /// ## Default Log Levels
 ///
@@ -212,6 +222,11 @@ class LevitConsoleTransport extends LevitTransport {
   })  : _formatter = formatter,
         _output = output ?? print;
 
+  /// Formats and writes [event] to the configured output sink.
+  ///
+  /// Silently no-ops after [close] or when the resolved level is below
+  /// [minLevel]. Throws [ArgumentError] if a non-filtered event resolves to
+  /// [LevitLogLevel.off] or [LevitLogLevel.all].
   @override
   void send(LevitMonitorEvent event) {
     if (_closed) return;

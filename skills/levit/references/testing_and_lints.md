@@ -19,10 +19,30 @@ void main() {
 }
 ```
 
-For `LevitStore` overrides in unit tests:
+For `LevitStore` overrides in unit tests, prefer `LevitTestScope` from `levit_testing.dart` (or create an isolated scope via `Levit.createScope('test')`):
 
 ```dart
-final scope = Levit.createScope(name: 'test');
+import 'package:levit/levit_testing.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test('uses overridden user store', () async {
+    final testScope = LevitTestScope(
+      overrides: [
+        userStore.overrideWith((ref) => FakeUser(name: 'Test')),
+      ],
+    );
+    addTearDown(testScope.close);
+
+    expect(testScope.findStore(userStore).name, 'Test');
+  });
+}
+```
+
+Or with a manual scope:
+
+```dart
+final scope = Levit.createScope('test');
 addTearDown(scope.dispose);
 
 scope.applyOverrides([
@@ -32,48 +52,72 @@ scope.applyOverrides([
 
 ## Flutter Widget Tests
 
-Mount an `LScope`, capture the scope or register fakes inside `onConfigure`, and await scope disposal on teardown:
+Mount an `LScope` with `configure:` and a `LevitScopeLifecycleController`, and close it cleanly with `closeScopeLifecycleInTest` from `package:levit_flutter/levit_testing.dart`:
 
 ```dart
-testWidgets('updates counter text on tap', (tester) async {
-  LevitScope? testScope;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:levit_flutter/levit_testing.dart';
 
-  await tester.pumpWidget(
-    MaterialApp(
-      home: LScope(
-        onConfigure: (scope) {
-          testScope = scope;
-          scope.put(() => CounterController());
-        },
-        child: const CounterPage(),
+void main() {
+  testWidgets('updates counter text on tap', (tester) async {
+    final lifecycle = LevitScopeLifecycleController();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LScope(
+          lifecycle: lifecycle,
+          configure: (scope) => scope.put(CounterController.new),
+          child: const CounterPage(),
+        ),
       ),
-    ),
-  );
+    );
 
-  await tester.tap(find.byIcon(Icons.add));
-  await tester.pump();
-  expect(find.text('1'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pump();
+    expect(find.text('1'), findsOneWidget);
 
-  await tester.pumpWidget(const SizedBox.shrink());
-  await testScope?.dispose();
-});
+    await tester.pumpWidget(const SizedBox.shrink());
+    await closeScopeLifecycleInTest(
+      lifecycle,
+      pump: tester.pump,
+      runAsync: tester.runAsync,
+    );
+  });
+}
 ```
 
 ## Enabling `levit_lints`
 
-`levit_lints` is a native Dart 3.10+ analyzer plugin (`analysis_server_plugin`) that flags lifecycle, ownership, registration, and reactive-status issues directly in the IDE and `dart analyze`.
+`levit_lints` is a native Dart 3.10+ analyzer plugin (`analysis_server_plugin`) that flags lifecycle, ownership, registration, Flutter scoping, and reactive-status issues directly in the IDE and `dart analyze`.
 
-In `analysis_options.yaml`:
+In your root `analysis_options.yaml`:
 
 ```yaml
 plugins:
-  levit_lints: ^0.1.0
+  levit_lints:
+    version: ^0.1.0
+    diagnostics:
+      await_levit_lifecycle: true
+      avoid_global_levit_in_widgets: true
+      discarded_levit_future: true
+      must_call_super_levit_lifecycle: true
+      unowned_levit_resource: true
+      avoid_late_lx_worker: true
+      avoid_plain_lx_status_fields: true
+      avoid_preconstructed_levit_put: true
+      avoid_redundant_outer_lwatch: true
+      avoid_unscoped_overlay: true
 ```
 
-Key checks enforced by `levit_lints`:
-- Missing `super.onInit()` / `super.onBeforeClose()` / `super.onClose()` calls in `LevitController` subclasses.
-- Unowned reactives or disposables created inside controllers/scopes.
-- Lazy `late` `LxWorker` fields (`avoid_late_lx_worker`) that never start observing until read.
-- Unsafe `Levit.find` inside widgets where `context.levit.find` should be used.
-- Redundant outer `LWatch` wrapping an `autoWatch: true` view.
-- Invalid or unawaited lifecycle disposal and reactive status handling pitfalls.
+All 10 diagnostics enforced by `levit_lints`:
+- `must_call_super_levit_lifecycle` — Missing `super.onInit()` / `super.onBeforeClose()` / `super.onClose()` calls in `LevitController` subclasses.
+- `await_levit_lifecycle` — Unawaited async `super.onInit()` / `super.onBeforeClose()` / `super.onClose()` calls.
+- `discarded_levit_future` — Directly discarded futures from Levit disposal, scope, reactive/worker cleanup, `LevitAsyncMap`, loop, and task APIs.
+- `unowned_levit_resource` — Discarded subscriptions/timers and unowned `late` reactive, `LevitDisposable`, `LevitAsyncMap`, or `LevitValueListenable` fields.
+- `avoid_late_lx_worker` — Lazy `late` `LxWorker` fields with an inline initializer that never start observing until read.
+- `avoid_plain_lx_status_fields` — Mutable plain `LxStatus` fields or retained `.status` snapshots.
+- `avoid_preconstructed_levit_put` — `Levit.put(() => existingOwner)` returning a preconstructed owner.
+- `avoid_global_levit_in_widgets` — Global `Levit.find*` inside Flutter `Widget`/`State` classes instead of `context.levit.find*`.
+- `avoid_redundant_outer_lwatch` — Returning a root `LWatch` from an `autoWatch: true` `LView` / `LScopedView` / `LAsyncView`.
+- `avoid_unscoped_overlay` — Raw `showDialog` / `showModalBottomSheet` inside Levit Flutter widgets without `LScope.capture` (prefer `showLevitDialog` / `showLevitModalBottomSheet`).

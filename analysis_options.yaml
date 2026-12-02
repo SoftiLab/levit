@@ -12,6 +12,12 @@ linter:
   rules:
     # Workspace rules
     void_checks: true
+    # Syntactic doc rules (safe under unresolved-import source-only analysis /
+    # CodeFactor). Resolution-dependent doc reference and public API doc checks
+    # are enforced with resolved imports by `scripts/check_docs.dart`.
+    dangling_library_doc_comments: true
+    missing_code_block_language_in_doc_comment: true
+    unintended_html_in_doc_comment: true
 
     # CodeFactor default Dart rules (minus unsafe_html, removed in Dart 3.7).
     avoid_empty_else: true

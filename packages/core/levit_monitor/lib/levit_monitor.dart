@@ -7,13 +7,13 @@
 /// [LevitWebSocketTransport], [LevitMultiTransport]; see
 /// `package:levit_monitor/levit_monitor_io.dart` for `LevitFileTransport`).
 ///
-/// Monitoring does not enable auto-linking; call `Levit.enableAutoLinking()`
-/// explicitly during application bootstrap. `levit_monitor` is intentionally
-/// independent of `levit_dart` — bridge task events through
+/// Auto-linking is enabled by default in `levit_dart_core`; attaching
+/// monitoring preserves the application's auto-linking preference (including
+/// an explicit `Levit.disableAutoLinking()` opt-out). `levit_monitor` is
+/// intentionally independent of `levit_dart` — bridge task events through
 /// [LevitMonitor.emitCustomEvent] at the application boundary.
 ///
 /// ```dart
-/// Levit.enableAutoLinking();
 /// await LevitMonitor.attach(
 ///   transport: LevitConsoleTransport(minLevel: LevitLogLevel.info),
 /// );

@@ -1,42 +1,45 @@
 import 'package:levit_reactive/levit_reactive.dart';
 
-void main() {
-  // 1. Create a reactive variable
+Future<void> main() async {
+  // 1. Create a reactive variable.
   final count = 0.lx;
 
-  // 2. Create a computed value
-  final doubleCount = (() => count.value * 2).lx;
+  // 2. Create a derived computed value.
+  final doubleCount = LxComputed(() => count() * 2);
 
-  // 3. Watch for changes
+  // 3. Observe synchronous changes.
   void listener() {
-    print('Count: ${count.value}, Double: ${doubleCount.value}');
+    print('Count: ${count()}, Double: ${doubleCount()}');
   }
 
   doubleCount.addListener(listener);
 
-  // 4. Update value
+  // 4. Update state.
   print('Incrementing...');
   count.value++; // Prints: Count: 1, Double: 2
 
   print('Incrementing again...');
   count.value++; // Prints: Count: 2, Double: 4
 
-  // 5. Build an async computation
-  final asyncValue = (() async {
-    await Future.delayed(Duration(milliseconds: 100));
-    return count.value * 10 + doubleCount.value;
-  }).lx;
-
-  // Listen to async status
-  asyncValue.addListener(() {
-    print('Async Status: ${asyncValue.status}');
+  // 5. Build an async computation (read dependencies before awaiting).
+  final asyncValue = LxComputed.async(() async {
+    final current = count();
+    final doubled = doubleCount();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    return current * 10 + doubled;
   });
 
-  // Trigger async update
-  count.value++;
-  print('count: ${count.value}');
+  // Wait for the initial async computation, then trigger an update.
+  final initial = await asyncValue.wait;
+  print('Initial async result: $initial');
 
-  // Cleanup
+  count.value++;
+  final updated = await asyncValue.wait;
+  print('Updated async result: $updated (status: ${asyncValue.status})');
+
+  // 6. Explicitly close owned reactives in reverse dependency order.
   doubleCount.removeListener(listener);
-  count.close();
+  await asyncValue.close();
+  await doubleCount.close();
+  await count.close();
 }

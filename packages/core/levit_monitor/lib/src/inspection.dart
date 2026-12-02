@@ -5,7 +5,18 @@ part of 'monitor_library.dart';
 /// IDs are opaque and can be passed back as an anchor for either direction.
 /// {@category SPI}
 extension LevitDependencyInspection on LevitStateSnapshot {
-  /// Searches live nodes or lists neighbors of [anchor], filtered by [query].
+  /// Searches live nodes or lists one-hop neighbors of [anchor], filtered by
+  /// [query] and capped at [limit] returned nodes.
+  ///
+  /// Returns a JSON-ready map containing `'viewSubscriptionsAvailable'`,
+  /// `'reactiveDetailsAvailable'`, `'total'`, `'nodes'` (each with `'id'`,
+  /// `'kind'`, `'name'`, optional `'reactiveId'`, plus `'relation'` in
+  /// `{'owns', 'observes', 'reads'}` and `'direction'` in
+  /// `{'outgoing', 'incoming'}` when [anchor] is provided), and optional
+  /// `'anchor'`.
+  ///
+  /// Throws a [StateError] if [anchor] does not match a known node in this
+  /// snapshot.
   Map<String, dynamic> inspectDependencies({
     String? anchor,
     String query = '',
@@ -167,7 +178,18 @@ final class LevitWatchList {
   /// Watches in creation order, including ended watches.
   Iterable<LevitConditionalWatch> get watches => _rules.values;
 
-  /// Arms an instance watch on subsequent scalar changes.
+  /// Arms an instance watch on subsequent scalar changes for [reactiveId].
+  ///
+  /// Supported [operator] values are `'=='`, `'!='`, `'<'`, `'<='`, `'>'`, and
+  /// `'>='`. Each watch retains up to 50 matching hits (with overflow counted
+  /// in `droppedHits`) and up to 5 surrounding context summaries per hit.
+  ///
+  /// Throws:
+  /// - [StateError] if `!snapshot.supportsInspection`, if [reactiveId] is
+  ///   missing or sensitive, or if 32 watches are already registered.
+  /// - [FormatException] if [operator] is unsupported, [operand] is not a
+  ///   JSON scalar ([isLevitScalar]), or an ordering operator is paired with a
+  ///   non-numeric [operand].
   LevitConditionalWatch create(LevitStateSnapshot snapshot, int reactiveId,
       String operator, Object? operand) {
     if (!snapshot.supportsInspection) {
@@ -192,11 +214,13 @@ final class LevitWatchList {
     return rule;
   }
 
-  /// Finds a watch or throws when its ID is unknown.
+  /// Finds a watch by [id], throwing [StateError] when unknown.
   LevitConditionalWatch get(int id) =>
       _rules[id] ?? (throw StateError('Unknown watch $id.'));
 
-  /// Removes a watch and its retained history.
+  /// Removes watch [id] and its retained history.
+  ///
+  /// Throws [StateError] if [id] is unknown.
   void remove(int id) {
     get(id);
     _rules.remove(id);

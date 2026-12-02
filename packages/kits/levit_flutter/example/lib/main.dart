@@ -168,21 +168,34 @@ class CircleController extends LevitController
     canvasSize = size;
   }
 
-  /// Pauses or resumes the simulation loops.
+  static const _simulationLoopIds = ['spawn', 'path', 'shrink'];
+
+  /// Pauses or resumes the simulation loops individually so user pause state
+  /// remains separate from app lifecycle bulk pause/resume.
   void toggleSimulation() {
     isSimulationPaused.value = !isSimulationPaused.value;
-    if (isSimulationPaused.value) {
-      loopEngine.pauseAllServices();
-    } else {
-      loopEngine.resumeAllServices();
+    for (final id in _simulationLoopIds) {
+      if (isSimulationPaused.value) {
+        loopEngine.pauseService(id);
+      } else {
+        loopEngine.resumeService(id);
+      }
     }
   }
 
-  /// Resumes all loop services unless the simulation is manually paused.
-  void resumeAllServices({bool force = false}) {
-    // Manual pause state takes precedence over lifecycle-driven resume.
-    if (isSimulationPaused.value) return;
-    loopEngine.resumeAllServices(force: force);
+  /// Disposes and clears all active circles and their selection state.
+  void clearCircles() {
+    for (final circle in circles) {
+      circle.dispose();
+    }
+    selectedIds.clear();
+    circles.clear();
+  }
+
+  @override
+  void onClose() {
+    clearCircles();
+    super.onClose();
   }
 }
 
@@ -248,7 +261,7 @@ class CircleCanvasPage extends LScopedView<CircleController> {
           ),
           IconButton(
             icon: const Icon(Icons.refresh),
-            onPressed: () => controller.circles.clear(),
+            onPressed: controller.clearCircles,
           ),
         ],
       ),

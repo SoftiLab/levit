@@ -7,6 +7,15 @@ part of 'monitor_library.dart';
 /// It acts as the bridge between internal state transitions and the external
 /// [LevitTransport].
 ///
+/// ```dart
+/// final middleware = LevitMonitorMiddleware(
+///   transport: LevitConsoleTransport(),
+///   historyCapacity: 200,
+/// )..enable();
+/// // Later:
+/// await middleware.close();
+/// ```
+///
 /// {@category SPI}
 class LevitMonitorMiddleware
     implements
@@ -149,10 +158,11 @@ class LevitMonitorMiddleware
 
   /// Serializes replacing [transport] and/or updating [includeStackTrace].
   ///
-  /// Flushes and closes the previous transport, re-subscribes to `onConnect`,
-  /// emits a reconnect snapshot to the new transport, and throws
-  /// [LevitMonitorException] if any delivery or cleanup step failed. Throws a
-  /// [StateError] if already closed.
+  /// Returns without closing or replacing when [transport] is `null` or
+  /// identical to the current transport. Otherwise flushes and closes the
+  /// previous transport, re-subscribes to `onConnect`, emits a reconnect
+  /// snapshot to the new transport, and throws [LevitMonitorException] if any
+  /// delivery or cleanup step failed. Throws a [StateError] if already closed.
   Future<void> updateTransport({
     LevitTransport? transport,
     bool? includeStackTrace,
@@ -262,7 +272,11 @@ class LevitMonitorMiddleware
     });
   }
 
-  /// Awaits queued sends and the transport's own flush. Failures are observable.
+  /// Awaits queued sends and the transport's own flush.
+  ///
+  /// Throws [LevitMonitorException] if any delivery, serialization, or
+  /// transport failures have been recorded (up to 32 retained failures;
+  /// retained failures persist across subsequent [flush] and [close] calls).
   Future<void> flush() async {
     await _transition;
     await _flushQueue();
@@ -619,7 +633,12 @@ class LevitMonitorMiddleware
     };
   }
 
-  /// Stops event admission, drains queued delivery, then releases transports.
+  /// Stops event admission, drains queued delivery, cancels internal
+  /// subscriptions, and releases transports.
+  ///
+  /// Idempotent: subsequent calls return the same completion [Future]. Throws
+  /// [LevitMonitorException] if any recorded delivery, subscription, or close
+  /// failures exist.
   Future<void> close() {
     if (_closeFuture != null) return _closeFuture!;
     disable();

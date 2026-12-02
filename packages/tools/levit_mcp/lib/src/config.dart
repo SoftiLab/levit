@@ -183,8 +183,14 @@ final class LevitMcpConfig {
   /// Token precedence is `--token` > `environment['LEVIT_MCP_TOKEN']` >
   /// auto-generated 128-bit hex token via [generateAuthToken] using [random].
   ///
+  /// Each `--allow-web-origin` value is validated and normalized via
+  /// [LevitRelaySecurity.normalizeOrigin] (must be an `http` or `https` origin
+  /// with no path, query, or fragment; scheme/host are lowercased and default
+  /// ports stripped).
+  ///
   /// Returns `null` when `--help` is passed. Throws [FormatException] (or
-  /// `ArgParserException`) for invalid numeric values or unknown options.
+  /// `ArgParserException`) for invalid numeric values, invalid origins, or
+  /// unknown options.
   static LevitMcpConfig? parseArgs(
     List<String> args, {
     Map<String, String> environment = const {},

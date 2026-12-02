@@ -5,13 +5,21 @@ part of '../levit_flutter_core.dart';
 /// [LScopedView] creates a new [LScope] for its subtree, registers dependencies
 /// via [configure] / [onConfigureScope], resolves [T] inside that scope, and
 /// renders [buildView] / [builder] (wrapped in [LWatch] when [autoWatch] is
-/// `true`). When the widget is unmounted, the scope and all its dependencies
-/// are disposed. Changing [args] recreates the internal [LScope] and re-runs
-/// [onConfigureScope].
+/// `true`; still bridging the internal [LScope] via [LScope.runBridged] when
+/// `false`). When the widget is unmounted, the scope and all its dependencies
+/// are disposed. Changing [args] or [scopeName] disposes and recreates the
+/// internal [LScope] and re-runs [onConfigureScope]. Errors thrown by
+/// [configure] / [onConfigureScope] render [LScope]'s default error fallback
+/// (use [LScope] + [LView] if you need custom `loading`, `error`, or
+/// `lifecycle` handling). As with [LView], a `null` resolved value for
+/// nullable `T` is treated as "not found".
 ///
 /// Subclassing with [onConfigureScope] is a first-class pattern alongside
 /// [LScopedView.put]. With [autoWatch] `true` (default), read reactives directly
 /// in [buildView]; do not wrap the entire return in [LWatch].
+///
+/// **See also:** [LScope] for scope ownership without coupling to a view, and
+/// [LView] for consuming an already-registered dependency.
 ///
 /// ```dart
 /// LScopedView<ProfileController>.put(
@@ -29,7 +37,8 @@ class LScopedView<T> extends LView<T> {
   ///
   /// When omitted, Levit generates a unique name from this widget's runtime
   /// type (so subclasses like `HomePage` appear in diagnostics) and state
-  /// identity. Set [scopeName] only when you want a stable label.
+  /// identity. Set [scopeName] only when you want a stable label; changing
+  /// [scopeName] while mounted disposes and recreates the internal [LScope].
   final String? scopeName;
 
   /// Creates a scoped view that owns a child [LScope] and resolves [T].
@@ -48,7 +57,20 @@ class LScopedView<T> extends LView<T> {
   ///
   /// Note: [localOnly] defaults to `false`, so this inherits an ancestor
   /// instance of [state] unless `localOnly: true` is passed to create/reuse an
-  /// instance exclusively inside this widget's new child scope.
+  /// instance exclusively inside this widget's new child scope. Pass
+  /// `[state, localOnly]` in [args] if either input can change across parent
+  /// rebuilds.
+  ///
+  /// ```dart
+  /// LScopedView.store(
+  ///   counterStore,
+  ///   localOnly: true,
+  ///   configure: (scope) => scope.applyOverrides([
+  ///     counterStore.overrideWith((ref) => ref.own(10.lx)),
+  ///   ]),
+  ///   builder: (context, count) => Text('${count()}'),
+  /// );
+  /// ```
   factory LScopedView.store(
     LevitStore<T> state, {
     Key? key,

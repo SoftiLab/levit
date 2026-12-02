@@ -30,10 +30,6 @@ scripts:
       dart run scripts/check_source_lints.dart
     description: Run type-aware analysis and check for new source-only Dart lints
 
-  analyse:
-    run: dart run melos run analyze --no-select
-    description: Run the same Dart analysis as CI
-
   test:
     run: dart test
     description: Run pure Dart tests

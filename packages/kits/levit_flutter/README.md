@@ -19,10 +19,10 @@ strictly opt-in.
 
 | Entry point | Provides |
 | :-- | :-- |
-| `package:levit_flutter/levit_flutter.dart` | Scopes, controllers, stores, reactive state, `lx*` shorthands (`lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`, `lxValueListenable`), `LevitTasksMixin`, `LevitReactiveTasksMixin`, and `LevitRetryPolicy`. Adds scope widgets, reactive views and builders, scoped overlays, `asValueListenable()`, and `LevitAppLifecycleMixin`. |
+| `package:levit_flutter/levit_flutter.dart` | Scopes, controllers, stores, reactive state, `lx*` shorthands (`lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`, `lxValueListenable`), `LevitTasksMixin`, `LevitReactiveTasksMixin`, `LevitRetryPolicy`, and task outcome/cancellation/exception types (`LevitTaskResult`, `LevitTaskCancellationKind`, `LevitTaskCancelledException`, `LevitTaskConflictException`, `LevitTaskDroppedException`, `LevitTaskSupersededException`, `LevitTaskQueueFullException`). Adds scope widgets, reactive views and builders, scoped overlays, `asValueListenable()`, and `LevitAppLifecycleMixin`. |
 | `package:levit_flutter/utilities.dart` | Keyed queries (`lxAsyncMap`, `LevitAsyncMap`, `LevitAsyncMapEntry`), managed loops (`LevitLoopEngine`, `LevitLoopService`, `LevitLoopMixin`), and timers (`LevitTimeMixin`, `LevitCountdown`). Includes `LevitLoopLifecycleMixin` for pausing and resuming loops with the app. |
 | `package:levit_flutter/tasks.dart` | Standalone `LevitTaskEngine`, groups, isolates, caching, middleware, telemetry, and history (`LevitTaskTracker`, `LevitTaskExecutionSummary`). |
-| `package:levit_flutter/levit_testing.dart` | Default kit plus `LevitTestScope` for isolated overrides, async tracking, and awaited teardown. The harness initializes the Flutter disposal adapter. |
+| `package:levit_flutter/levit_testing.dart` | Default kit plus `LevitTestScope` and `closeScopeLifecycleInTest` for isolated overrides, async tracking, and awaited teardown inside `testWidgets`. The harness initializes the Flutter disposal adapter. |
 
 ## Getting Started
 

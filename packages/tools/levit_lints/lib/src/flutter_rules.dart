@@ -27,7 +27,11 @@ part of 'rules.dart';
 /// );
 /// ```
 ///
-/// Suppress with `// ignore: levit_lints/avoid_redundant_outer_lwatch`.
+/// **Behavior & limits:** Inspects `builder` callbacks and `buildView`
+/// overrides on Levit auto-watch views, reporting only when every direct return
+/// expression constructs an `LWatch` and `autoWatch` is not disabled in
+/// arguments or constructor super-initializers. Suppress with
+/// `// ignore: levit_lints/avoid_redundant_outer_lwatch`.
 ///
 /// {@category Flutter Rules}
 class AvoidRedundantOuterLWatch extends AnalysisRule {
@@ -160,7 +164,12 @@ class _RedundantOuterLWatchVisitor extends SimpleAstVisitor<void> {
 /// );
 /// ```
 ///
-/// Suppress with `// ignore: levit_lints/avoid_unscoped_overlay`.
+/// **Behavior & limits:** Triggers only inside Flutter `Widget`/`State` classes
+/// within libraries importing `levit_flutter` or `levit_flutter_core`. Checks
+/// for `LScope.capture` inside the `builder` argument or a local variable
+/// directly returned by `builder`; helper functions outside the enclosing block
+/// are not traced. Suppress with
+/// `// ignore: levit_lints/avoid_unscoped_overlay`.
 ///
 /// {@category Flutter Rules}
 class AvoidUnscopedOverlay extends AnalysisRule {

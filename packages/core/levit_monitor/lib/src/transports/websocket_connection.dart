@@ -1,10 +1,15 @@
+/// @docImport '../../levit_monitor.dart';
+library;
+
 /// Platform-neutral WebSocket connection interface used by
-/// `LevitWebSocketTransport`.
+/// [LevitWebSocketTransport].
 ///
 /// Built-in connectors use `dart:io` on VM/mobile/desktop and `dart:js_interop`
 /// on web/Wasm without external package dependencies. Implement this interface
 /// to inject a custom socket or test double via
-/// `LevitWebSocketTransport.connect(..., connectionBuilder: ...)`.
+/// [LevitWebSocketTransport.connect] (`connectionBuilder:`).
+///
+/// {@category Middleware & Monitoring}
 abstract interface class LevitWebSocketConnection {
   /// Stream of incoming frames (typically JSON acknowledgement strings).
   Stream<Object?> get stream;

@@ -26,6 +26,13 @@ import '../../levit_monitor.dart';
 /// {@category Middleware & Monitoring}
 class LevitFileTransport extends LevitTransport {
   final File _file;
+
+  /// Optional maximum cumulative file size in UTF-8 bytes.
+  ///
+  /// Initialized from the existing file length when the transport opens.
+  /// Events whose serialized line would exceed this cap are dropped and
+  /// counted in [droppedEvents], while smaller subsequent events that fit
+  /// within the remaining budget are still appended.
   final int? maxBytes;
   late final IOSink _sink;
   late final Future<void> _sinkDone;
@@ -36,9 +43,13 @@ class LevitFileTransport extends LevitTransport {
 
   /// Creates a [LevitFileTransport] opening [filePath] in [FileMode.append].
   ///
-  /// Throws a [FileSystemException] if [filePath] is a symbolic link.
-  /// When [maxBytes] is provided, events that would exceed the byte budget are
-  /// dropped and counted in [droppedEvents].
+  /// Throws a [RangeError] if [maxBytes] is provided and `< 1`, or a
+  /// [FileSystemException] if [filePath] is a symbolic link at construction
+  /// time. When [maxBytes] is provided, the cumulative file size (existing
+  /// bytes on disk plus newly appended UTF-8 bytes) is capped at [maxBytes];
+  /// events that would exceed the remaining budget are dropped and counted in
+  /// [droppedEvents] while smaller subsequent events that fit are still
+  /// appended.
   LevitFileTransport(String filePath, {this.maxBytes})
       : _file = File(filePath) {
     if (maxBytes != null && maxBytes! < 1) {
@@ -96,6 +107,10 @@ class LevitFileTransport extends LevitTransport {
     }
   }
 
+  /// Flushes pending writes and closes the underlying file sink.
+  ///
+  /// Idempotent: subsequent calls return the same completion [Future]. Throws
+  /// [LevitMonitorException] if any write, flush, or close IO errors occurred.
   @override
   Future<void> close() => _closing ??= () async {
         final errors = <AsyncError>[];

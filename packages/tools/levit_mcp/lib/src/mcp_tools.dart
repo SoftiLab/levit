@@ -9,8 +9,13 @@ import 'package:levit_monitor/spi.dart';
 import 'diagnostics.dart';
 import 'session_store.dart';
 
-/// MCP protocol server exposing read-only Levit runtime inspection tools and
-/// session snapshot resources over a [StreamChannel].
+/// MCP protocol server exposing app-read-only Levit runtime inspection tools,
+/// inspector-local conditional watches, and session snapshot resources over a
+/// [StreamChannel].
+///
+/// Inspection tools never mutate the monitored application. Watch management
+/// tools (`create_watch`, `remove_watch`) mutate only in-memory watch entries
+/// retained inside this MCP server process.
 ///
 /// Exposes these runtime queries plus inspector-local watches:
 /// - `inspect_dependencies`: Search or navigate current one-hop relationships.
@@ -18,7 +23,8 @@ import 'session_store.dart';
 ///   instance-bound scalar comparisons in the inspector.
 /// - `list_sessions`: Active and recently disconnected sessions.
 /// - `inspect_scope_tree`: Live DI scope hierarchy, registrations, and cleanup
-///   state.
+///   state (disconnected or cyclic parent chains are surfaced as fallback roots
+///   without infinite recursion).
 /// - `inspect_reactive_graph`: Redacted reactive variables, `LxComputed`
 ///   dependency edges, and listener counts.
 /// - `query_timeline`: Filtered bounded event history with drop accounting.
@@ -53,7 +59,7 @@ final class LevitMcpProtocolServer extends MCPServer
   /// - [store]: Multi-session telemetry store backing all tool and resource
   ///   queries.
   /// - [maxTaskTreeDepth]: Maximum recursion depth returned by
-  ///   `inspect_task_tree` (defaults to `16`).
+  ///   `inspect_task_tree` (defaults to `16`; throws [RangeError] if `< 1`).
   /// - [version]: Server implementation version advertised during the MCP
   ///   handshake (defaults to `'0.1.0'`).
   LevitMcpProtocolServer(
@@ -64,9 +70,11 @@ final class LevitMcpProtocolServer extends MCPServer
   }) : super.fromStreamChannel(
          implementation: Implementation(name: 'levit_mcp', version: version),
          instructions:
-             'Read-only live runtime inspector for Levit Dart/Flutter apps. '
-             'Start with list_sessions, then inspect scopes, reactive graphs, '
-             'timelines, task trees, or run diagnose_runtime.',
+             'Live runtime inspector for Levit Dart/Flutter apps (app-read-only; '
+             'watches are inspector-local). Start with list_sessions, then use '
+             'inspect_scope_tree, inspect_reactive_graph, inspect_dependencies, '
+             'query_timeline, inspect_task_tree, diagnose_runtime, or '
+             'create_watch/list_watches/get_watch_hits/remove_watch.',
        ) {
     if (maxTaskTreeDepth < 1) {
       throw RangeError.value(maxTaskTreeDepth, 'maxTaskTreeDepth');
@@ -213,9 +221,12 @@ final class LevitMcpProtocolServer extends MCPServer
               description: 'Optional exact ownerPath filter.',
             ),
             'maxDepth': Schema.int(
-              description: 'Maximum nesting depth to include (default: 8).',
+              description:
+                  'Maximum nesting depth to include '
+                  '(default: ${maxTaskTreeDepth < 8 ? maxTaskTreeDepth : 8}, '
+                  'max: $maxTaskTreeDepth).',
               minimum: 1,
-              maximum: 16,
+              maximum: maxTaskTreeDepth,
             ),
           },
         ),

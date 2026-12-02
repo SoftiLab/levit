@@ -24,8 +24,6 @@ This package owns:
 Dependency injection lives in `levit_scope`; Flutter bindings live in
 `levit_flutter_core` and `levit_flutter`.
 
-Use `source.isSuccess` or `status is LxSuccess<T>` for the current result. Use `hasLastValue` to render retained data, including null. A boolean `LxWorker.watchValue(source, true, callback)` runs for each matching notification, including `refresh()`.
-
 ## Getting Started
 
 ```yaml
@@ -95,6 +93,9 @@ final worker = LxWorker.withContext(query, (value, context) async {
 });
 ```
 
+A boolean `LxWorker.watchValue(source, true, callback)` runs for each matching
+notification, including `refresh()`.
+
 ## Re-Bindable Streams & Retained Statuses
 
 `LxStreamCompletionPolicy.close` is the default. Choose `retain` when a
@@ -108,8 +109,10 @@ final updates = LxStream<int>.idle(
 updates.restartDeferred(() => repository.watchUpdates());
 ```
 
-`LxStatus.hasLastValue` distinguishes absent data from a successful `null`.
-Use `LxWaiting<T>.fromPrevious(status)`, `LxError<T>.fromPrevious(error, stack, status)`,
+Use `source.isSuccess` or `status is LxSuccess<T>` for the current result.
+`LxStatus.hasLastValue` distinguishes absent data from a successful `null`,
+letting UI render retained data including `null`. Use
+`LxWaiting<T>.fromPrevious(status)`, `LxError<T>.fromPrevious(error, stack, status)`,
 or `.retained(value)` to preserve nullable prior data (future, stream, and
 async computed transitions do this automatically).
 
@@ -134,8 +137,9 @@ eviction, import `LevitAsyncMap` from your kit’s `utilities.dart`.
   notification and admission immediately, drains admitted work and
   subscriptions, and aggregates cleanup failures into `LxCleanupException`.
   Disposal middleware cannot block cleanup.
-- **Cancellation vs. drain:** `LxAsyncResource.requestCancel()` signals
-  cancellation; `drain()` awaits completion.
+- **Cancellation vs. drain:** `LxAsyncResource.requestCancel()` (imported from
+  `package:levit_reactive/spi.dart`) signals cancellation; `drain()` awaits
+  completion.
 - **Middleware (token-based):** Register reactive observers with a stable token
   for idempotent replacement and explicit teardown:
 
@@ -154,9 +158,10 @@ void teardown() {
 ```
 
 - **Opt-in diagnostics:** Worker statistics default off (`Lx.enableWatchMonitoring`).
-  Implement `LevitReactiveMetadataObserver` to observe name, owner, and
-  sensitivity updates; mark `isSensitive: true` at construction to redact
-  initial creation events.
+  Implement `LevitReactiveMetadataObserver` (imported from
+  `package:levit_reactive/spi.dart`) to observe name, owner, and sensitivity
+  updates; mark `isSensitive: true` at construction to redact initial creation
+  events.
 
 ## Design Principles
 

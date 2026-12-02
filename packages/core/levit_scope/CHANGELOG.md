@@ -4,7 +4,7 @@
 - **Breaking:** Factory registrations are no longer implicitly permanent; pass `permanent: true` when needed and await `releaseFactoryInstance(instance)` for early release.
 - **Breaking:** `delete`, `reset`, and `releaseFactoryInstance` reject self-disposal with `StateError` instead of deadlocking.
 - Add `scope.runInitialization` to admit external setup work, drain it on closure, and guard against self-disposal.
-- Add `scope.applyOverrides([...])` for scoped override installation and ensure `findOrNull` / `findOrNullAsync` return `null` only for missing registrations while propagating builder/type errors.
+- Ensure `findOrNull` / `findOrNullAsync` return `null` only for missing registrations while propagating builder, type, and `StateError` failures.
 - Add `scope.describe()` immutable inspection snapshots and `LevitScopeProgressObserver` middleware hook for pending initialization and cleanup progress.
 
 ## 0.0.12

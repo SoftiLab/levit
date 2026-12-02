@@ -1,5 +1,14 @@
 dartdoc:
   showUndocumentedCategories: true
+  errors:
+    - broken-link
+    - unresolved-doc-reference
+    - ambiguous-reexport
+    - missing-code-block-language
+    - unknown-directive
+  linkToSource:
+    root: '.'
+    uriTemplate: 'https://github.com/softilab/levit/blob/main/packages/core/levit_flutter_core/%f%#L%l%'
   categories:
     "Flutter Widgets & Interop": {}
     "Scopes & DI": {}

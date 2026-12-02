@@ -163,10 +163,21 @@ class _RouteBindingState extends State<_RouteBinding> {
 /// [LRouteScope] keeps the underlying dependency scope widget-tree-bound, but
 /// also binds that scope to the current [ModalRoute]. When the route identity
 /// changes, the local scope is recreated. Descendants can observe the current
-/// route visibility through [visibilityOf].
+/// route visibility ([LRouteVisibility.current], [LRouteVisibility.covered],
+/// or [LRouteVisibility.inactive]) through [visibilityOf].
 ///
-/// This is useful when route lifetime, not just subtree lifetime, is the
-/// meaningful ownership boundary.
+/// **Visibility update timing:** Updates observed during
+/// `didChangeDependencies` while [SchedulerPhase.persistentCallbacks] is active
+/// (when the visibility signal already has listeners) are deferred to a
+/// post-frame callback so reactive listeners are never notified mid-build.
+/// Route animation status transitions update synchronously.
+///
+/// ```dart
+/// LRouteScope(
+///   configure: (scope) => scope.put(() => DetailsController()),
+///   child: const DetailsPage(),
+/// )
+/// ```
 ///
 /// {@category Flutter Widgets & Interop}
 class LRouteScope extends StatelessWidget {
@@ -289,17 +300,24 @@ class LRouteScope extends StatelessWidget {
   /// or `null` if no route scope ancestor exists.
   ///
   /// Observe this with [LBuilder] or [LWatch] when route visibility matters.
-  /// Set [listen] to `true` to rebuild if the route scope instance changes.
-  /// The route widget owns the signal and closes it when unmounted.
+  /// The same [LxReactive] signal instance is preserved across scope
+  /// replacements (with its `ownerId` rebound to the new scope) and closed when
+  /// the route widget unmounts. Set [listen] to `true` only to rebuild if the
+  /// enclosing route scope provider itself changes.
   static LxReactive<LRouteVisibility>? visibilityOf(
     BuildContext context, {
     bool listen = false,
   }) =>
       _RouteScopeProvider.of(context, listen: listen)?.visibility;
 
-  /// Snapshot visibility for the nearest [LRouteScope] or [LAsyncRouteScope].
+  /// Current [LRouteVisibility] value for the nearest [LRouteScope] or
+  /// [LAsyncRouteScope], returning [LRouteVisibility.inactive] if none exists.
   ///
-  /// Returns [LRouteVisibility.inactive] if no route scope ancestor exists.
+  /// **Note on [listen]:** Setting `listen: true` subscribes the widget only to
+  /// changes in the ancestor route-scope provider identity—**not** to
+  /// [LRouteVisibility] value transitions. To rebuild on visibility changes,
+  /// call [visibilityValueOf] inside [LWatch] or observe [visibilityOf] with
+  /// [LBuilder].
   static LRouteVisibility visibilityValueOf(
     BuildContext context, {
     bool listen = false,
@@ -333,7 +351,20 @@ class LRouteScope extends StatelessWidget {
 ///
 /// [LAsyncRouteScope] keeps async dependency initialization widget-tree-bound,
 /// but resets that local scope when the current [ModalRoute] identity changes.
-/// Descendants can observe the current route visibility through [visibilityOf].
+/// Descendants can observe the current route visibility through [visibilityOf]
+/// (with the same post-frame update deferral and signal reuse as
+/// [LRouteScope]).
+///
+/// ```dart
+/// LAsyncRouteScope(
+///   configure: (scope) async {
+///     scope.lazyPutAsync(() => SessionService.load());
+///     await scope.findAsync<SessionService>();
+///   },
+///   loading: (_) => const CircularProgressIndicator(),
+///   child: const SessionPage(),
+/// )
+/// ```
 ///
 /// {@category Flutter Widgets & Interop}
 class LAsyncRouteScope extends StatelessWidget {
@@ -373,22 +404,25 @@ class LAsyncRouteScope extends StatelessWidget {
     this.args,
   });
 
-  /// The [ModalRoute] currently bound to the nearest [LAsyncRouteScope] or
-  /// [LRouteScope].
+  /// Delegates to [LRouteScope.routeOf] (`listen: true` subscribes to bound
+  /// route changes; returns `null` when no route scope ancestor exists).
   static ModalRoute<dynamic>? routeOf(
     BuildContext context, {
     bool listen = false,
   }) =>
       LRouteScope.routeOf(context, listen: listen);
 
-  /// Reactive visibility for the nearest [LAsyncRouteScope] or [LRouteScope].
+  /// Delegates to [LRouteScope.visibilityOf] (returns `null` when no route
+  /// scope ancestor exists).
   static LxReactive<LRouteVisibility>? visibilityOf(
     BuildContext context, {
     bool listen = false,
   }) =>
       LRouteScope.visibilityOf(context, listen: listen);
 
-  /// Snapshot visibility for the nearest [LAsyncRouteScope] or [LRouteScope].
+  /// Delegates to [LRouteScope.visibilityValueOf] (returns
+  /// [LRouteVisibility.inactive] when absent; [listen] tracks provider
+  /// identity, not visibility transitions).
   static LRouteVisibility visibilityValueOf(
     BuildContext context, {
     bool listen = false,

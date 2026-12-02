@@ -23,7 +23,6 @@
 /// import 'package:levit_flutter/levit_flutter.dart';
 ///
 /// void main() {
-///   Levit.enableAutoLinking();
 ///   runApp(
 ///     LScopedView<CounterController>.put(
 ///       () => CounterController(),

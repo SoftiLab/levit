@@ -4,12 +4,21 @@ part of '../levit_flutter_core.dart';
 ///
 /// [LWatch] tracks which [LxReadable] values are accessed during each execution
 /// of [builder] (dynamically reconciling conditional reads) and automatically
-/// triggers a rebuild when any tracked source notifies. Wrap reads in
+/// triggers a rebuild when any tracked source notifies. Unchanged subscriptions
+/// are preserved across `1 <-> N` dependency transitions without detaching and
+/// re-attaching (preventing async recomputation churn), recreated wrapper
+/// reactives sharing `(runtimeType, ownerId, name)` are stabilized, and the
+/// nearest [LScope] is bridged synchronously during [builder]. Wrap reads in
 /// [Levit.untracked] to read without subscribing.
 ///
 /// When inside an [LView] or [LScopedView] with `autoWatch: true` (default),
 /// do not wrap the entire return tree in an outer [LWatch]; use nested [LWatch]
 /// only for narrower partial rebuilds.
+///
+/// **See also:**
+/// - [LBuilder] to observe a single explicit [LxReadable] without proxy tracking.
+/// - [LSelectorBuilder] to derive and observe a local computed projection.
+/// - [LView] / [LScopedView] to resolve dependencies and watch a view subtree.
 ///
 /// ```dart
 /// LWatch(() {
@@ -22,7 +31,8 @@ class LWatch extends Widget {
   /// The builder function used to generate the widget tree.
   final Widget Function() builder;
 
-  /// A debug label used for profiling and logging.
+  /// Optional debug label printed on rebuilds in debug mode (`assert`) and
+  /// attached to monitor listener contexts for profiling.
   final String? debugLabel;
 
   final Type? _viewType;

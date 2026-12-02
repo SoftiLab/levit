@@ -25,8 +25,10 @@
 /// * [LSelectorBuilder]: Build from a local derived value for a small subtree.
 /// * [LStatusBuilder]: Render waiting, error, and success states for
 ///   [LxStatus].
-/// * [LevitValueListenable] (`asValueListenable()`): Borrowing [ValueListenable]
-///   adapter for Flutter APIs.
+/// * [LevitValueListenable] (`asValueListenable()` and `lxValueListenable(...)`):
+///   Borrowing [ValueListenable] adapter for Flutter APIs.
+/// * [LevitFlutter]: Idempotent Flutter binding initialization (registers
+///   automatic `ChangeNotifier` disposal with `own(...)`).
 library;
 
 import 'dart:async';

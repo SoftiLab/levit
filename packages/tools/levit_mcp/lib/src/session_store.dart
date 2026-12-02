@@ -70,7 +70,8 @@ final class LevitMcpSession {
 
   /// Records an error payload into the bounded FIFO error ring.
   ///
-  /// Evicts the oldest entry when [maxRecentErrors] is already reached.
+  /// No-op when [maxRecentErrors] `<= 0`. Otherwise evicts the oldest entry
+  /// when [maxRecentErrors] is already reached.
   void recordError(Map<String, dynamic> errorSummary) {
     if (maxRecentErrors <= 0) return;
     if (_recentErrors.length == maxRecentErrors) {
@@ -222,6 +223,14 @@ final class LevitSessionStore {
 
   /// Applies an incoming [envelope] to [sessionId], opening or reactivating
   /// the session automatically.
+  ///
+  /// Validation runs before committing a new session or evicting a
+  /// disconnected session, so malformed envelopes leave the store unchanged.
+  /// Non-snapshot envelopes with an integer `seq <= snapshot.lastSeq` are
+  /// ignored as duplicates (while `seq: 0` is accepted on fresh sessions whose
+  /// initial `lastSeq` is `-1`). Snapshot and `reactive_metadata` envelopes
+  /// marking a reactive as `isSensitive: true` retroactively scrub matching
+  /// entries in [LevitMcpSession.recentErrors].
   ///
   /// Increments [LevitMcpSession.eventCount], updates
   /// [LevitMcpSession.lastActivityAt], and records `'reactive_error'` events as

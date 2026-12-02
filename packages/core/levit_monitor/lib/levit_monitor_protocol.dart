@@ -1,14 +1,21 @@
 /// Platform-independent, immutable wire format for the local Levit inspector.
+///
+/// Exports [LevitEventEnvelope] (deeply frozen JSON wire payloads) and
+/// [isLevitScalar] (lossless JSON scalar classification).
 library;
 
 import 'dart:convert';
 import 'dart:collection';
 
-/// A JSON-only envelope. No live reactive, dependency or application object is
-/// retained. Redaction must happen before construction, at the producer boundary.
+/// A deeply immutable JSON-only envelope. No live reactive, dependency, or
+/// application object is retained. Redaction must happen before construction,
+/// at the producer boundary.
 ///
-/// Rejects cyclic structures ([JsonCyclicError]) and non-finite numbers or
-/// non-JSON values (`JsonUnsupportedObjectError`).
+/// Rejects cyclic structures ([JsonCyclicError]), nesting deeper than 64
+/// levels ([FormatException]), non-finite numbers (`NaN` / `Infinity`), and
+/// non-JSON values or non-`String` map keys ([JsonUnsupportedObjectError]).
+/// Custom objects exposing `toJson()` are converted via
+/// `jsonDecode(jsonEncode(value))` and recursively frozen.
 ///
 /// {@category Middleware & Monitoring}
 final class LevitEventEnvelope {
@@ -20,8 +27,18 @@ final class LevitEventEnvelope {
   static const maxPreviewStringLength = 1024;
 
   /// Captures a scalar state update using a shared immutable field layout.
-  /// Display values are already redacted. A non-sensitive JSON scalar in
-  /// [typedValue] preserves its original type for inspector comparisons.
+  ///
+  /// - [oldValue] and [newValue] are stored verbatim and must already be
+  ///   redacted by the caller when [isSensitive] is `true`.
+  /// - When [isSensitive] is `true` or [typedValue] is omitted, both
+  ///   `typedValue` and `structuredValue` are omitted from [data]. Explicitly
+  ///   passing `typedValue: null` with `isSensitive: false` records
+  ///   `typedValue: null` and `structuredValue: {'value': null}`.
+  /// - Non-sensitive `String` values longer than [maxPreviewStringLength]
+  ///   (1024 UTF-16 code units) are truncated on UTF-16 surrogate boundaries in
+  ///   `structuredValue` (appending `'<truncated>'` and setting
+  ///   `'truncated': true`), while `typedValue` remains untruncated for
+  ///   inspector comparisons.
   factory LevitEventEnvelope.stateChange({
     required String sessionId,
     required int seq,
@@ -73,9 +90,11 @@ final class LevitEventEnvelope {
             as Map<String, dynamic>;
 
   /// Builds a detached envelope without copying an intermediate root map.
-  /// Each field is deeply captured when assigned. The supplied map seals when
-  /// [build] returns or throws, so retaining it cannot mutate the envelope.
-  /// Returning a different map uses the ordinary defensive-copy constructor.
+  ///
+  /// Each field is deeply captured when assigned. The supplied `fields` map
+  /// seals when [build] returns or throws; mutating it afterward throws
+  /// [UnsupportedError]. Returning a different map uses the ordinary
+  /// defensive-copy constructor.
   factory LevitEventEnvelope.capture(
     Map<String, dynamic> Function(Map<String, dynamic> fields) build, {
     String? category,
@@ -96,15 +115,23 @@ final class LevitEventEnvelope {
   }
 
   /// The session identifier stored under `data['sessionId']`.
+  ///
+  /// Throws [TypeError] if `'sessionId'` is missing or not a [String].
   String get sessionId => data['sessionId'] as String;
 
   /// The monotonic event sequence number stored under `data['seq']`.
+  ///
+  /// Throws [TypeError] if `'seq'` is missing or not an [int].
   int get seq => data['seq'] as int;
 
   /// The wire event type stored under `data['type']`.
+  ///
+  /// Throws [TypeError] if `'type'` is missing or not a [String].
   String get type => data['type'] as String;
 
   /// The wire event category stored under `data['category']`.
+  ///
+  /// Throws [TypeError] if `'category'` is missing or not a [String].
   String get category => data['category'] as String;
 
   /// Returns the deeply immutable JSON map backing this envelope.
@@ -162,6 +189,8 @@ final class LevitEventEnvelope {
 const _absent = Object();
 
 /// Whether a value can be compared as a JSON scalar without losing information.
+///
+/// {@category Middleware & Monitoring}
 bool isLevitScalar(Object? value) =>
     value == null ||
     value is String ||

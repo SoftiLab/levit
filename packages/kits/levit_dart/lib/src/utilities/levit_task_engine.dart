@@ -112,9 +112,18 @@ class LevitTaskEngine
   LevitTaskCacheProvider cacheProvider;
 
   /// Optional default error handler for terminal task failures.
+  ///
+  /// Invoked when a task fails and no per-task `onError` callback was provided.
+  /// Unlike event/lifecycle observers, an error thrown by [onTaskError] (or
+  /// per-task `onError`) replaces the original task failure.
   void Function(Object error, StackTrace stackTrace)? onTaskError;
 
   /// Optional local lifecycle instrumentation callback.
+  ///
+  /// Receives every [LevitTaskEvent] emitted by this engine, including
+  /// unadmitted `rejected` and `skipped` events (whose `queueDuration` and
+  /// `runDuration` are [Duration.zero]). Exceptions thrown by [onTaskEvent] are
+  /// caught and ignored so instrumentation cannot disrupt task execution.
   void Function(LevitTaskEvent event)? onTaskEvent;
 
   /// Diagnostic path attached to task events.
@@ -277,20 +286,35 @@ class LevitTaskEngine
   /// [LevitTaskExecution.outcome], and cooperative [LevitTaskExecution.cancel].
   ///
   /// * [id]: Logical task ID used for conflict handling and cancellation;
-  ///   auto-generated when omitted.
+  ///   auto-generated when omitted. Conflict policies are scoped to the
+  ///   `(group, id)` pair.
   /// * [priority]: Scheduling priority (defaults to [LevitTaskPriority.normal]).
-  /// * [conflictPolicy]: Behavior when [id] already has outstanding work
-  ///   (defaults to [LevitTaskConflictPolicy.reject]).
+  /// * [conflictPolicy]: Behavior when [id] already has outstanding work in the
+  ///   same [group] (defaults to [LevitTaskConflictPolicy.reject]).
   /// * [retryPolicy]: Optional retry schedule for failures.
   /// * [group]: Owning [LevitTaskGroup] (defaults to the active group on this
   ///   engine, or [rootGroup]).
   /// * [deadline]: Optional absolute deadline, clamped to [group]'s deadline.
   /// * [onError] / [onStart] / [onSuccess] / [onProgress] / [onCancel] / [onEvent]:
-  ///   Optional per-execution lifecycle callbacks.
+  ///   Optional per-execution lifecycle callbacks. Exceptions thrown by
+  ///   [onStart], [onSuccess], [onProgress], [onCancel], and [onEvent] are
+  ///   isolated (caught and ignored), whereas an error thrown by [onError]
+  ///   replaces the task failure.
   /// * [cachePolicy]: Optional caching configuration using [cacheProvider].
   /// * [metadata]: Structured task metadata; overrides [debugName] if both are
   ///   provided.
   /// * [debugName]: Convenience label when [metadata] is omitted.
+  ///
+  /// Throws synchronously:
+  /// * [StateError] if this engine is disposed.
+  /// * [ArgumentError] if [group] belongs to a different [LevitTaskEngine].
+  /// * [LevitTaskCancelledException] if [group] is already cancelled.
+  /// * [LevitTaskConflictException] under [LevitTaskConflictPolicy.reject]
+  ///   when `(group, id)` already has outstanding work.
+  /// * [LevitTaskQueueFullException] when [maxPending] is reached.
+  ///
+  /// Unadmitted submissions (`rejected` / `skipped`) still emit a
+  /// [LevitTaskEvent] with [Duration.zero] queue and run durations.
   LevitTaskExecution<T> submit<T>(
     FutureOr<T> Function(LevitTaskContext context) task, {
     String? id,
@@ -1178,7 +1202,11 @@ class LevitTaskEngine
     }
   }
 
-  /// Cooperatively cancels all outstanding executions for logical [id].
+  /// Cooperatively cancels all outstanding executions matching logical [id]
+  /// across all groups on this engine.
+  ///
+  /// Unlike conflict policies (which are scoped to `(group, taskId)`), this
+  /// matches [id] regardless of which [LevitTaskGroup] owns the execution.
   void cancel(String id) {
     final matches = _executions.values
         .where((execution) => execution.taskId == id)
@@ -1190,8 +1218,9 @@ class LevitTaskEngine
 
   /// Cooperatively cancels one admitted execution by [executionId].
   ///
-  /// Returns `true` if a matching execution was found (even if already
-  /// completed), or `false` if [executionId] is unknown.
+  /// Returns `true` if a matching active or queued execution was found and
+  /// signalled, or `false` if [executionId] is unknown or has already
+  /// completed.
   bool cancelExecution(String executionId) {
     final execution = _executions[executionId];
     if (execution == null) return false;

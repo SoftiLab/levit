@@ -106,7 +106,8 @@ abstract class LevitController extends LevitScopeDisposable
   /// The [LevitScope] that currently owns this controller.
   LevitScope? get scope => _scope;
 
-  /// The full owner path within the monitoring system (`scopeId:registrationKey`).
+  /// The full owner path within the monitoring system (`scopeId:registrationKey`),
+  /// falling back to `registrationKey ?? '?'` before scope attachment.
   String get ownerPath {
     final s = _scope;
     final r = _registrationKey;
@@ -119,15 +120,29 @@ abstract class LevitController extends LevitScopeDisposable
   Iterable<Object> get ownedResources =>
       _ownedResourcesStorage ?? const Iterable<Object>.empty();
 
-  /// Registers [resource] for deterministic cleanup when this controller closes
-  /// and returns it.
+  /// Registers [resource] for deterministic LIFO cleanup when this controller
+  /// closes and returns it.
   ///
-  /// Built-in adapters handle [LxReactive], [LevitScopeDisposable],
-  /// [LevitDisposable], [StreamSubscription], [Timer], [Sink], and
-  /// `FutureOr<void> Function()` cleanup callbacks. Platform integrations (such
-  /// as `levit_flutter_core` for Flutter's `ChangeNotifier`) may register
-  /// additional adapters. For other types, supply an explicit [dispose]
-  /// callback.
+  /// **Adapter precedence:**
+  /// 1. Explicit [dispose] callback (if supplied).
+  /// 2. Built-in adapters: [LxReactive], [LevitScopeDisposable],
+  ///    [LevitDisposable], [StreamSubscription], [Timer], [StreamSink] (closed
+  ///    asynchronously via `await sink.close()`), plain [Sink] (closed
+  ///    synchronously), and `FutureOr<void> Function()` callbacks.
+  /// 3. Registered [LevitResourceDisposerSpi] adapters (such as
+  ///    `levit_flutter_core` for Flutter's `ChangeNotifier`) in registration
+  ///    order.
+  ///
+  /// **Duplicate & `null` handling:**
+  /// - Passing `null` returns `null` without registering (unless closing has
+  ///   already started).
+  /// - Re-owning the same object preserves its original LIFO position; the
+  ///   first explicit [dispose] callback registered for that object wins (a
+  ///   plain `own(obj)` followed by `own(obj, dispose: fn)` attaches `fn`).
+  ///
+  /// Throws a [StateError] if called after closing has begun (`isClosing ||
+  /// isClosed`, even when [resource] is `null`), and throws an [ArgumentError]
+  /// if [dispose] is `null` and no built-in or SPI adapter matches [resource].
   T own<T>(T resource, {FutureOr<void> Function(T resource)? dispose}) {
     if (_resourceClosing || _resourceDisposed) {
       throw StateError(
@@ -362,9 +377,12 @@ abstract class LevitController extends LevitScopeDisposable
   ///
   /// If [onError] is provided, it is called before re-throwing any error from [action].
   ///
-  /// Returns the computed value when still valid for this lifecycle, otherwise `null`.
+  /// Returns the computed value when still valid for this lifecycle, otherwise
+  /// `null`.
   ///
-  /// Throws any error thrown by [action].
+  /// When [action] throws—even after this controller has closed—[onError] is
+  /// still invoked and the error still propagates (`discardResultOnClose`
+  /// suppresses only successful return values).
   Future<T?> runGuardedAsync<T>(
     FutureOr<T> Function() action, {
     bool discardResultOnClose = true,
@@ -382,7 +400,8 @@ abstract class LevitController extends LevitScopeDisposable
     }
   }
 
-  /// Called immediately after the controller is instantiated, before [didAttachToScope].
+  /// Called immediately after the controller is instantiated, before
+  /// [didAttachToScope] ([scope] and registration key are still `null` here).
   ///
   /// Override to perform setup logic such as starting initial loads or
   /// registering workers via [own]. Subclasses must call `super.onInit()`.
@@ -392,7 +411,10 @@ abstract class LevitController extends LevitScopeDisposable
     _initialized = true;
   }
 
-  /// Runs after closing begins and before any owned resources are released.
+  /// Runs after closing begins ([isClosing] is already `true`, so calling
+  /// [own] throws [StateError]), after [requestCancel] has run on owned
+  /// resources and captured async initializations have settled, and before
+  /// owned resources are disposed.
   ///
   /// Override to await work that still uses owned resources. Always delegate
   /// to `super.onBeforeClose()`. Do not await this controller's disposal from
@@ -401,11 +423,15 @@ abstract class LevitController extends LevitScopeDisposable
   @mustCallSuper
   FutureOr<void> onBeforeClose() {}
 
-  /// Called when the controller is removed from its scope or its owning scope is disposed.
+  /// Called when the controller is removed from its scope or its owning scope
+  /// is disposed.
   ///
-  /// Drains active work and releases all resources registered via [own] in
-  /// reverse order. Subclasses overriding this method must `await` or return
-  /// `super.onClose()`.
+  /// Idempotent: subsequent calls return the same cached close [Future].
+  /// Guards against self-disposal via [assertCanDispose] (throwing
+  /// [StateError]), drains active work, releases all resources registered via
+  /// [own] in reverse order, and aggregates cleanup failures into
+  /// [LevitDisposalException]. Subclasses overriding this method must `await`
+  /// or return `super.onClose()`.
   @override
   @mustCallSuper
   FutureOr<void> onClose() {
@@ -440,6 +466,12 @@ abstract class LevitController extends LevitScopeDisposable
     }
   }
 
+  /// Marks this controller as closing ([isClosing] becomes `true`) and signals
+  /// cancellation to all owned [LxAsyncResource], [LevitDrainable], and
+  /// [Timer] resources.
+  ///
+  /// Idempotent; errors thrown during cancellation are collected and surfaced
+  /// when [drain] or [onClose] completes.
   @override
   void requestCancel() {
     if (_resourceClosing) return;
@@ -463,6 +495,12 @@ abstract class LevitController extends LevitScopeDisposable
     }
   }
 
+  /// Cancels and awaits completion of all captured async initializations and
+  /// owned [LxAsyncResource] / [LevitDrainable] work in reverse ownership
+  /// order.
+  ///
+  /// Throws a [StateError] on self-disposal ([assertCanDispose]) and
+  /// aggregates any drain failures into [LevitDisposalException].
   @override
   Future<void> drain() {
     assertCanDispose();

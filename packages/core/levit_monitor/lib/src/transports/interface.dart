@@ -6,12 +6,24 @@ part of '../monitor_library.dart';
 /// logs, or visualization tools. Implementations can range from simple
 /// console printing to complex network-based telemetry.
 ///
+/// ```dart
+/// class MemoryTransport extends LevitTransport {
+///   final List<Map<String, dynamic>> events = [];
+///
+///   @override
+///   void send(LevitMonitorEvent event) {
+///     events.add(event.freeze().toJson());
+///   }
+/// }
+/// ```
+///
 /// {@category Middleware & Monitoring}
 abstract class LevitTransport {
-  /// Dispatches the [event] to the transport destination.
+  /// Dispatches [event] to the transport destination.
   ///
-  /// This method is called by the monitor whenever an event passes through
-  /// the active filtering pipeline.
+  /// When driven by [LevitMonitor], [event] is always a frozen
+  /// [LevitFrozenMonitorEvent] and the monitor awaits a returned [Future]
+  /// before pumping the next event (backpressure).
   FutureOr<void> send(LevitMonitorEvent event);
 
   /// Completes when all admitted sends have reached the destination buffer.
@@ -27,5 +39,8 @@ abstract class LevitTransport {
   Future<void> close() async {}
 
   /// Stream that emits when a connection is established or re-established.
+  ///
+  /// Emitting on [onConnect] prompts [LevitMonitorMiddleware] to drop older
+  /// queued delta events and send a fresh reconnect snapshot.
   Stream<void> get onConnect => const Stream<void>.empty();
 }

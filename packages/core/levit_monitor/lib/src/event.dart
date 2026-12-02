@@ -384,6 +384,10 @@ class LevitReactiveListenerRemovedEvent extends LevitReactiveEvent {
 /// Event triggered when an unhandled exception is reported during reactive
 /// notification or computation.
 ///
+/// Serializes `'ownerId'` from `reactive?.ownerId`, obfuscates `'error'` and
+/// `'stack'` when `reactive?.isSensitive == true`, and receives `stack: null`
+/// from [LevitMonitorMiddleware] unless `includeStackTrace: true` was enabled.
+///
 /// {@category Middleware & Monitoring}
 class LevitReactiveErrorEvent extends LevitMonitorEvent {
   /// The reactive object context where the error occurred (optional).
@@ -799,6 +803,9 @@ class LevitCustomMonitorEvent extends LevitMonitorEvent {
   final StackTrace? stackTrace;
 
   /// Creates a structured custom event.
+  ///
+  /// Throws an [ArgumentError] if [namespace] or [name] is empty or
+  /// whitespace-only.
   LevitCustomMonitorEvent({
     required super.sessionId,
     required this.namespace,

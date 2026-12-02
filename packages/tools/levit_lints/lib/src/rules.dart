@@ -207,11 +207,11 @@ class _PreconstructedPutVisitor extends SimpleAstVisitor<void> {
 /// }
 /// ```
 ///
-/// Applies to `LevitController` subtypes (excluding `LevitController` itself).
-/// This is a local AST check that verifies a matching `super.<hook>()` call
-/// exists in the method body; it does not prove that every control-flow branch
-/// reaches it. Suppress with
-/// `// ignore: levit_lints/must_call_super_levit_lifecycle`.
+/// **Behavior & limits:** Applies to `LevitController` subtypes (excluding
+/// `LevitController` itself) and skips static or abstract overrides. This is a
+/// local AST check that verifies a matching `super.<hook>()` call exists in the
+/// method body; it does not prove that every control-flow branch reaches it.
+/// Suppress with `// ignore: levit_lints/must_call_super_levit_lifecycle`.
 ///
 /// {@category Lifecycle Rules}
 class MustCallSuperLevitLifecycle extends AnalysisRule {
@@ -382,10 +382,15 @@ class _LateWorkerFieldVisitor extends SimpleAstVisitor<void> {
 /// 1. Statement-level discarded `StreamSubscription` or `Timer` expressions not
 ///    wrapped in `own(...)`.
 /// 2. Non-static `late` fields initialized with an `LxReactive`/`LxBase`,
-///    `LevitAsyncMap`, or `LevitValueListenable` expression outside `own(...)`
-///    or an `lx*` shorthand (`lxComputed`, `lxAsyncComputed`, `lxStream`,
-///    `lxFuture`, `lxAsyncMap`, `lxValueListenable`), since lazy initialization
-///    runs after constructor auto-linking finishes.
+///    `LevitDisposable`, `LevitAsyncMap`, or `LevitValueListenable` expression
+///    outside `own(...)` or an `lx*` shorthand (`lxComputed`,
+///    `lxAsyncComputed`, `lxStream`, `lxFuture`, `lxAsyncMap`,
+///    `lxValueListenable`), since lazy initialization runs after constructor
+///    auto-linking finishes.
+///
+/// **Behavior & limits:** Local AST check inside `LevitController` subtypes;
+/// `late` `LxWorker` fields are handled by [AvoidLateLxWorker], and cascade
+/// statements targeting an existing identifier/property are ignored.
 ///
 /// **Bad:**
 /// ```dart

@@ -12,6 +12,14 @@ part of 'reactive_library.dart';
 /// {@category Reactive State}
 class Lx {
   /// Reads reactive state without subscribing an enclosing consumer.
+  ///
+  /// ```dart
+  /// final label = LxComputed(() {
+  ///   final current = count(); // tracked
+  ///   final tag = Lx.untracked(() => labelPrefix()); // not tracked
+  ///   return '$tag: $current';
+  /// });
+  /// ```
   static R untracked<R>(R Function() read) {
     final previous = _LevitReactiveCore.proxy;
     if (previous == null && _LevitReactiveCore._asyncTrackerDepth == 0) {
@@ -87,29 +95,57 @@ class Lx {
     return LevitReactiveMiddleware.containsToken(token);
   }
 
-  /// Executes [action] while temporarily bypassing all registered middlewares.
+  /// Executes [action] while synchronously bypassing `onSet` (including batch
+  /// entry recording) and `onDispose` middleware hooks.
+  ///
+  /// Observer and lifecycle hooks (`onInit`, `onBatch`, `onGraphChange`,
+  /// `startedListening`, `stoppedListening`, `onReactiveError`, and metadata
+  /// observers) continue to run. The bypass applies only to synchronous work
+  /// inside [action] and does not span `await` boundaries.
   static void runWithoutMiddleware(void Function() action) {
     LevitReactiveMiddleware.runWithoutMiddleware(action);
   }
 
   /// Executes [callback] in a synchronous batch.
   ///
-  /// Notifications for all variables mutated inside the batch are deferred
-  /// until the outermost batch completes (or throws), ensuring at most one
-  /// notification per variable. Nested calls coalesce into the enclosing batch.
-  /// Do not pass an `async` callback here; use [batchAsync] for async work.
+  /// Synchronous listener notifications (`addListener`, [LxComputed], `LWatch`,
+  /// and default [LxWorker]) for all variables mutated inside the batch are
+  /// deferred until the outermost batch completes (or throws), coalesced to at
+  /// most one notification per reactive, and flushed in topological graph-depth
+  /// order. Broadcast [LxReadable.stream] events are emitted immediately on
+  /// each write and are not deferred.
+  ///
+  /// Writes are not rolled back if [callback] throws. If listeners throw during
+  /// flush, all remaining queued notifiers still flush; unless an
+  /// [LevitReactiveMiddleware.onReactiveError] observer handles them, the first
+  /// error is rethrown and subsequent errors are routed to
+  /// [Zone.handleUncaughtError] on [Zone.current].
+  ///
+  /// Nested `Lx.batch` calls coalesce into the enclosing batch (including an
+  /// enclosing [batchAsync] context). Do not pass an `async` callback here; use
+  /// [batchAsync] for async work.
+  ///
+  /// ```dart
+  /// Lx.batch(() {
+  ///   firstName.value = 'Ada';
+  ///   lastName.value = 'Lovelace';
+  /// });
+  /// ```
   static R batch<R>(R Function() callback) {
     return _LevitReactiveCore.batch(callback);
   }
 
   /// Executes asynchronous [callback] in a batch.
   ///
-  /// Notifications are collected in the current execution context across awaits.
-  /// Concurrent outer batches flush independently; nested batches merge into an
-  /// enclosing open batch. Errors flush changes and close the context.
+  /// Synchronous listener notifications are collected in the current execution
+  /// context across `await`s (broadcast [LxReadable.stream] events still emit
+  /// immediately on each write). Concurrent outer batches flush independently;
+  /// nested [batch] or [batchAsync] calls merge into the enclosing open batch.
+  /// Errors flush pending changes and close the batch context without rollback.
+  ///
   /// Values remain shared: outside writes notify immediately, even to a source
-  /// touched by a pending batch. This provides no isolation or rollback.
-  /// Work escaping the callback uses an enclosing open batch or normal delivery.
+  /// touched by a pending batch. Work escaping [callback] uses an enclosing
+  /// open batch or normal delivery.
   static Future<R> batchAsync<R>(Future<R> Function() callback) {
     return _LevitReactiveCore.batchAsync(callback);
   }
@@ -118,7 +154,11 @@ class Lx {
   static bool get isBatching => _LevitReactiveCore.isBatching;
 }
 
-/// Low-level runtime hooks exposed via `package:levit_reactive/spi.dart`.
+/// Advanced Service Provider Interface (SPI) exposed via
+/// `package:levit_reactive/spi.dart`.
+///
+/// Intended for framework, DI, widget, and tooling integrations rather than
+/// application code.
 ///
 /// {@category SPI}
 abstract final class LxSpi {
@@ -212,11 +252,15 @@ abstract final class LxSpi {
   }
 
   /// Enters an asynchronous tracking scope.
+  ///
+  /// Every call must be paired with [exitAsyncScope] in a `try`/`finally`
+  /// block to avoid leaving async tracking permanently enabled.
   static void enterAsyncScope() {
     _LevitReactiveCore._enterAsyncScope();
   }
 
-  /// Exits an asynchronous tracking scope.
+  /// Exits an asynchronous tracking scope previously entered via
+  /// [enterAsyncScope].
   static void exitAsyncScope() {
     _LevitReactiveCore._exitAsyncScope();
   }

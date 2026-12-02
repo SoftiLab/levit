@@ -52,11 +52,9 @@ import 'package:levit_flutter/levit_flutter.dart';
 import 'package:levit_flutter/utilities.dart';
 
 class CatalogController extends LevitController with LevitTasksMixin {
-  late final items = own(
-    LevitAsyncMap<String, Product>(
-      (id, ctx) => api.fetchProduct(id),
-      engine: taskEngine,
-    ),
+  // Automatically owns the map and shares taskEngine on task-mixin controllers.
+  late final items = lxAsyncMap<String, Product>(
+    (id, ctx) => api.fetchProduct(id),
   );
 
   Future<Product> ensureLoaded(String id) => items.fetch(id);

@@ -115,7 +115,8 @@ Future<void> _drainTaskEngineBeforeClose(
 mixin LevitTasksMixin on LevitController {
   /// The controller-owned task engine.
   ///
-  /// Throws a [StateError] if accessed after this controller is closed.
+  /// Throws a [StateError] if accessed while this controller is closing or
+  /// after it is closed.
   LevitTaskEngine get taskEngine => _tasksEngineFor(
         this,
         maxConcurrentTasks: maxConcurrentTasks,
@@ -140,6 +141,9 @@ mixin LevitTasksMixin on LevitController {
   int get maxConcurrentTasks => 8;
 
   /// Runs a task using this controller's owned engine.
+  ///
+  /// If both [metadata] and [debugName] are supplied, [metadata] takes
+  /// precedence.
   Future<T> runTask<T>(
     FutureOr<T> Function(LevitTaskContext context) task, {
     String? id,
@@ -345,6 +349,9 @@ mixin LevitTasksMixin on LevitController {
       );
 
   /// Calls [runTask] with one [LevitTaskContext.offload] step.
+  ///
+  /// [task] must be a top-level or `static` function, and [input] and the
+  /// returned value must be sendable across Dart isolates.
   Future<T> runIsolateTask<I, T>(
     LevitIsolateTask<I, T> task,
     I input, {
@@ -425,7 +432,10 @@ typedef _TrackedTaskSubmission<T> = ({
 ///     },
 ///     id: 'report',
 ///     conflictPolicy: LevitTaskConflictPolicy.restart,
-///     retryPolicy: const LevitRetryPolicy(maxRetries: 2),
+///     retryPolicy: LevitRetryPolicy(
+///       maxRetries: 2,
+///       shouldRetry: (error, _) => error is TimeoutException,
+///     ),
 ///   );
 /// }
 /// ```
@@ -434,7 +444,8 @@ typedef _TrackedTaskSubmission<T> = ({
 mixin LevitReactiveTasksMixin on LevitController {
   /// The controller-owned task engine.
   ///
-  /// Throws a [StateError] if accessed after this controller is closed.
+  /// Throws a [StateError] if accessed while this controller is closing or
+  /// after it is closed.
   LevitTaskEngine get taskEngine => _tasksEngineFor(
         this,
         maxConcurrentTasks: maxConcurrentTasks,

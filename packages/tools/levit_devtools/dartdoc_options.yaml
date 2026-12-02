@@ -1,5 +1,14 @@
 dartdoc:
   showUndocumentedCategories: true
+  errors:
+    - broken-link
+    - unresolved-doc-reference
+    - ambiguous-reexport
+    - missing-code-block-language
+    - unknown-directive
+  linkToSource:
+    root: '.'
+    uriTemplate: 'https://github.com/softilab/levit/blob/main/packages/tools/levit_devtools/%f%#L%l%'
   categories:
     "DevTools Integration": {}
     "VM Service Protocol": {}

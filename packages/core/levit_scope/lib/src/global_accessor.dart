@@ -1,6 +1,9 @@
 part of 'scope_library.dart';
 
-/// Low-level runtime hooks exposed via `package:levit_scope/spi.dart`.
+/// Advanced Service Provider Interface (SPI) hooks exposed via
+/// `package:levit_scope/spi.dart`.
+///
+/// Intended for framework and widget integrations rather than application code.
 ///
 /// {@category SPI}
 abstract final class LsSpi {
@@ -8,6 +11,10 @@ abstract final class LsSpi {
   static bool _zoneKeyExposed = false;
 
   /// The [Zone] key used to identify the active [LevitScope].
+  ///
+  /// **Side effect:** Reading this getter permanently disables the zero-zone
+  /// fast path in [Ls.currentScope] so manually constructed zones bound with
+  /// [zoneScopeKey] are always inspected.
   static Object get zoneScopeKey {
     _zoneKeyExposed = true;
     return _zoneScopeKey;
@@ -33,9 +40,15 @@ abstract final class LsSpi {
   /// Synchronously binds [scope] as [Ls.currentScope] for the duration of [fn]
   /// without allocating a new [Zone].
   ///
-  /// Nested [LevitScopeImplicitScopeExtension.run] calls override this binding
-  /// and restore it when they exit. Intended for synchronous build frames
-  /// (such as Flutter `Widget.build`).
+  /// **Precedence & Zone interaction:**
+  /// - Synchronous bindings take precedence over [Zone]-bound scopes.
+  /// - Plain `runZoned` / `Zone.fork` calls inside [fn] preserve this bridged
+  ///   [scope].
+  /// - Nested [LevitScopeImplicitScopeExtension.run] calls temporarily clear
+  ///   and override this binding, then restore it on exit.
+  /// - Asynchronous callbacks (timers, microtasks, `Future` continuations)
+  ///   scheduled inside [fn] do **not** retain the bridged sync scope after
+  ///   [fn] returns—they resolve from their enclosing [Zone] or root scope.
   static R runSyncWithScope<R>(LevitScope scope, R Function() fn) {
     final previous = enterSyncScope(scope);
     try {
@@ -69,9 +82,12 @@ class Ls {
 
   /// Returns the currently active [LevitScope].
   ///
-  /// If run within a [LevitScopeImplicitScopeExtension.run] zone or a
-  /// synchronous scope bridge, returns that scope.
-  /// Otherwise, returns the global root scope.
+  /// Resolution precedence:
+  /// 1. Active synchronous scope bridge ([LsSpi.runSyncWithScope] /
+  ///    [LsSpi.enterSyncScope]).
+  /// 2. Enclosing [Zone] bound by [LevitScopeImplicitScopeExtension.run] (or
+  ///    [LsSpi.zoneScopeKey]).
+  /// 3. The global root scope.
   static LevitScope get currentScope {
     final sync = _syncScope;
     if (sync != null) return sync;
@@ -83,32 +99,16 @@ class Ls {
     return _root;
   }
 
-  /// Instantiates and registers a dependency in the active scope.
+  /// {@macro levit_scope.put}
   ///
-  /// The [builder] is executed immediately.
-  ///
-  /// ```dart
-  /// Ls.put(() => MyService());
-  /// ```
-  ///
-  /// Use [tag] to differentiate multiple instances of the same type.
-  /// Set [permanent] to `true` to survive a *non-forced* reset only.
-  /// Scope [LevitScope.dispose] always force-clears permanents.
-  /// Prefer permanent on root / long-lived scopes.
-  ///
-  /// Returns the created instance.
+  /// Delegates to [currentScope].
   static S put<S>(S Function() builder, {Object? tag, bool permanent = false}) {
     return currentScope.put<S>(builder, tag: tag, permanent: permanent);
   }
 
-  /// Registers a lazy dependency in the active scope.
+  /// {@macro levit_scope.lazy_put}
   ///
-  /// The [builder] is executed only when the dependency is first requested.
-  ///
-  /// Use [tag] to differentiate multiple instances of the same type.
-  /// Set [permanent] to `true` to survive a *non-forced* reset only.
-  /// Scope [LevitScope.dispose] always force-clears permanents.
-  /// Set [isFactory] to `true` to create a new instance every time [find] is called.
+  /// Delegates to [currentScope].
   static void lazyPut<S>(
     S Function() builder, {
     Object? tag,
@@ -123,14 +123,9 @@ class Ls {
     );
   }
 
-  /// Registers an asynchronous dependency in the active scope.
+  /// {@macro levit_scope.lazy_put_async}
   ///
-  /// Use [Ls.findAsync] to retrieve the instance.
-  ///
-  /// Use [tag] to differentiate multiple instances of the same type.
-  /// Set [permanent] to `true` to survive a *non-forced* reset only.
-  /// Scope [LevitScope.dispose] always force-clears permanents.
-  /// Set [isFactory] to `true` to re-run the builder for every [findAsync] call.
+  /// Delegates to [currentScope].
   static Future<S> Function() lazyPutAsync<S>(
     Future<S> Function() builder, {
     Object? tag,
@@ -145,7 +140,9 @@ class Ls {
     );
   }
 
-  /// Binds [Alias] to an existing local singleton [Concrete].
+  /// {@macro levit_scope.bind_existing}
+  ///
+  /// Delegates to [currentScope].
   static void bindExisting<Alias, Concrete extends Alias>({
     Object? sourceTag,
     Object? tag,
@@ -153,69 +150,78 @@ class Ls {
     currentScope.bindExisting<Alias, Concrete>(sourceTag: sourceTag, tag: tag);
   }
 
-  /// Finds a registered instance of type [S] in the active scope.
+  /// {@macro levit_scope.find}
   ///
-  /// Throws an [Exception] if the dependency is not found.
+  /// Delegates to [currentScope].
   static S find<S>({Object? tag}) {
     return currentScope.find<S>(tag: tag);
   }
 
-  /// Finds a registered instance of type [S] in the active scope, or `null`.
+  /// {@macro levit_scope.find_or_null}
+  ///
+  /// Delegates to [currentScope].
   static S? findOrNull<S>({Object? tag}) {
     return currentScope.findOrNull<S>(tag: tag);
   }
 
-  /// Asynchronously finds a registered instance of type [S] in the active scope.
+  /// {@macro levit_scope.find_async}
   ///
-  /// Throws an [Exception] if the dependency is not found.
+  /// Delegates to [currentScope].
   static Future<S> findAsync<S>({Object? tag}) {
     return currentScope.findAsync<S>(tag: tag);
   }
 
-  /// Asynchronously finds a registered instance of type [S], or returns `null`.
+  /// {@macro levit_scope.find_or_null_async}
+  ///
+  /// Delegates to [currentScope].
   static Future<S?> findOrNullAsync<S>({Object? tag}) {
     return currentScope.findOrNullAsync<S>(tag: tag);
   }
 
-  /// Returns `true` if type [S] is registered in the active or any parent scope.
+  /// Returns `true` if `(S, tag)` is registered in [currentScope] or any
+  /// ancestor (including aliases).
   static bool isRegistered<S>({Object? tag}) {
     return currentScope.isRegistered<S>(tag: tag);
   }
 
-  /// Returns `true` if type [S] has been instantiated in the active or parent scope.
+  /// Returns `true` if `(S, tag)` has been instantiated in [currentScope] or
+  /// any ancestor (resolving aliases and nullable singletons).
   static bool isInstantiated<S>({Object? tag}) {
     return currentScope.isInstantiated<S>(tag: tag);
   }
 
-  /// Removes a dependency from the active scope.
+  /// {@macro levit_scope.delete}
   ///
-  /// If [force] is `true`, permanent dependencies are also removed.
-  /// Returns `true` if the dependency was found and removed.
+  /// Delegates to [currentScope].
   static Future<bool> delete<S>({Object? tag, bool force = false}) {
     return currentScope.delete<S>(tag: tag, force: force);
   }
 
-  /// Disposes all non-permanent dependencies in the active scope.
+  /// {@macro levit_scope.reset}
   ///
-  /// Set [force] to `true` to also dispose permanent dependencies.
+  /// Delegates to [currentScope].
   static Future<void> reset({bool force = false}) {
     return currentScope.reset(force: force);
   }
 
-  /// Creates a child scope from the active scope.
+  /// {@macro levit_scope.create_scope}
   ///
-  /// [name] is used for debugging.
+  /// Delegates to [currentScope].
   static LevitScope createScope(String name, {bool ownedByParent = true}) {
     return currentScope.createScope(name, ownedByParent: ownedByParent);
   }
 
-  /// The number of dependencies registered in the active scope.
+  /// The number of local registrations in [currentScope] (including aliases).
   static int get registeredCount => currentScope.registeredCount;
 
-  /// A list of keys for all dependencies in the active scope.
+  /// Debug keys for all locally registered dependencies and aliases in
+  /// [currentScope].
   static List<String> get registeredKeys => currentScope.registeredKeys;
 
   /// Adds a global middleware to intercept dependency injection events.
+  ///
+  /// If [token] is provided, registration is unique per token: adding another
+  /// middleware with the same token replaces the previous one.
   static void addMiddleware(LevitScopeMiddleware middleware, {Object? token}) {
     LevitScope.addMiddleware(middleware, token: token);
   }
@@ -225,7 +231,10 @@ class Ls {
     LevitScope.removeMiddleware(middleware);
   }
 
-  /// Removes a global middleware by [token].
+  /// Removes the global middleware registered under [token] (and any sibling
+  /// tokens bound to that same instance).
+  ///
+  /// Returns `true` if a matching middleware was removed, or `false` otherwise.
   static bool removeMiddlewareByToken(Object token) {
     return LevitScope.removeMiddlewareByToken(token);
   }
@@ -304,6 +313,8 @@ extension LevitScopeImplicitScopeExtension on LevitScope {
   /// Executes [callback] with this scope bound as the active scope in the
   /// current [Zone].
   ///
+  /// Because binding uses a Dart [Zone], this scope propagates across
+  /// asynchronous gaps (`await`, timers, microtasks) created inside [callback].
   /// Unlike `Levit.runInScope`, this does not dispose the scope when [callback]
   /// completes; the caller remains responsible for awaiting [LevitScope.dispose].
   ///

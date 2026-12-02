@@ -25,7 +25,11 @@ enum LevitTaskCancellationKind {
   /// The owning controller, engine, or scope began closing.
   ownerClosed,
 
-  /// An enclosing parent [LevitTaskGroup] was cancelled.
+  /// A parent task attempt failed while an [LevitTaskContext.offload] step was
+  /// in flight.
+  ///
+  /// Note that [LevitTaskGroup.cancel] forwards its cancellation reason
+  /// directly to child groups without rewriting it to [parentCancelled].
   parentCancelled,
 
   /// A sibling failed in a [LevitTaskGroupPolicy.cancelOnError] group.
@@ -34,8 +38,8 @@ enum LevitTaskCancellationKind {
   /// The task or group deadline expired.
   deadlineExceeded,
 
-  /// A replacement submission superseded this execution (for example under
-  /// [LevitTaskConflictPolicy.restart] or [LevitTaskConflictPolicy.coalesceLatest]).
+  /// A replacement submission superseded this execution under
+  /// [LevitTaskConflictPolicy.restart].
   superseded,
 }
 
@@ -59,6 +63,9 @@ final class LevitTaskCancellationReason {
 
 /// Retry schedule combining explicit error classification with bounded
 /// exponential backoff and jitter.
+///
+/// Cancellation errors ([LevitTaskCancelledException]) and deadline expirations
+/// are never retried, regardless of [shouldRetry].
 ///
 /// ```dart
 /// final retryPolicy = LevitRetryPolicy(
@@ -112,7 +119,8 @@ final class LevitRetryPolicy {
   }
 
   /// Computes the backoff delay for 1-based retry [attempt] (`initialDelay *
-  /// 2^(attempt - 1)` capped at [maxDelay], adjusted by [jitter]).
+  /// 2^(attempt - 1)` capped at [maxDelay], adjusted by [jitter], and clamped
+  /// to `[Duration.zero, maxDelay]`).
   ///
   /// Supply [randomValue] in `[0.0, 1.0]` for deterministic testing.
   Duration delayFor(int attempt, {double? randomValue}) {
@@ -154,8 +162,7 @@ final class LevitTaskDroppedException implements Exception {
 }
 
 /// Subtype of [LevitTaskCancelledException] thrown when an execution is
-/// replaced under [LevitTaskConflictPolicy.restart] or
-/// [LevitTaskConflictPolicy.coalesceLatest].
+/// replaced under [LevitTaskConflictPolicy.restart].
 ///
 /// {@category Tasks & Concurrency}
 final class LevitTaskSupersededException extends LevitTaskCancelledException {
@@ -224,8 +231,7 @@ final class LevitTaskDropped<T> extends LevitTaskResult<T> {
 }
 
 /// Terminal [LevitTaskResult] indicating an execution was replaced under
-/// [LevitTaskConflictPolicy.restart] or
-/// [LevitTaskConflictPolicy.coalesceLatest].
+/// [LevitTaskConflictPolicy.restart].
 ///
 /// {@category Tasks & Concurrency}
 final class LevitTaskSuperseded<T> extends LevitTaskResult<T> {

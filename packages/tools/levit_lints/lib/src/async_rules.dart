@@ -29,8 +29,9 @@ part of 'rules.dart';
 /// }
 /// ```
 ///
-/// This local check inspects each `super` invocation site; it does not prove
-/// that every control-flow branch delegates. Suppress with
+/// **Behavior & limits:** This local check inspects each `super` invocation
+/// site (including parenthesized and conditional branches); it does not prove
+/// that every control-flow path delegates. Suppress with
 /// `// ignore: levit_lints/await_levit_lifecycle`.
 ///
 /// {@category Lifecycle Rules}
@@ -213,7 +214,10 @@ class _GlobalLookupVisitor extends SimpleAstVisitor<void> {
 /// }
 /// ```
 ///
-/// Suppress with `// ignore: levit_lints/discarded_levit_future`.
+/// **Behavior & limits:** Resolves Levit library/type identity on direct
+/// expression statements; it does not track futures stored in variables or
+/// nested inside callbacks. Suppress with
+/// `// ignore: levit_lints/discarded_levit_future`.
 ///
 /// {@category Lifecycle Rules}
 class DiscardedLevitFuture extends AnalysisRule {

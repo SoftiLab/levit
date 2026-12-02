@@ -40,6 +40,8 @@ class LxWorkerStat {
   });
 
   /// Creates a copy of the statistics with updated fields.
+  ///
+  /// Passing `null` for [lastRun] or [error] preserves the existing value.
   LxWorkerStat copyWith({
     int? runCount,
     Duration? lastDuration,
@@ -99,26 +101,36 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   late T _trailingValue;
 
   /// Whether execution statistics ([LxWorkerStat]) are collected for this
-  /// worker (inherits `Levit.enableWatchMonitoring` / `Lx.enableWatchMonitoring`
-  /// when not overridden).
+  /// worker (inherits `Levit.enableWatchMonitoring` /
+  /// [Lx.enableWatchMonitoring] when not overridden).
   bool get isMonitoringEnabled => _enableMonitoring ?? Lx.enableWatchMonitoring;
 
-  /// Observes [source], running [callback] on each update and tracking
-  /// asynchronous completion.
+  /// {@template levit_reactive.worker_params}
+  /// Does not fire for the initial value of [source]; runs on subsequent
+  /// updates only.
   ///
-  /// * [onError]: Handles errors from `source.stream`. Passing [onError]
-  ///   switches observation from synchronous `addListener` to asynchronous
-  ///   `stream.listen`.
-  /// * [onProcessingError]: Handles errors thrown by [callback] (excluding
-  ///   [LxCancelledException], which is suppressed).
+  /// * [onError]: Handles errors from [LxReadable.stream]. Passing [onError]
+  ///   switches observation from synchronous [LxReadable.addListener] to
+  ///   asynchronous `stream.listen`.
+  /// * [onProcessingError]: Handles errors thrown by the callback (excluding
+  ///   [LxCancelledException], which is suppressed). When `null`, synchronous
+  ///   callback errors rethrow to the notifier; asynchronous callback rejections
+  ///   are recorded into [LxWorkerStat.error] when [isMonitoringEnabled] is
+  ///   `true`, or routed to [Zone.handleUncaughtError] on [Zone.current] when
+  ///   monitoring is disabled.
   /// * [enableMonitoring]: Overrides global worker monitoring
-  ///   (`Levit.enableWatchMonitoring` / `Lx.enableWatchMonitoring`) for this
-  ///   worker.
+  ///   ([Lx.enableWatchMonitoring]) for this worker.
   /// * [name]: Optional diagnostic label.
   /// * [concurrency]: Controls overlapping async executions (defaults to
   ///   [LxAsyncConcurrency.latest]).
   ///
-  /// The caller owns the worker and must `own(...)` or `await close()` it.
+  /// The caller owns the worker and must `own(...)` or call [close] (calling
+  /// [close] or [drain] from inside the worker's own callback throws
+  /// [StateError]; cleanup failures aggregate into [LxCleanupException]).
+  /// {@endtemplate}
+  ///
+  /// Observes [source], running [callback] on each update and tracking
+  /// asynchronous completion.
   LxWorker(
     this.source,
     FutureOr<void> Function(T value) callback, {
@@ -135,7 +147,17 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
     _init();
   }
 
-  /// Observes [source] with an explicit per-execution cancellation context.
+  /// Observes [source] with an explicit per-execution [LxExecutionContext].
+  ///
+  /// ```dart
+  /// final worker = LxWorker.withContext(query, (text, ctx) async {
+  ///   final items = await api.search(text, cancelled: ctx.cancelled);
+  ///   ctx.throwIfCancelled();
+  ///   results.value = items;
+  /// });
+  /// ```
+  ///
+  /// {@macro levit_reactive.worker_params}
   LxWorker.withContext(
     this.source,
     this._callback, {
@@ -282,12 +304,15 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   }
 
   /// Triggers [callback] on each notification where [source] equals [targetValue],
-  /// including repeated notifications from `refresh()`.
+  /// including repeated notifications from [LxReactive.refresh].
+  ///
+  /// Does not fire for the initial value. The caller owns the returned
+  /// [LxWorker] and must `own(...)` or call [close].
   static LxWorker<T> watchValue<T>(
     LxReadable<T> source,
     T targetValue,
     FutureOr<void> Function() callback, {
-    Function(Object error, StackTrace stackTrace)? onProcessingError,
+    void Function(Object error, StackTrace stackTrace)? onProcessingError,
   }) {
     return LxWorker<T>(source, (value) {
       if (value == targetValue) return callback();
@@ -295,10 +320,13 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   }
 
   /// Triggers [callback] only when [source] transitions from `false` to `true`.
+  ///
+  /// Does not fire for the initial value. The caller owns the returned
+  /// [LxWorker] and must `own(...)` or call [close].
   static LxWorker<bool> onRising(
     LxReadable<bool> source,
     FutureOr<void> Function() callback, {
-    Function(Object error, StackTrace stackTrace)? onProcessingError,
+    void Function(Object error, StackTrace stackTrace)? onProcessingError,
   }) {
     var previous = source.value;
     return LxWorker<bool>(source, (value) {
@@ -309,10 +337,13 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   }
 
   /// Triggers [callback] only when [source] transitions from `true` to `false`.
+  ///
+  /// Does not fire for the initial value. The caller owns the returned
+  /// [LxWorker] and must `own(...)` or call [close].
   static LxWorker<bool> onFalling(
     LxReadable<bool> source,
     FutureOr<void> Function() callback, {
-    Function(Object error, StackTrace stackTrace)? onProcessingError,
+    void Function(Object error, StackTrace stackTrace)? onProcessingError,
   }) {
     var previous = source.value;
     return LxWorker<bool>(source, (value) {
@@ -324,12 +355,13 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
 
   /// Triggers [callback] when [source] emits a value distinct from the previous one.
   ///
-  /// Useful when values may be re-notified without changing
-  /// (for example via manual refresh calls).
+  /// Useful when values may be re-notified without changing (for example via
+  /// [LxReactive.refresh]). Does not fire for the initial value. The caller
+  /// owns the returned [LxWorker] and must `own(...)` or call [close].
   static LxWorker<T> onChangeDistinct<T>(
     LxReadable<T> source,
     FutureOr<void> Function(T value) callback, {
-    Function(Object error, StackTrace stackTrace)? onProcessingError,
+    void Function(Object error, StackTrace stackTrace)? onProcessingError,
   }) {
     var previous = source.value;
     return LxWorker<T>(source, (value) {
@@ -340,11 +372,16 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   }
 
   /// Triggers [callback] after [duration] has passed without new source updates.
+  ///
+  /// Does not fire for the initial value. Unlike [LxWorker.new],
+  /// [onProcessingError] defaults to [Zone.handleUncaughtError] on
+  /// [Zone.current] when omitted. The caller owns the returned [LxWorker] and
+  /// must `own(...)` or call [close].
   static LxWorker<T> debounce<T>(
     LxReadable<T> source,
     Duration duration,
     FutureOr<void> Function(T value) callback, {
-    Function(Object error, StackTrace stackTrace)? onProcessingError,
+    void Function(Object error, StackTrace stackTrace)? onProcessingError,
   }) {
     return LxWorker<T>.withContext(
       source,
@@ -366,6 +403,11 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
 
   /// Runs [callback] immediately on the first change notification and ignores
   /// subsequent updates during [duration] (leading-edge throttle).
+  ///
+  /// Does not fire for the initial value. Unlike [LxWorker.new],
+  /// [onProcessingError] defaults to [Zone.handleUncaughtError] on
+  /// [Zone.current] when omitted. The caller owns the returned [LxWorker] and
+  /// must `own(...)` or call [close].
   static LxWorker<T> throttle<T>(
     LxReadable<T> source,
     Duration duration,
@@ -387,13 +429,16 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   }
 
   /// Triggers callbacks based on status changes of an async [source].
+  ///
+  /// Does not fire for the initial status. The caller owns the returned
+  /// [LxWorker] and must `own(...)` or call [close].
   static LxWorker<LxStatus<T>> watchStatus<T>(
     LxReadable<LxStatus<T>> source, {
     FutureOr<void> Function()? onIdle,
     FutureOr<void> Function()? onWaiting,
     FutureOr<void> Function(T value)? onSuccess,
     FutureOr<void> Function(Object error)? onError,
-    Function(Object error, StackTrace stackTrace)? onProcessingError,
+    void Function(Object error, StackTrace stackTrace)? onProcessingError,
   }) {
     return LxWorker<LxStatus<T>>(source, (status) {
       if (status is LxIdle<T>) {

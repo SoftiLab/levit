@@ -37,7 +37,7 @@ scope (lifetime) -> controller / store (owner) -> reactive state -> Flutter bind
 | Dialog / bottom sheet inheriting caller's scope | `showLevitDialog` / `showLevitModalBottomSheet` (or `LScope.capture`) |
 | Portable, overridable per-scope state recipe | `LevitStore` / `LevitAsyncStore` + `context.levit.findStore` |
 | Pure Dart short-lived scope / unit test | `await Levit.runInScope(() async { ... })` |
-| Pure Dart long-lived scope | `final s = Levit.createScope(); ... await s.dispose();` |
+| Pure Dart long-lived scope | `final s = Levit.createScope('app'); ... await s.dispose();` |
 | Mutable reactive value / collection | `0.lx`, `<T>[].lx`, `<K, V>{}.lx`, `<T>{}.lx` |
 | Derived synchronous / async state | `lxComputed(() => ...)` / `lxAsyncComputed(() async => ...)` |
 | Single keyed entry without rebuilding whole collection | `map.entry(key)` / `list.entry(index)` |

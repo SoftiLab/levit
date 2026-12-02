@@ -11,9 +11,9 @@ final settingsStore = LevitStore((ref) {
   return theme;
 });
 
-// A derived functional state that watches settingsState
+// A derived functional state that watches settingsStore
 final themeLabelStore = LevitStore((ref) {
-  final theme = settingsStore.find();
+  final theme = ref.findStore(settingsStore);
   return ref.lxComputed(() => 'Theme is: ${theme.value.toUpperCase()}');
 });
 

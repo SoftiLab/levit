@@ -18,6 +18,13 @@ part of 'reactive_library.dart';
 /// {@category Reactive State}
 class LxVar<T> extends LxBase<T> implements LxAsyncResource {
   /// Creates a reactive variable with an [initial] value.
+  ///
+  /// - [onListen]: Called when the first listener or stream subscriber attaches.
+  /// - [onCancel]: Called when the last listener and stream subscriber detach.
+  /// - [name]: Optional descriptive name for debugging and monitoring.
+  /// - [isSensitive]: When `true`, obfuscates values in logs and monitor
+  ///   events from creation time (including initial `INIT` events).
+  /// - [equals]: Optional custom equality predicate overriding `==`.
   LxVar(
     super.initial, {
     super.onListen,
@@ -28,6 +35,8 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
   });
 
   /// Updates the value and triggers notifications if the value changed.
+  ///
+  /// Silently no-ops after [close].
   set value(T val) => _setValueInternal(val);
 
   /// Reads the current value without modifying it, including nullable values.
@@ -37,6 +46,8 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
 
   /// Applies an in-place [mutator] to the current value and notifies listeners
   /// via [refresh].
+  ///
+  /// Silently no-ops after [close].
   void mutate(void Function(T value) mutator) {
     if (isDisposed) return;
     mutator(_value);
@@ -45,6 +56,8 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
 
   /// Replaces the current value with the result of [fn], reading the current
   /// value without registering a reactive dependency.
+  ///
+  /// Silently no-ops after [close].
   void updateValue(T Function(T val) fn) {
     if (isDisposed) return;
     _setValueInternal(fn(_value));
@@ -60,7 +73,14 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
   int _bindingGeneration = 0;
 
   /// Owns one upstream subscription until [unbind] or [close]. Subscribers use
-  /// this value's stable stream, so replacing a binding preserves observation.
+  /// this value's stable [stream], so replacing a binding preserves
+  /// observation.
+  ///
+  /// No-ops if [externalStream] is already the active bound stream. Upstream
+  /// errors are forwarded to [stream] when it has listeners, or routed to
+  /// [Zone.handleUncaughtError] on [Zone.current] otherwise.
+  ///
+  /// Throws a [StateError] if this variable is closing or already closed.
   void bind(Stream<T> externalStream) {
     if (isDisposed || _bindingClosing) {
       throw StateError('Cannot bind a closing value.');
@@ -101,7 +121,11 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
     cancellations.add(cancelled);
   }
 
-  /// Detaches immediately and waits for all replaced upstream subscriptions.
+  /// Detaches immediately and waits for all replaced upstream subscriptions to
+  /// finish cancelling.
+  ///
+  /// Throws [LxCleanupException] if any upstream subscription cancellation
+  /// fails.
   Future<void> unbind() {
     _cancelBinding();
     return drain();
@@ -158,25 +182,31 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
 
 /// A reactive boolean variable (`LxVar<bool>`).
 ///
-/// Semantic helpers (`toggle`, `setTrue`, `setFalse`, `isTrue`, `isFalse`) are
-/// available on every [LxBool] via [LxBoolOperations].
+/// Semantic helpers ([LxBoolOperations.toggle], [LxBoolOperations.setTrue],
+/// [LxBoolOperations.setFalse], [LxBoolOperations.isTrue],
+/// [LxBoolOperations.isFalse]) are available on every [LxBool] via
+/// [LxBoolOperations].
 ///
 /// {@category Reactive State}
 typedef LxBool = LxVar<bool>;
 
 /// A reactive integer variable (`LxVar<int>`).
 ///
-/// Arithmetic helpers (`increment`, `decrement`, `add`, `subtract`,
-/// `multiply`, `divide`, `mod`, `negate`, `clampValue`) are available on every
-/// [LxInt] via [LxIntOperations].
+/// Arithmetic helpers ([LxIntOperations.increment], [LxIntOperations.decrement],
+/// [LxIntOperations.add], [LxIntOperations.subtract],
+/// [LxIntOperations.multiply], [LxIntOperations.divide], [LxIntOperations.mod],
+/// [LxIntOperations.negate], [LxIntOperations.clampValue]) are available on
+/// every [LxInt] via [LxIntOperations].
 ///
 /// {@category Reactive State}
 typedef LxInt = LxVar<int>;
 
 /// A reactive double variable (`LxVar<double>`).
 ///
-/// Arithmetic helpers (`add`, `subtract`, `multiply`, `divide`, `mod`,
-/// `negate`, `clampValue`) are available on every [LxDouble] via
+/// Arithmetic helpers ([LxDoubleOperations.add], [LxDoubleOperations.subtract],
+/// [LxDoubleOperations.multiply], [LxDoubleOperations.divide],
+/// [LxDoubleOperations.mod], [LxDoubleOperations.negate],
+/// [LxDoubleOperations.clampValue]) are available on every [LxDouble] via
 /// [LxDoubleOperations].
 ///
 /// {@category Reactive State}
@@ -222,6 +252,8 @@ extension LxIntOperations on LxVar<int> {
   void multiply(int other) => value = value * other;
 
   /// Performs integer division by [other].
+  ///
+  /// Throws an [ArgumentError] when [other] is `0`.
   void divide(int other) {
     if (other == 0) throw ArgumentError('Cannot divide by zero');
     value = value ~/ other;
@@ -253,6 +285,9 @@ extension LxDoubleOperations on LxVar<double> {
   void multiply(num other) => value = value * other;
 
   /// Divides the current value by [other].
+  ///
+  /// Throws an [ArgumentError] when [other] is `0` (rather than storing
+  /// `double.infinity` or `double.nan`).
   void divide(num other) {
     if (other == 0) throw ArgumentError('Cannot divide by zero');
     value = value / other;
@@ -281,7 +316,11 @@ extension LxExtension<T> on T {
   /// ```
   LxVar<T> get lx => LxVar<T>(this);
 
-  /// Wraps this value in a reactive [LxVar] with optional configuration.
+  /// Wraps this value in a reactive [LxVar] with optional [name] and
+  /// [isSensitive] configuration.
+  ///
+  /// Pass `isSensitive: true` here rather than mutating later so initial
+  /// monitor creation events are redacted immediately.
   LxVar<T> lxVar({String? name, bool isSensitive = false}) =>
       LxVar<T>(this, name: name, isSensitive: isSensitive);
 

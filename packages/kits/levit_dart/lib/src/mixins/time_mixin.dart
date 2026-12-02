@@ -36,7 +36,8 @@ mixin LevitTimeMixin on LevitController {
   /// *   [callback]: The function to execute.
   ///
   /// Each call resets the timer. The callback runs only after [duration]
-  /// has passed without any new calls.
+  /// has passed without any new calls. Silently returns without scheduling if
+  /// this controller is closing or disposed.
   void debounce(String id, Duration duration, void Function() callback) {
     if (isClosing || isDisposed) return;
     _timers[id]?.cancel();
@@ -54,6 +55,8 @@ mixin LevitTimeMixin on LevitController {
   ///
   /// Executes [callback] immediately on the leading edge and ignores
   /// subsequent calls with the same [id] during the [duration] cooldown period.
+  /// Silently returns without running [callback] if this controller is closing
+  /// or disposed.
   void throttle(String id, Duration duration, void Function() callback) {
     if (isClosing || isDisposed) return;
     if (_timers.containsKey(id)) return;
@@ -73,6 +76,8 @@ mixin LevitTimeMixin on LevitController {
   /// *   [callback]: The function to execute.
   ///
   /// Replaces `Timer.periodic`. Automatically cancelled on controller close.
+  /// Silently returns without scheduling if this controller is closing or
+  /// disposed.
   void startInterval(
     String id,
     Duration duration,

@@ -6,6 +6,16 @@ part of 'reactive_library.dart';
 /// asynchronous operations: [LxIdle], [LxWaiting], [LxSuccess], and [LxError].
 /// It supports "stale-while-revalidate" by optionally holding a [lastValue].
 ///
+/// ```dart
+/// final label = switch (user.status) {
+///   LxIdle() => 'Not started',
+///   LxWaiting(:final hasLastValue, :final lastValue) =>
+///     hasLastValue ? 'Refreshing $lastValue...' : 'Loading...',
+///   LxSuccess(:final value) => 'Hello, $value',
+///   LxError(:final error) => 'Failed: $error',
+/// };
+/// ```
+///
 /// {@category Reactive State}
 sealed class LxStatus<T> {
   /// The most recent successful value of type [T], if any.
@@ -91,7 +101,10 @@ final class LxIdle<T> extends LxStatus<T> {
 
   /// Creates an idle status.
   ///
-  /// Uses an internal cache for `null` [lastValue] instances to minimize allocations.
+  /// Passing `null` (or omitting [lastValue]) sets [hasLastValue] to `false`
+  /// even when `T` is nullable; use [LxIdle.retained] or [LxIdle.fromPrevious]
+  /// to retain a successful `null`. Uses an internal cache for `null`
+  /// [lastValue] instances to minimize allocations.
   factory LxIdle([T? lastValue]) {
     if (lastValue != null) {
       return LxIdle._internal(lastValue);
@@ -131,7 +144,10 @@ final class LxWaiting<T> extends LxStatus<T> {
 
   /// Creates a waiting status.
   ///
-  /// Uses an internal cache for `null` [lastValue] instances to minimize allocations.
+  /// Passing `null` (or omitting [lastValue]) sets [hasLastValue] to `false`
+  /// even when `T` is nullable; use [LxWaiting.retained] or
+  /// [LxWaiting.fromPrevious] to retain a successful `null`. Uses an internal
+  /// cache for `null` [lastValue] instances to minimize allocations.
   factory LxWaiting([T? lastValue]) {
     if (lastValue != null) {
       return LxWaiting._internal(lastValue);
@@ -189,6 +205,11 @@ final class LxSuccess<T> extends LxStatus<T> {
 
 /// Status: Error (the operation failed).
 ///
+/// Equality (`==`) and [hashCode] compare [runtimeType], [error], [lastValue],
+/// and [hasLastValue], intentionally excluding [stackTrace]. Re-emitting the
+/// same [error] object with a different [stackTrace] compares equal unless a
+/// custom `equals` predicate is provided.
+///
 /// {@category Reactive State}
 final class LxError<T> extends LxStatus<T> {
   /// The error object thrown during the operation.
@@ -197,7 +218,11 @@ final class LxError<T> extends LxStatus<T> {
   /// The stack trace associated with the error.
   final StackTrace? stackTrace;
 
-  /// Creates an error status optionally carrying the [lastValue].
+  /// Creates an error status optionally carrying [lastValue].
+  ///
+  /// Passing `null` for [lastValue] sets [hasLastValue] to `false` even when
+  /// `T` is nullable; use [LxError.retained] or [LxError.fromPrevious] to
+  /// retain a successful `null`.
   const LxError(this.error, [this.stackTrace, T? lastValue]) : super(lastValue);
 
   /// Creates an error status explicitly retaining [lastValue] (even when
@@ -268,8 +293,10 @@ extension LxStatusReactiveExtensions<T> on LxReadable<LxStatus<T>> {
 
   /// Force-retrieves the current value if the status is [LxSuccess].
   ///
-  /// Throws the internal error if status is [LxError], or a [StateError] if
-  /// the status is [LxIdle] or [LxWaiting].
+  /// Throws the stored error object if status is [LxError] (without replaying
+  /// [LxError.stackTrace]; use [wait] when preserving the original stack trace
+  /// matters), or throws a [StateError] if the status is [LxIdle] or
+  /// [LxWaiting].
   T get requireValue {
     final s = value;
     if (s is LxSuccess<T>) return s.value;
@@ -282,8 +309,17 @@ extension LxStatusReactiveExtensions<T> on LxReadable<LxStatus<T>> {
   /// Returns a [Future] that completes when the operation reaches a terminal state.
   ///
   /// If the current state is [LxSuccess] or [LxError], the [Future] completes
-  /// immediately. Otherwise, it waits for the next transition to a terminal
-  /// state, throwing a [StateError] if the stream closes first.
+  /// immediately (preserving [LxError.stackTrace]). Otherwise, it waits for the
+  /// next transition to [LxSuccess] or [LxError] (preserving
+  /// [LxError.stackTrace]), throwing a [StateError] if the stream closes first.
+  ///
+  /// **Note on static dispatch:** [LxAsyncComputed.wait] and [LxFuture.wait]
+  /// declare instance `wait` getters that shadow this extension when called on
+  /// their concrete types. Calling `.wait` through an `LxReadable<LxStatus<T>>`
+  /// view (for example `.asReadable.wait`) invokes this extension instead—which
+  /// does not activate an inactive [LxAsyncComputed], waits on [LxIdle] rather
+  /// than throwing, and throws [StateError] (not [LxCancelledException]) if
+  /// closed while waiting.
   Future<T> get wait async {
     final s = value;
     if (s is LxSuccess<T>) return Future.value(s.value);
@@ -342,14 +378,14 @@ extension LxStatusReactiveExtensions<T> on LxReadable<LxStatus<T>> {
 
   /// Creates an [LxWorker] dispatching callbacks by [LxStatus] variant.
   ///
-  /// The caller owns the returned [LxWorker] and must `own(...)` or `close()`
-  /// it when no longer needed.
+  /// The caller owns the returned [LxWorker] and must `own(...)` or call
+  /// [LxWorker.close] when no longer needed.
   LxWorker<LxStatus<T>> listen(
     void Function(T value) onSuccess, {
     void Function()? onIdle,
     void Function()? onWaiting,
     void Function(Object error)? onError,
-    Function(Object error, StackTrace stackTrace)? onProcessingError,
+    void Function(Object error, StackTrace stackTrace)? onProcessingError,
   }) {
     return LxWorker.watchStatus<T>(
       this,

@@ -63,7 +63,7 @@ helpers:
 | :-- | :-- | :-- | :-- |
 | `reject` *(default)* | `runTask(..., id: id)` | Fails the new call with `LevitTaskConflictException`. | Exclusive operations that shouldn't overlap. |
 | `join` | `runJoin(id, task)` | Shares the result of the already-running call. | Two widgets requesting the same refresh. |
-| `restart` | `runLatest(id, task)` | Cancels the running call and starts the new one. | Search-as-you-type or filter changes. |
+| `restart` | `runLatest(id, task)` / `runLatestOrNull(id, task)` | Cancels the running call and starts the new one (`runLatestOrNull` returns `null` when cancelled/superseded). | Search-as-you-type or filter changes. |
 | `coalesceLatest` | `runCoalesceLatest(id, task)` | Lets the current call finish, then runs once more with the latest arguments. | Auto-saving after rapid edits. |
 | `enqueue` | `runQueued(id, task)` | Queues every submission in FIFO order. | Ordered writes or mutations. |
 | `drop` | `runDrop(id, task)` | Ignores the new call with `LevitTaskDroppedException`. | Preventing double-tap form submits. |
@@ -85,6 +85,10 @@ helpers:
   reports active isolate steps to DevTools and `levit_mcp`:
 
 ```dart
+import 'dart:typed_data';
+import 'package:levit/levit.dart';
+import 'package:levit/tasks.dart'; // Exports LevitIsolateTaskContext
+
 // Top-level or static isolate worker:
 Future<Uint8List> _resizeImage(
   Uint8List bytes,
@@ -568,9 +572,20 @@ Future<void> main() async {
     flags missing `super` lifecycle calls, unowned resources, lazy `late`
     `LxWorker` fields, discarded Levit futures, global `Levit.find` inside
     widgets, redundant outer `LWatch`, and unscoped raw overlays.
-  - [levit_mcp](../packages/tools/levit_mcp) — read-only MCP server over
-    authenticated loopback WebSockets for live runtime inspection by AI agents.
+  - [levit_mcp](../packages/tools/levit_mcp) — app-read-only MCP server over
+    authenticated loopback WebSockets for live runtime inspection (and
+    inspector-local conditional watches) by AI agents.
 - **Storage boundary:** Persistence codecs, storage adapters, and persistent
   task caches are intentionally kept outside core runtime dependencies. See
   [examples/field_desk](../examples/field_desk) for a complete offline-first
   Sembast persistence pattern.
+
+---
+
+## Related Docs
+
+- [Getting Started](ONBOARDING.md)
+- [Migrating to Levit](MIGRATING.md)
+- [API Stability](STABILITY.md)
+- [SDK Compatibility](SDK_COMPATIBILITY.md)
+- API Reference: [`levit_flutter`](https://pub.dev/documentation/levit_flutter/latest/) · [`levit`](https://pub.dev/documentation/levit/latest/)

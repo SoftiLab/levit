@@ -37,10 +37,17 @@ abstract final class LevitDevToolsProtocol {
   static const String getSnapshotExtension = 'ext.levit.getSnapshot';
 
   /// VM Service extension returning filtered [LevitMonitor.history] envelopes.
+  ///
+  /// Accepts optional query parameters: `limit` (`1..2000`, default `200`),
+  /// `category`, `type`, and `sinceSeq` (returns envelopes with `seq > sinceSeq`).
   static const String getHistoryExtension = 'ext.levit.getHistory';
 
   /// VM Service extension returning deterministic [LevitSnapshotDiagnostics]
   /// findings for the active runtime snapshot.
+  ///
+  /// Accepts optional `highListenerThreshold` (`1..100000`, defaulting to
+  /// [LevitSnapshotDiagnostics.defaultHighListenerThreshold]). Returns a
+  /// `ServiceExtensionResponse.error` if snapshot reconstruction fails.
   static const String getDiagnosticsExtension = 'ext.levit.getDiagnostics';
 }
 
@@ -72,6 +79,15 @@ class LevitVmServiceTransport extends LevitTransport {
 
   /// Creates a VM Service transport and registers the read-only `ext.levit.*`
   /// service extensions (idempotently per isolate).
+  ///
+  /// Constructing a new instance replaces the isolate's active VM Service
+  /// transport target. [maxRecentErrors] defaults to `50` and throws a
+  /// [RangeError] if `< 1`.
+  ///
+  /// On each [send], events arriving after [close] or throwing in `postEvent`
+  /// increment [droppedEvents] without propagating errors. Receiving a
+  /// `reactive_metadata` or `snapshot` envelope with `isSensitive: true`
+  /// retroactively obfuscates matching entries in [recentErrors].
   ///
   /// Supply custom [postEvent], [registerExtension], [readSnapshot],
   /// [readHistory], or [readDroppedEvents] hooks only for testing.
@@ -336,6 +352,23 @@ abstract final class LevitDevTools {
   ///
   /// Automatically a no-op in release builds (`dart.vm.product == true`) unless
   /// [allowInRelease] is explicitly set to `true`.
+  ///
+  /// Parameters:
+  /// - [historyCapacity]: Retained event ring capacity (defaults to `500`).
+  /// - [maxPendingEvents]: Bounded delivery queue depth (defaults to `1024`).
+  /// - [maxRecentErrors]: Bounded error ring size for DevTools diagnostics
+  ///   (defaults to `50`; throws [RangeError] if `< 1`).
+  /// - [includeStackTrace]: Whether reactive error envelopes include stack
+  ///   traces (defaults to `false`).
+  /// - [enableWorkerStatistics]: Opt-in worker firing counters (defaults to
+  ///   `false`).
+  /// - [extraTransports]: Additional transports attached alongside DevTools
+  ///   (for example `LevitWebSocketTransport` for `levit_mcp`).
+  /// - [allowInRelease]: Permits attaching in release (`dart.vm.product`)
+  ///   builds when explicitly `true` (defaults to `false`).
+  ///
+  /// If [LevitMonitor.attach] throws, the newly created
+  /// [LevitVmServiceTransport] is closed before rethrowing.
   static Future<void> attach({
     int historyCapacity = 500,
     int maxPendingEvents = 1024,
@@ -363,6 +396,7 @@ abstract final class LevitDevTools {
     }
   }
 
-  /// Detaches [LevitMonitor] and closes the active DevTools transport.
+  /// Detaches [LevitMonitor] and closes all attached transports (including the
+  /// active DevTools transport and any `extraTransports`).
   static Future<void> detach() => LevitMonitor.detach();
 }

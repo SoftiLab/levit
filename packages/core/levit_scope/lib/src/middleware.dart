@@ -5,6 +5,17 @@ part of 'scope_library.dart';
 /// Implement this interface to create middleware for logging, profiling, or
 /// custom lifecycle management.
 ///
+/// ```dart
+/// class ScopeAuditMiddleware extends LevitScopeMiddleware {
+///   @override
+///   void onScopeCreate(int scopeId, String scopeName, int? parentScopeId) {
+///     print('Scope created: $scopeName ($scopeId)');
+///   }
+/// }
+///
+/// LevitScope.addMiddleware(ScopeAuditMiddleware(), token: #audit);
+/// ```
+///
 /// {@category Middleware & Monitoring}
 abstract class LevitScopeMiddleware {
   /// Creates a [LevitScopeMiddleware].
@@ -13,14 +24,19 @@ abstract class LevitScopeMiddleware {
   /// Called when a new [LevitScope] is created.
   void onScopeCreate(int scopeId, String scopeName, int? parentScopeId) {}
 
-  /// Called when a [LevitScope] is disposed.
-  /// Failures are aggregated after every disposal observer has been attempted.
+  /// Called when a [LevitScope] finishes disposal (after `isDisposed == true`
+  /// and [LevitScope.disposed] completes).
+  ///
+  /// Failures are aggregated into [LevitDisposalException] after every disposal
+  /// observer has been attempted.
   void onScopeDispose(int scopeId, String scopeName) {}
 
   /// Called when a dependency or alias is registered in a scope.
   ///
-  /// This triggers on [LevitScope.put], [LevitScope.lazyPut],
-  /// [LevitScope.lazyPutAsync], and [LevitScope.bindExisting].
+  /// Triggers on [LevitScope.put] (`source: 'put'`), [LevitScope.lazyPut]
+  /// (`'lazyPut'` / `'putFactory'`), [LevitScope.lazyPutAsync]
+  /// (`'lazyPutAsync'` / `'putFactoryAsync'`), and [LevitScope.bindExisting]
+  /// (`'bindExisting'`).
   void onDependencyRegister(
     int scopeId,
     String scopeName,
@@ -31,7 +47,8 @@ abstract class LevitScopeMiddleware {
   }) {}
 
   /// Called when a dependency resolution instantiates a lazy or factory
-  /// registration, or resolves an uncached alias.
+  /// registration (`source: 'find'` / `'findAsync'`), or resolves an uncached
+  /// alias (`'alias'`).
   ///
   /// Already-instantiated singletons returned from the scope's instance cache
   /// do not invoke this callback on subsequent reads.
@@ -44,11 +61,14 @@ abstract class LevitScopeMiddleware {
     int? parentScopeId,
   }) {}
 
-  /// Called when a dependency is removed.
+  /// Called when a dependency or alias is removed or replaced.
   ///
-  /// This triggers on [LevitScope.delete], [LevitScope.reset] or scope disposal.
-  /// A failure does not prevent other deletion observers or resource cleanup;
-  /// the awaited operation reports all failures after cleanup finishes.
+  /// Triggers on [LevitScope.delete] (`source: 'delete'` / `'deleteAlias'`),
+  /// in-place uninstantiated replacement in [LevitScope.lazyPut] /
+  /// [LevitScope.lazyPutAsync] (`'replace'`), [LevitScope.reset] (`'reset'`),
+  /// or [LevitScope.dispose] (`'dispose'`). A failure does not prevent other
+  /// deletion observers or resource cleanup; the awaited operation reports all
+  /// failures after cleanup finishes.
   void onDependencyDelete(
     int scopeId,
     String scopeName,
@@ -60,8 +80,9 @@ abstract class LevitScopeMiddleware {
 
   /// Intercepts the instantiation logic of a dependency.
   ///
-  /// Override this to wrap the [builder], enabling custom behavior like executing
-  /// within a specific [Zone].
+  /// Override this to wrap [builder], enabling custom behavior like executing
+  /// within a specific [Zone]. Later-registered middlewares wrap outermost;
+  /// for [LevitScope.lazyPutAsync], `S` is `Future<T>`.
   ///
   /// Returns the functional wrapper around [builder].
   S Function() onDependencyCreate<S>(
@@ -72,10 +93,12 @@ abstract class LevitScopeMiddleware {
   ) =>
       builder;
 
-  /// Intercepts the [onInit] call of a dependency.
+  /// Intercepts [LevitScopeDisposable.onInit] before
+  /// [LevitScopeDisposable.didAttachToScope] runs.
   ///
-  /// Override this to wrap execution of [onInit], for example to auto-capture
-  /// reactive objects created during initialization.
+  /// Runs only for instances implementing [LevitScopeDisposable]. Override this
+  /// to wrap [onInit] execution, for example to auto-capture reactive objects
+  /// created during initialization.
   ///
   /// Returns the functional wrapper around [onInit].
   void Function() onDependencyInit<S>(

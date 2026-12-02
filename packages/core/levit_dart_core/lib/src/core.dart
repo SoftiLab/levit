@@ -87,7 +87,8 @@ class Levit {
     Lx.runWithoutMiddleware(action);
   }
 
-  /// Clears all registered state middlewares.
+  /// Clears all user/external state middlewares while preserving the internal
+  /// auto-linking middleware unless [disableAutoLinking] was called.
   static void clearStateMiddlewares() {
     Lx.clearMiddlewares();
     if (!_autoLinkingDisabledByUser && _autoLinkMiddleware != null) {
@@ -157,8 +158,14 @@ class Levit {
   /// Registers an asynchronous lazy dependency builder.
   ///
   /// Retrieve the instance using [findAsync].
-  /// If [permanent] is `true`, registration survives a *non-forced* [reset].
-  /// Scope disposal always force-clears permanent registrations.
+  /// - [tag]: Optional key qualifier.
+  /// - [isFactory]: When `true`, runs [builder] on every [findAsync] call and
+  ///   tracks disposable results in the registering scope.
+  /// - [permanent]: When `true`, survives a *non-forced* [reset] only (scope
+  ///   disposal always force-clears permanent registrations).
+  ///
+  /// Returns a convenience trigger function equivalent to
+  /// `() => Levit.findAsync<S>(tag: tag)`.
   static Future<S> Function() lazyPutAsync<S>(
     Future<S> Function() builder, {
     Object? tag,
@@ -179,6 +186,8 @@ class Levit {
   ///
   /// Use [sourceTag] to select a tagged [Concrete] registration and [tag] to
   /// disambiguate the alias. Deleting the alias does not dispose [Concrete].
+  /// Throws [StateError] if [Concrete] is missing, is a factory, or [Alias] is
+  /// already registered, and [ArgumentError] if both keys are identical.
   ///
   /// ```dart
   /// Levit.put(() => HttpUsersRepository());
@@ -191,7 +200,11 @@ class Levit {
     Ls.bindExisting<Alias, Concrete>(sourceTag: sourceTag, tag: tag);
   }
 
-  /// Finds a registered instance of type [S] in [currentScope].
+  /// Finds a registered instance of type [S] (qualified by [tag]) in
+  /// [currentScope] or an ancestor scope.
+  ///
+  /// Throws an [Exception] if missing, or a [StateError] if a walked scope is
+  /// closing/disposed or the match is an uninstantiated [lazyPutAsync].
   ///
   /// ```dart
   /// final service = Levit.find<AuthService>();
@@ -200,19 +213,24 @@ class Levit {
     return Ls.find<S>(tag: tag);
   }
 
-  /// Finds an instance of type [S], or returns `null` if missing.
+  /// Finds an instance of type [S] (qualified by [tag]), or returns `null` if
+  /// missing. Propagates builder, init, and [StateError] failures.
   static S? findOrNull<S>({Object? tag}) {
     return Ls.findOrNull<S>(tag: tag);
   }
 
-  /// Asynchronously finds an instance of type [S].
+  /// Asynchronously finds an instance of type [S] (qualified by [tag]).
   ///
-  /// Use for dependencies registered via [lazyPutAsync].
+  /// Works for both [lazyPutAsync] and synchronous registrations. Throws an
+  /// [Exception] if missing or a [StateError] if a walked scope is
+  /// closing/disposed.
   static Future<S> findAsync<S>({Object? tag}) {
     return Ls.findAsync<S>(tag: tag);
   }
 
-  /// Asynchronously finds an instance of type [S], or returns `null`.
+  /// Asynchronously finds an instance of type [S] (qualified by [tag]), or
+  /// returns `null` if missing. Propagates builder, init, and [StateError]
+  /// failures.
   static Future<S?> findOrNullAsync<S>({Object? tag}) {
     return Ls.findOrNullAsync<S>(tag: tag);
   }
@@ -368,7 +386,9 @@ class Levit {
   /// lifecycles is currently enabled.
   ///
   /// Auto-linking is enabled by default across pure Dart and Flutter runtimes
-  /// unless explicitly opted out via [disableAutoLinking].
+  /// unless explicitly opted out via [disableAutoLinking]. Reading this getter
+  /// lazily activates the default auto-linking middleware if it has not been
+  /// initialized yet and was not opted out.
   static bool get isAutoLinkingEnabled {
     _ensureDefaultAutoLinking();
     return _autoLinkMiddleware != null &&
@@ -485,6 +505,15 @@ final class _LevitResourceAdapter {
 /// Platform packages such as `levit_flutter_core` use this SPI to teach
 /// `own(...)` how to dispose platform-specific types (for example Flutter's
 /// `ChangeNotifier`) without coupling `levit_dart_core` to platform SDKs.
+///
+/// **Adapter precedence:**
+/// 1. Explicit `dispose:` callback passed to `own(resource, dispose: ...)`.
+/// 2. Built-in adapters ([LxReactive], [LevitScopeDisposable],
+///    [LevitDisposable], [StreamSubscription], [Timer], [StreamSink], [Sink],
+///    and `FutureOr<void> Function()`).
+/// 3. Registered SPI adapters in registration order (first match wins).
+///
+/// {@category SPI}
 abstract final class LevitResourceDisposerSpi {
   static final List<_LevitResourceAdapter> _adapters = [];
 
@@ -511,6 +540,9 @@ abstract final class LevitResourceDisposerSpi {
   }
 
   /// Removes the adapter registered under [token], if any.
+  ///
+  /// Returns `true` if an adapter was removed, or `false` if [token] was not
+  /// registered.
   static bool unregisterAdapter(Object token) {
     final initialLength = _adapters.length;
     _adapters.removeWhere((a) => a.token == token);

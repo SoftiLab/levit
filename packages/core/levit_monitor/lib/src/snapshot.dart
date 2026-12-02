@@ -41,22 +41,28 @@ class LevitStateSnapshot {
   /// Independently retained task transitions with the same capacity as [events].
   late final taskHistory = LevitTaskHistory._(maxEvents);
 
-  /// Maximum number of reactive variable models retained before evicting oldest
-  /// entries.
+  /// Maximum number of reactive variable models retained before FIFO eviction
+  /// (defaults to `4096`; evictions increment [droppedVariables]).
   final int maxVariables;
 
-  /// Maximum number of scopes retained before evicting oldest entries.
+  /// Maximum number of scopes retained before silent FIFO eviction (defaults
+  /// to `2048`).
   final int maxScopes;
 
-  /// Maximum number of dependency registrations retained before evicting oldest
-  /// entries.
+  /// Maximum number of dependency registrations retained before silent FIFO
+  /// eviction (defaults to `4096`).
   final int maxDependencies;
 
-  /// Maximum number of active isolate entries retained before evicting oldest
-  /// entries.
+  /// Maximum number of active isolate entries retained before silent FIFO
+  /// eviction (defaults to `1024`).
   final int maxActiveIsolates;
 
-  /// Maximum number of view or dependency references retained per reactive.
+  /// Maximum number of view or dependency references retained per reactive
+  /// (defaults to `512`).
+  ///
+  /// Computed `dependencies` (and restored snapshot `views`) are truncated to
+  /// the first [maxVariableRefs] entries, whereas live `listener_add` events
+  /// FIFO-evict the oldest `views` entry once the cap is reached.
   final int maxVariableRefs;
 
   final ListQueue<LevitEventEnvelope> _eventCache = ListQueue();
@@ -147,7 +153,11 @@ class LevitStateSnapshot {
   void applyEvent(LevitMonitorEvent event) =>
       applyEnvelope(event.freeze().envelope);
 
-  /// Redacts retained history entries for [reactiveId] after sensitivity is enabled.
+  /// Redacts retained history entries for [reactiveId] and clears its cached
+  /// `structuredValue` after sensitivity is enabled.
+  ///
+  /// Does not rewrite `model.value` or clear `model.views` (those are updated
+  /// when applying a `reactive_metadata` event).
   void scrubSensitiveReactive(String reactiveId) {
     variables[int.tryParse(reactiveId)]?.structuredValue = null;
     if (_eventCache.isEmpty) return;
@@ -161,6 +171,11 @@ class LevitStateSnapshot {
   }
 
   /// Applies a previously serialized event, also used for inspector replay.
+  ///
+  /// Throws a [FormatException] if a `snapshot` payload has a non-Map `state`
+  /// or if a `scope_progress` payload is malformed/unsupported. Note that
+  /// `scope_dispose` retains view-owned variables until their own
+  /// `reactive_dispose` arrives.
   void applyEnvelope(LevitEventEnvelope envelope) {
     final data = envelope.data;
     if (envelope.type == 'snapshot') {
@@ -828,7 +843,8 @@ class LevitReactiveModel {
     parseOwnerId();
   }
 
-  /// Parses [ownerId] into [scopeId] and [ownerKey] when possible.
+  /// Resets and parses [ownerId] into [scopeId], [ownerKey], and (for
+  /// `view:<scopeId>:<label>#<id>` paths) [ownerView].
   void parseOwnerId() {
     final current = ownerId;
     scopeId = null;

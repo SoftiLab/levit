@@ -44,19 +44,22 @@ server after changing plugin configuration; run `dart analyze --fatal-infos` or
 | :-- | :-- |
 | `await_levit_lifecycle` | Async `super.onInit/onBeforeClose/onClose` calls that are neither awaited nor directly returned. Explicit `unawaited` is insufficient for lifecycle delegation. |
 | `avoid_global_levit_in_widgets` | Resolved global `Levit.find*` calls inside Flutter `Widget`/`State` implementations, including aliased imports. Use `context.levit.find*`. |
-| `discarded_levit_future` | Directly discarded futures from known Levit disposal, scope replacement and worker cleanup APIs. Await, return, retain, or explicitly observe the future. |
+| `discarded_levit_future` | Directly discarded futures from known Levit disposal, scope (`delete`, `reset`, `runInScope`), reactive/worker cleanup, `LevitAsyncMap`, `LevitLoopEngine`/`LevitLoopService`, and `LevitTaskEngine`/`LevitTaskGroup` APIs. Await, return, retain, or explicitly observe the future. |
 | `must_call_super_levit_lifecycle` | Owner lifecycle overrides that omit the corresponding super call. |
-| `unowned_levit_resource` | Discarded subscriptions/timers and lazy reactive, `LevitAsyncMap`, or `LevitValueListenable` fields outside `own` or `lx*` shorthands. |
+| `unowned_levit_resource` | Discarded subscriptions/timers and lazy reactive, `LevitDisposable`, `LevitAsyncMap`, or `LevitValueListenable` fields outside `own` or `lx*` shorthands. |
 | `avoid_late_lx_worker` | `late` `LxWorker` fields with an inline initializer (which never start until read); create workers in `onInit()` instead. |
 | `avoid_plain_lx_status_fields` | Mutable plain status fields and retained `.status` snapshots. |
-| `avoid_preconstructed_levit_put` | A registration builder returning an already constructed owner. |
+| `avoid_preconstructed_levit_put` | A `Levit.put(() => existingOwner)` builder returning an already constructed owner. |
 | `avoid_redundant_outer_lwatch` | Returning a root `LWatch` inside `LView` / `LScopedView` / `LAsyncView` when `autoWatch` is enabled. |
 | `avoid_unscoped_overlay` | Raw `showDialog` / `showModalBottomSheet` inside Levit Flutter widgets without `LScope.capture` (use `showLevitDialog` / `showLevitModalBottomSheet`). |
 
-The three async/scoping rules resolve API/library identity. Similar names on
-unrelated types do not trigger them. Widget analysis cannot infer the runtime
-scope tree, so the lookup rule consistently recommends context lookup in widget
-classes. It does not inspect arbitrary top-level builder helpers.
+The five async/scoping/Flutter rules (`await_levit_lifecycle`,
+`avoid_global_levit_in_widgets`, `discarded_levit_future`,
+`avoid_redundant_outer_lwatch`, and `avoid_unscoped_overlay`) resolve
+API/library identity so similar names on unrelated types do not trigger them.
+Widget analysis cannot infer the runtime scope tree, so the lookup rule
+consistently recommends context lookup in widget classes. It does not inspect
+arbitrary top-level builder helpers.
 
 These are local diagnostics, **not general cancellation or control-flow analysis**.
 Stored futures must still be observed by the application. The rules do not prove

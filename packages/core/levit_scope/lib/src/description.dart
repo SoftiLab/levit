@@ -133,6 +133,9 @@ final class LevitScopeDescription {
         registrations = List.unmodifiable(registrations);
 
   /// Value-free metadata suitable for local inspection and reconnect snapshots.
+  ///
+  /// Includes `'parentScopeId'` derived from `ancestry.first.id` (or `null` for
+  /// root scopes).
   Map<String, Object?> toJson() => {
         'id': id,
         'name': name,
@@ -151,8 +154,9 @@ final class LevitScopeDescription {
       };
 }
 
-/// Optional SPI observer for scope initialization and closing progress without
-/// exposing live dependency values.
+/// Advanced optional SPI observer for scope initialization and closing
+/// progress without exposing live dependency values
+/// (`package:levit_scope/spi.dart`).
 ///
 /// Implement on a [LevitScopeMiddleware] registered with
 /// [LevitScope.addMiddleware] to receive progress snapshots; errors thrown by

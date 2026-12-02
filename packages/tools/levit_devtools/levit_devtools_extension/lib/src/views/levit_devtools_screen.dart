@@ -21,7 +21,7 @@ import 'timeline_view.dart';
 /// Main Flutter DevTools screen for inspecting a live Levit application.
 ///
 /// Owns a dedicated [LScope] hosting the focused inspector controllers and
-/// [inspectorPreferencesStore]. When [client] is omitted, resolves
+/// `inspectorPreferencesStore`. When [client] is omitted, resolves
 /// [LevitDevToolsClient] from the enclosing [LScope].
 class LevitDevToolsScreen extends StatelessWidget {
   /// Optional explicit transport client; falls back to DI resolution.

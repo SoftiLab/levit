@@ -39,9 +39,13 @@ final class LevitWebSocketRelay {
   ///    failure).
   /// 4. Authentication token via [LevitRelaySecurity.isAuthorized] (`401` on
   ///    failure).
-  /// 5. Active connections below [LevitMcpConfig.maxConnections] (`503` when
-  ///    full).
+  /// 5. Active plus in-flight upgrading connections below
+  ///    [LevitMcpConfig.maxConnections] (`503` when full).
   /// 6. Valid WebSocket upgrade request (`400` otherwise).
+  ///
+  /// Upgraded sockets reserve a connection slot during handshake, enable a 30s
+  /// WebSocket keep-alive ping interval, and forward any `?appId=` query
+  /// parameter to [attachProducerStream].
   static Future<LevitWebSocketRelay> bind({
     required LevitMcpConfig config,
     required LevitSessionStore store,
@@ -140,12 +144,16 @@ final class LevitWebSocketRelay {
   /// WebSocket upgrades on `/ws`.
   ///
   /// Wire-protocol handling for each incoming frame:
+  /// - Calling [attachProducerStream] after [close] immediately closes the
+  ///   stream with `WebSocketStatus.goingAway` (`1001`).
   /// - Non-`String` frames close the connection with
   ///   `WebSocketStatus.unsupportedData` (`1003`).
   /// - UTF-8 payloads exceeding [LevitMcpConfig.maxMessageBytes] close with
   ///   `WebSocketStatus.messageTooBig` (`1009`).
-  /// - Malformed JSON, non-object envelopes, or session-capacity errors close
-  ///   with `WebSocketStatus.policyViolation` (`1008`).
+  /// - Malformed JSON, non-object envelopes, session-capacity errors, or
+  ///   attempts to switch `sessionId` mid-connection (each connection is pinned
+  ///   to its first `sessionId`) close with
+  ///   `WebSocketStatus.policyViolation` (`1008`).
   /// - Envelopes without a non-empty `sessionId` are assigned a fallback
   ///   `session-<N>` identifier for the lifetime of the connection.
   /// - Envelopes carrying an integer `seq` trigger an `{"ack": seq}` reply via
@@ -275,7 +283,8 @@ final class LevitWebSocketRelay {
 
   /// Closes the loopback HTTP listener and all active producer sockets.
   ///
-  /// Idempotent: subsequent calls return immediately. Active producer
+  /// Idempotent: concurrent or subsequent calls return the same shutdown
+  /// future and await completion of the ongoing close. Active producer
   /// connections are closed with `WebSocketStatus.goingAway` (`1001`) before
   /// cancelling subscriptions and closing the underlying `HttpServer`.
   Future<void> close() {

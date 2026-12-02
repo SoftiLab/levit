@@ -231,7 +231,7 @@ final harness = LevitTestScope(
 addTearDown(harness.close);
 ```
 
-- **AI coding assistant support ([`levit_mcp`](packages/tools/levit_mcp/README.md) & [`skills/levit`](skills/levit/SKILL.md)):** A read-only loopback MCP server so AI coding agents can inspect live scopes, reactive graphs, watches, and task trees in running apps, paired with a portable Agent Skill and compact references ([`LLM-Short.txt`](LLM-Short.txt), [`LLM.txt`](LLM.txt)).
+- **AI coding assistant support ([`levit_mcp`](packages/tools/levit_mcp/README.md) & [`skills/levit`](skills/levit/SKILL.md)):** An app-read-only loopback MCP server so AI coding agents can inspect live scopes, reactive graphs, task trees, and inspector-local watches in running apps, paired with a portable Agent Skill and contributor references ([`contributing/QUICK_REFERENCE.md`](contributing/QUICK_REFERENCE.md), [`contributing/ARCHITECTURE_AND_PATTERNS.md`](contributing/ARCHITECTURE_AND_PATTERNS.md)).
 
 ---
 
@@ -242,10 +242,10 @@ Most apps only need **one runtime kit** (`levit_flutter` or `levit`), plus which
 | Need | Package | Notes |
 | :-- | :-- | :-- |
 | **Flutter application** | [`levit_flutter`](packages/kits/levit_flutter) | Single import for Flutter widgets, scopes, reactivity, tasks, and `levit_testing.dart`. |
-| **Pure Dart / shared domain** | [`levit`](packages/kits/levit) | Single import for servers, CLIs, and shared pure-Dart packages. |
+| **Pure Dart / shared domain** | [`levit`](packages/kits/levit) | Recommended single import for servers, CLIs, and shared pure-Dart packages (re-exports `levit_dart`). |
 | **Flutter DevTools extension** | [`levit_devtools`](packages/tools/levit_devtools) | Optional read-only DevTools tab over Dart VM Service (Dart 3.4+). |
 | **Analyzer rules** | [`levit_lints`](packages/tools/levit_lints) | Optional native Dart analyzer plugin with 10 rules (Dart 3.10+). |
-| **Live MCP server** | [`levit_mcp`](packages/tools/levit_mcp) | Optional read-only stdio MCP server for AI agents (Dart 3.7+). |
+| **Live MCP server** | [`levit_mcp`](packages/tools/levit_mcp) | Optional app-read-only stdio MCP server (with inspector-local watches) for AI agents (Dart 3.7+). |
 | **Runtime telemetry** | [`levit_monitor`](packages/core/levit_monitor) | Opt-in redaction, snapshots, and custom transports (never bundled into kits). |
 | **Agent authoring skill** | [`skills/levit`](skills/levit/SKILL.md) | Portable Agent Skill (agents start at [`AGENTS.md`](AGENTS.md)). |
 
@@ -350,7 +350,7 @@ If you try Levit on a feature or side project and hit a rough edge, a confusing 
 
 ```bash
 melos bootstrap
-melos test
+melos run ci --no-select
 ```
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for contributor workflow details.
+See the [`contributing/` hub](contributing/README.md) (or [`CONTRIBUTING.md`](CONTRIBUTING.md)) for contributor workflow, testing, and documentation standards.

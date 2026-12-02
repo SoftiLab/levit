@@ -3,7 +3,11 @@ part of '../levit_flutter_core.dart';
 /// A widget that explicitly observes a single [LxReadable] value.
 ///
 /// Use [LBuilder] when you want to be explicit about the dependency, or when
-/// avoiding the overhead of proxy-tracking in [LWatch].
+/// avoiding the overhead of proxy-tracking in [LWatch]. Bridges the nearest
+/// [LScope] synchronously during [builder].
+///
+/// **See also:** [LWatch] for multi-source proxy tracking, [LSelectorBuilder]
+/// for a locally computed projection, and [LStatusBuilder] for [LxStatus].
 ///
 /// ```dart
 /// LBuilder(counter, (value) {
@@ -68,13 +72,21 @@ class _LBuilderElement<T> extends ComponentElement
   }
 }
 
-/// A widget that manages a local [LxComputed] and rebuilds only when its
-/// derived value changes according to `==`.
+/// A widget that manages a local [LxComputed] and triggers reactive rebuilds
+/// only when its derived value changes according to `==`.
 ///
 /// Useful for observing a derived value that is only needed for this specific
-/// widget subtree. The computed value is automatically disposed when the
-/// widget is unmounted and refreshed in place if [valueBuilder] changes
-/// identity.
+/// widget subtree. Bridges the nearest [LScope] synchronously during
+/// [valueBuilder] and [builder]. The internal computed value is automatically
+/// closed when the widget unmounts.
+///
+/// **Parent rebuild note:** Standard Flutter parent rebuilds still invoke
+/// [builder] (`rebuild(force: true)`), and passing a freshly allocated inline
+/// [valueBuilder] closure on parent rebuilds causes the internal computed to
+/// refresh in place because `newWidget.valueBuilder != oldWidget.valueBuilder`.
+///
+/// **See also:** [LWatch] for direct proxy tracking and [LBuilder] for a single
+/// existing [LxReadable].
 ///
 /// ```dart
 /// LSelectorBuilder(
@@ -181,8 +193,11 @@ class _LSelectBuilderElement<T> extends ComponentElement
 
 /// A widget specialized for handling [LxStatus].
 ///
-/// Eliminates boilerplate when handling loading, error, and success states
-/// of an asynchronous reactive value.
+/// Eliminates boilerplate when handling loading, error, and success states of
+/// an asynchronous reactive value, bridging the nearest [LScope] synchronously
+/// during callbacks. Inside [onWaiting], [onError], or [onIdle], check
+/// `status.hasLastValue` (rather than `status.lastValue != null`) when `T` is
+/// nullable to distinguish retained `null` data from absent data.
 ///
 /// ```dart
 /// LStatusBuilder(

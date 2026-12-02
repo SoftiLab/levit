@@ -119,7 +119,7 @@ extension LxReadableValueListenable<T> on LxReadable<T> {
   /// class CounterController extends LevitController {
   ///   final count = 0.lx;
   ///   late final ValueListenable<int> countListenable =
-  ///       lxValueListenable(count);
+  ///       own(count.asValueListenable());
   /// }
   /// ```
   LevitValueListenable<T> asValueListenable() => LevitValueListenable<T>(this);

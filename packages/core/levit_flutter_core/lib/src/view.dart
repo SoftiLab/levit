@@ -24,7 +24,16 @@ Future<T> _resolveAsyncStore<T>(
 /// With [autoWatch] enabled, read reactives directly in [buildView] / [builder].
 /// Do **not** wrap the entire return value in another [LWatch] — that creates a
 /// redundant outer watch. Use nested [LWatch] only for partial rebuilds, or set
-/// [autoWatch] to `false` when you manage watching yourself.
+/// [autoWatch] to `false` when you manage watching yourself (the nearest
+/// [LScope] is still bridged synchronously via [LScope.runBridged]).
+///
+/// **Nullable `T` note:** Because [resolver] returns `T?`, a resolved `null`
+/// value is treated as "not found" and falls back to [orElse] (or throws
+/// [StateError]).
+///
+/// **See also:** [LScopedView] to own a child [LScope] alongside the view,
+/// [LAsyncView] for asynchronous dependencies, and [LWatch] for standalone
+/// reactive rebuilds.
 ///
 /// Usage:
 /// 1. **Subclass:**
@@ -80,7 +89,19 @@ class LView<T> extends StatefulWidget {
     this.args,
   });
 
-  /// Consumes a store, inheriting ancestor state unless [localOnly] is `true`.
+  /// Consumes a [LevitStore], inheriting ancestor state unless [localOnly] is
+  /// `true`.
+  ///
+  /// Resolution is memoized per bound scope and [args]; pass `[state, localOnly]`
+  /// (or a distinguishing key) in [args] if [state] or [localOnly] can change
+  /// across parent rebuilds.
+  ///
+  /// ```dart
+  /// LView.store(
+  ///   counterStore,
+  ///   builder: (context, count) => Text('${count()}'),
+  /// );
+  /// ```
   factory LView.store(
     LevitStore<T> state, {
     Key? key,
@@ -102,7 +123,9 @@ class LView<T> extends StatefulWidget {
 
   /// Builds the view content for the given [controller].
   ///
-  /// Subclasses can override this instead of providing a [builder].
+  /// Subclasses can override this instead of providing a [builder]. Throws an
+  /// [UnimplementedError] if neither [builder] nor a subclass override is
+  /// supplied.
   @protected
   Widget buildView(BuildContext context, T controller) {
     final b = builder;
@@ -195,7 +218,8 @@ class _LViewState<T> extends State<LView<T>> {
 ///
 /// When [autoWatch] is `true` (default), read reactives directly in
 /// [buildView] / [builder] without wrapping the entire return in another
-/// [LWatch].
+/// [LWatch]. When `false`, the nearest [LScope] is still bridged synchronously
+/// via [LScope.runBridged].
 ///
 /// ```dart
 /// LAsyncView<CatalogController>(
@@ -239,7 +263,19 @@ class LAsyncView<T> extends StatefulWidget {
     this.args,
   });
 
-  /// Consumes an async store, inheriting ancestor state unless [localOnly] is `true`.
+  /// Consumes an async store, inheriting ancestor state unless [localOnly] is
+  /// `true`.
+  ///
+  /// Resolution is memoized per bound scope and [args]; pass `[store, localOnly]`
+  /// in [args] if either input can change across parent rebuilds.
+  ///
+  /// ```dart
+  /// LAsyncView.store(
+  ///   configStore,
+  ///   loading: (_) => const CircularProgressIndicator(),
+  ///   builder: (context, config) => Text(config.environment),
+  /// );
+  /// ```
   factory LAsyncView.store(
     LevitAsyncStore<T> store, {
     Key? key,
@@ -261,13 +297,17 @@ class LAsyncView<T> extends StatefulWidget {
       );
 
   /// Builds the view content for the given [controller].
+  ///
+  /// Subclasses can override this instead of providing a [builder]. Throws an
+  /// [UnimplementedError] if neither [builder] nor a subclass override is
+  /// supplied.
   @protected
   Widget buildView(BuildContext context, T controller) {
     if (builder != null) {
       return builder!(context, controller);
     }
     throw UnimplementedError(
-      'LView: You must either provide a builder or override buildView in subclasses.',
+      'LAsyncView: You must either provide a builder or override buildView in subclasses.',
     );
   }
 

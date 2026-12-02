@@ -73,10 +73,19 @@ class LxComputed<T> extends _ComputedBase<T> {
 
   /// Creates a synchronous computed value.
   ///
-  /// The supplied computation function is called to calculate the value.
-  /// Use [staticDeps] to optimize performance when the dependency graph does
-  /// not change while active.
-  /// Use [equals] to define custom equality logic.
+  /// The supplied computation function is evaluated synchronously during
+  /// construction (propagating any error thrown on initial evaluation). If a
+  /// later recomputation throws, the previous value remains cached and the
+  /// error is propagated on read until inputs change; cyclic self-reads during
+  /// active recomputation return the last cached value without creating a
+  /// self-dependency edge.
+  ///
+  /// - [equals]: Custom equality predicate overriding `==`.
+  /// - [staticDeps]: Locks the dependency set after initial evaluation for
+  ///   graphs whose read set never changes while active.
+  /// - [eager]: Recomputes immediately when invalidated while active rather
+  ///   than deferring until the next read.
+  /// - [name]: Optional diagnostic name for debugging and monitoring.
   LxComputed(
     this._compute, {
     bool Function(T previous, T current)? equals,
@@ -148,12 +157,21 @@ class LxComputed<T> extends _ComputedBase<T> {
     }
   }
 
-  /// Creates an asynchronous computed value.
+  /// {@template levit_reactive.async_computed_params}
+  /// - [equals]: Custom equality predicate comparing successful `T` values.
+  /// - [showWaiting]: When `true`, transitions to [LxWaiting] on subsequent
+  ///   recomputations (retaining the previous value). Even when `false`
+  ///   (default), the very first activation still transitions to [LxWaiting]
+  ///   until a result is produced (including when [initial] is provided).
+  /// - [staticDeps]: Locks the dependency graph after the first settled run.
+  /// - [initial]: Optional non-null seed value (initial status starts as
+  ///   [LxSuccess] holding [initial] before first activation).
+  /// - [name]: Optional diagnostic name for debugging and monitoring.
+  /// - [concurrency]: Admission policy for overlapping invalidations
+  ///   ([LxAsyncConcurrency.latest] by default).
+  /// {@endtemplate}
   ///
-  /// The [compute] function must return a [Future].
-  ///
-  /// Set [showWaiting] to `true` to emit [LxWaiting] when recomputing.
-  /// Set [staticDeps] to `true` if the dependency graph is constant.
+  /// Creates a lazy asynchronous computed value from [compute].
   static LxAsyncComputed<T> async<T>(
     Future<T> Function() compute, {
     bool Function(T previous, T current)? equals,
@@ -174,10 +192,13 @@ class LxComputed<T> extends _ComputedBase<T> {
     );
   }
 
-  /// Creates a deferred computation that runs in a microtask and returns [LxStatus].
+  /// Creates a deferred computation that runs in a microtask and returns
+  /// [LxStatus].
   ///
-  /// This is useful when you want to convert a synchronous calculation into
-  /// a status-wrapped asynchronous flow without explicitly using async/await.
+  /// Useful for converting a synchronous calculation into a status-wrapped
+  /// asynchronous flow without explicitly using `async`/`await`.
+  ///
+  /// {@macro levit_reactive.async_computed_params}
   static LxAsyncComputed<T> deferred<T>(
     T Function() compute, {
     bool Function(T previous, T current)? equals,
@@ -567,6 +588,11 @@ class LxComputed<T> extends _ComputedBase<T> {
     }
   }
 
+  /// Invalidates this computed value's cached result.
+  ///
+  /// Clears the pull cache and, if active (and not currently computing),
+  /// recomputes immediately—notifying listeners only if the recomputed value
+  /// differs according to [equals].
   @override
   void refresh() {
     _isDirty = true;
@@ -588,14 +614,16 @@ class LxComputed<T> extends _ComputedBase<T> {
 
 /// An asynchronous computed value that reflects state transitions via [LxStatus].
 ///
-/// [LxAsyncComputed] derives state from async operations, automatically tracking
-/// dependencies. It exposes the current status ([LxWaiting], [LxSuccess], or
-/// [LxError]) of the calculation.
+/// Unlike [LxComputed], [LxAsyncComputed] is **lazy**: it does not invoke its
+/// compute callback during construction and begins executing only when
+/// observed (or awaited via [wait]). Reactive reads are tracked automatically
+/// across `await` boundaries via [Zone] until locked by `staticDeps: true`,
+/// and each execution runs with a cooperative [LxExecutionContext.current].
 ///
 /// ```dart
 /// final userId = 1.lx;
 ///
-/// // Re-fetches user whenever userId changes
+/// // Re-fetches user whenever userId changes while observed
 /// final user = LxAsyncComputed(() => fetchUser(userId()));
 /// ```
 ///
@@ -621,7 +649,9 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
   final bool _staticDeps;
   bool _hasStaticGraph = false;
 
-  /// Base constructor for async computed values.
+  /// Creates a lazy asynchronous computed value from [_compute].
+  ///
+  /// {@macro levit_reactive.async_computed_params}
   LxAsyncComputed(
     this._compute, {
     bool Function(T previous, T current)? equals,
@@ -890,12 +920,21 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
   LxStatus<T> get status => value;
 
   /// Returns a [Future] that completes with the next settled value or error
-  /// of this asynchronous computation.
+  /// of this asynchronous computation (preserving [LxError.stackTrace]).
   ///
-  /// When active and already settled, returns the current [LxSuccess] value or
-  /// [LxError] failure immediately. When inactive, temporarily activates the
-  /// computation until it settles. If cancelled, deactivated while in flight,
-  /// or closed before settling, completes with [LxCancelledException].
+  /// - When active and already settled (with no queued trailing execution
+  ///   under [LxAsyncConcurrency.exhaustLatest]), returns the current
+  ///   [LxSuccess] value or [LxError] failure immediately.
+  /// - When inactive (even after previously settling), temporarily activates
+  ///   the computation and runs a fresh evaluation until it settles.
+  /// - When closed or cancelled: returns the already-settled [LxSuccess] or
+  ///   [LxError] if one is held (including `initial`), or completes with
+  ///   [LxCancelledException] if still waiting / deactivated in flight.
+  ///
+  /// **Note on static dispatch:** Calling `.wait` through an
+  /// `LxReadable<LxStatus<T>>` view (e.g. `.asReadable.wait`) invokes
+  /// [LxStatusReactiveExtensions.wait] instead, which does not activate an
+  /// inactive computation and throws [StateError] on close.
   Future<T> get wait {
     if (_isClosed || _workCancelled) {
       return _settledFutureOrCancelled();
@@ -958,6 +997,7 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
   ///
   /// Respects [concurrency] when an execution is already in progress and is a
   /// no-op while inactive, closing, or disposed.
+  @override
   void refresh() => _run();
 
   @override
@@ -1177,7 +1217,11 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
     }
   }
 
-  /// Notifies observers of a graph change only if the dependencies have actually changed.
+  /// Notifies observers of a dependency graph change only if the tracked
+  /// reactives have actually changed.
+  ///
+  /// Internal/subclass hook used by computed implementations to report
+  /// dependency edges to middleware and monitors.
   void maybeNotifyGraphChange(Iterable<LxReactive> reactives) {
     if (reactives.isEmpty && _lastReactivesLength == 0) return;
 
@@ -1221,6 +1265,12 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
     return super._closeSyncOrAsync();
   }
 
+  /// Derives a new [LxStream] by applying [transformer] to this computed's
+  /// broadcast [stream].
+  ///
+  /// The caller owns the returned [LxStream] and is responsible for calling
+  /// [LxReactive.close] (or owning it via a controller/scope) when no longer
+  /// needed.
   LxStream<R> transform<R>(Stream<R> Function(Stream<Val> stream) transformer) {
     return LxStream<R>(transformer(stream));
   }

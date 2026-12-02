@@ -346,7 +346,7 @@ final class _AsyncMapResource<T>
 
 /// Read-only reactive observation of one retained key in a [LevitAsyncMap].
 ///
-/// Implements [LxReadable] over [LxStatus<T>], so it can be read inside
+/// Implements [LxReadable] over [LxStatus] (`LxStatus<T>`), so it can be read inside
 /// `LxComputed`, `LWatch`, `LBuilder`, or `LStatusBuilder`.
 ///
 /// {@category Tasks & Concurrency}
@@ -525,12 +525,21 @@ final class LevitAsyncMap<K, T>
   bool get isDisposed => _disposed;
 
   /// The number of currently retained entries (active and inactive).
+  ///
+  /// Reactive read: accessing [length] inside a tracking context (such as
+  /// `LxComputed` or `LWatch`) subscribes to entry additions and evictions.
   int get length => _entries.length;
 
   /// An unmodifiable snapshot of currently retained keys.
+  ///
+  /// Reactive read: accessing [keys] inside a tracking context subscribes to
+  /// entry additions and evictions.
   Iterable<K> get keys => List<K>.unmodifiable(_entries.keys);
 
   /// Whether [key] currently has a retained entry.
+  ///
+  /// Reactive read: accessing [containsKey] inside a tracking context
+  /// subscribes to entry additions and evictions.
   bool containsKey(K key) => _entries.containsKey(key);
 
   /// Returns the existing entry for [key] without tracking dependencies or
@@ -663,7 +672,11 @@ final class LevitAsyncMap<K, T>
     }
   }
 
-  /// Whether [key] currently holds a successful result younger than [staleTime].
+  /// Whether [key] currently holds a successful result strictly younger than
+  /// [staleTime] (`now - succeededAt < staleTime`).
+  ///
+  /// Non-reactive read (uses `Lx.untracked`): does not register a reactive
+  /// dependency or start a load if [key] is absent.
   bool isFresh(K key) {
     final item = peek(key);
     if (item == null || item.isClosed) return false;
@@ -759,7 +772,9 @@ final class LevitAsyncMap<K, T>
   /// Invalidates [key]: refreshes it immediately if actively observed, or
   /// evicts it if inactive.
   ///
-  /// Returns `false` if [key] is not currently retained.
+  /// Returns `false` if [key] is not currently retained. Throws a [StateError]
+  /// if this map is closing/disposed or if called from inside a loader task
+  /// owned by this map.
   Future<bool> invalidate(K key) async {
     _open();
     final item = peek(key);
@@ -769,7 +784,11 @@ final class LevitAsyncMap<K, T>
     return true;
   }
 
-  /// Calls [invalidate] for every currently retained key.
+  /// Calls [invalidate] sequentially for a snapshot of every currently
+  /// retained key.
+  ///
+  /// Continues invalidating remaining keys if one fails, then rethrows the
+  /// first captured error with its original [StackTrace].
   Future<void> invalidateAll() async {
     Object? firstError;
     StackTrace? firstStack;
@@ -930,9 +949,10 @@ final class LevitAsyncMap<K, T>
 extension LevitControllerAsyncMapExtension on LevitController {
   /// Creates a [LevitAsyncMap] and registers it with [own].
   ///
-  /// When [engine] is omitted on a controller mixing in [LevitTasksMixin], the
-  /// controller's `taskEngine` is used automatically so in-flight loads drain
-  /// alongside controller tasks in `onBeforeClose`.
+  /// When [engine] is omitted on a controller mixing in [LevitTasksMixin] or
+  /// [LevitReactiveTasksMixin], the controller's `taskEngine` is used
+  /// automatically so in-flight loads drain alongside controller tasks in
+  /// `onBeforeClose`.
   LevitAsyncMap<K, T> lxAsyncMap<K, T>(
     FutureOr<T> Function(K key, LevitTaskContext context) load, {
     LevitTaskEngine? engine,

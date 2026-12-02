@@ -75,12 +75,15 @@ await scope.dispose();
 - **Owned children by default:** Child scopes created via `createScope` are
   owned by their parent (`ownedByParent: true`) and close before parent
   dependencies. Pass `ownedByParent: false` only for borrowed relationships.
-- **No silent overwrites:** An instantiated synchronous registration cannot be
-  overwritten in place—`await delete` first.
-- **Self-disposal guard:** `delete`, `reset`, and `releaseFactoryInstance` throw
-  `StateError` if called from inside an active initialization that would wait on
-  itself. Wrap external setup work with `await scope.runInitialization(...)` to
-  admit, drain, and guard it under the same contract.
+- **Explicit duplicate handling:** `put` throws `StateError` if a registration
+  or alias already exists for that key (`await delete` first). `lazyPut` and
+  `lazyPutAsync` (`isFactory: false`) are idempotent no-ops if already
+  instantiated, and replace uninstantiated non-permanent registrations in place.
+- **Self-disposal guard:** `dispose`, `delete`, `reset`, and
+  `releaseFactoryInstance` throw `StateError` if called from inside an active
+  initialization that would wait on itself. Wrap external setup work with
+  `await scope.runInitialization(...)` to admit, drain, and guard it under the
+  same contract.
 - **Disposal observation:** `scope.disposed` stays pending while active and
   completes after cleanup; await `dispose()` to observe cleanup errors.
 
@@ -111,16 +114,18 @@ assert(identical(scope.find<Reader>(), scope.find<Writer>()));
 
 ## Overrides, Middleware & Inspection
 
-- **Overrides & optional lookups:** Install overrides with
-  `scope.applyOverrides([...])` before local resolution; the receiving scope
-  owns override resources. Optional lookups (`findOrNull`, `findOrNullAsync`)
-  return `null` only for missing registrations, while builder and type errors
-  propagate.
+- **Child-scope overrides & optional lookups:** Override an ancestor dependency
+  by registering a shadowing binding in a child scope (`child.put(...)` /
+  `child.lazyPut(...)`); the child scope owns its local override. (Declarative
+  store overrides via `scope.applyOverrides([...])` live in `levit_dart_core`
+  and the `levit` / `levit_flutter` kits.) Optional lookups (`findOrNull`,
+  `findOrNullAsync`) return `null` only for missing registrations, while
+  builder, type, and `StateError` failures propagate.
 - **Immutable inspection:** `scope.describe()` (and `.toJson()`) returns
   ancestry, registration, pending initialization, ownership, and closing state
   without exposing dependency values or raw tags. Implement
-  `LevitScopeProgressObserver` to receive progress notifications during
-  initialization and cleanup.
+  `LevitScopeProgressObserver` (imported from `package:levit_scope/spi.dart`)
+  to receive progress notifications during initialization and cleanup.
 - **Middleware (token-based):** Use one stable token per concern for idempotent
   updates and explicit teardown:
 

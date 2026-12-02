@@ -1,11 +1,11 @@
 import 'package:levit_scope/levit_scope.dart';
 
-class Locator {
-  static LevitScope root = LevitScope.root();
+abstract interface class QueryRunner {
+  void query(String sql);
 }
 
-// A simple service
-class DatabaseService extends LevitScopeDisposable {
+final class DatabaseService extends LevitScopeDisposable
+    implements QueryRunner {
   bool connected = false;
 
   @override
@@ -15,21 +15,23 @@ class DatabaseService extends LevitScopeDisposable {
   }
 
   @override
-  void onClose() {
-    print('DatabaseService: Closing...');
+  Future<void> onClose() async {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    print('DatabaseService: Closed.');
     connected = false;
   }
 
+  @override
   void query(String sql) {
-    if (!connected) throw Exception('Database not connected');
+    if (!connected) throw StateError('Database not connected');
     print('DatabaseService: Executing "$sql"');
   }
 }
 
-// A dependent service
 class UserRepository {
-  // Dependencies are resolved seamlessly
-  final db = Locator.root.find<DatabaseService>();
+  UserRepository(this.db);
+
+  final QueryRunner db;
 
   void findUser(int id) {
     db.query('SELECT * FROM users WHERE id = $id');
@@ -37,23 +39,21 @@ class UserRepository {
 }
 
 Future<void> main() async {
-  // 1. Register dependencies
-  print('--- Registering ---');
-  Locator.root.put(() => DatabaseService());
-  Locator.root.lazyPut(() => UserRepository());
+  // 1. Create a root scope and bind one singleton under an interface alias.
+  final appScope = LevitScope.root('app');
+  appScope.put(() => DatabaseService());
+  appScope.bindExisting<QueryRunner, DatabaseService>();
 
-  // 2. Use dependencies
-  print('\n--- Resolving ---');
-  final repo = Locator.root.find<UserRepository>();
-  repo.findUser(42);
+  // 2. Create an owned child scope for a feature or request.
+  final requestScope = appScope.createScope('request');
+  requestScope.lazyPut(() => UserRepository(Ls.find<QueryRunner>()));
 
-  // 3. Clean up
-  print('\n--- Cleaning up ---');
-  await Locator.root.reset(); // Disposes DatabaseService
-
-  try {
+  // 3. Resolve inside the child scope's Zone.
+  requestScope.run(() {
+    final repo = Ls.find<UserRepository>();
     repo.findUser(42);
-  } catch (e) {
-    print('Error: $e');
-  }
+  });
+
+  // 4. Disposing appScope closes owned child scopes first, then parent deps.
+  await appScope.dispose();
 }

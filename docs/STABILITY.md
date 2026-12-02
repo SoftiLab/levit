@@ -27,7 +27,7 @@ These APIs keep their names, signatures and behavior throughout `0.1.x`.
 | Owners and cleanup | `LevitController` and its lifecycle (`onInit`, `onBeforeClose`, `onClose`, `own`, `lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`), `LevitDisposable`, `LevitStore`, `LevitAsyncStore`, `Levit.isAutoLinkingEnabled`, `Levit.disableAutoLinking`, `Levit.enableAutoLinking` |
 | Reactive state | `LxVar` (`.lx`), `LxComputed`, `LxAsyncComputed`, `LxFuture`, `LxStream`, `LxList`, `LxMap`, `LxSet`, `LxWorker`, `LxStatus`, `LxReadable`, `Levit.batch`, `Levit.batchAsync`, `Levit.untracked` |
 | Flutter widgets | `LScope`, `LAsyncScope`, `LevitScopeLifecycleController`, `LScopedView`, `LView`, `LAsyncView`, `LRouteScope`, `LAsyncRouteScope`, `LWatch`, `LBuilder`, `LSelectorBuilder`, `LStatusBuilder`, `context.levit`, `showLevitDialog`, `showLevitModalBottomSheet`, `lxValueListenable`, `asValueListenable` (`LevitValueListenable`) |
-| Controller tasks | `LevitTasksMixin` and `LevitReactiveTasksMixin` methods (`runTask`, `runLatest`, `runDrop`, `runQueued`, `runJoin`, `runCoalesceLatest`, `cancelTask`), `LevitTaskContext`, `LevitTaskConflictPolicy`, `LevitRetryPolicy` |
+| Controller tasks | `LevitTasksMixin` and `LevitReactiveTasksMixin` shared methods (`runTask`, `runLatest`, `runLatestOrNull`, `runDrop`, `runQueued`, `runJoin`, `runCoalesceLatest`), `LevitReactiveTasksMixin` task controls (`cancelTask`, `cancelAllTasks`, `tasks`, `isBusy`, `totalProgress`, `hasBlockingTasks`), `LevitTaskContext`, `LevitTaskConflictPolicy`, `LevitRetryPolicy` |
 | Testing | `LevitTestScope` from each kit's `levit_testing.dart` |
 
 ## Experimental APIs
@@ -54,3 +54,10 @@ release. Don't import them from application code.
 If a patch release breaks code that uses a stable API, please
 [open an issue](https://github.com/softilab/levit/issues/new). We treat it as a
 bug.
+
+## Related Docs
+
+- [Getting Started](ONBOARDING.md)
+- [Advanced Recipes](ADVANCED.md)
+- [Migrating to Levit](MIGRATING.md)
+- [SDK Compatibility](SDK_COMPATIBILITY.md)

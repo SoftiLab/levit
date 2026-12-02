@@ -12,8 +12,11 @@
 ///   collections with fine-grained entry observation.
 /// * [LxComputed] / [LxAsyncComputed]: Synchronous and asynchronous derived
 ///   state with automatic dependency tracking and [LxAsyncConcurrency].
-/// * [LxFuture], [LxStream], [LxStatus]: Async reactive sources and statuses.
-/// * [LxWorker]: Reactive side-effect observers with cooperative cancellation.
+/// * [LxFuture], [LxStream], [LxStreamCompletionPolicy], [LxStatus]: Async
+///   reactive sources, completion policies, and retained statuses.
+/// * [LxWorker], [LxExecutionContext], [LxCancelledException],
+///   [LxCleanupException]: Reactive side-effect observers, cooperative
+///   cancellation, and aggregated cleanup errors.
 /// * [Lx] & [LevitReactiveMiddleware]: Batching, untracked reads, and state
 ///   middleware hooks.
 ///
