@@ -32,6 +32,22 @@ flutter pub add levit_flutter
 dart pub add levit
 ```
 
+> **Why `levit` instead of `levit_dart`?** `levit` is the recommended pure-Dart
+> single-import kit; `levit_dart` is the underlying pure-Dart utility layer
+> re-exported by both `levit` and `levit_flutter`.
+
+### Kit Entry Points
+
+Both `levit_flutter` and `levit` expose the same four entry points (substitute
+`levit` for `levit_flutter` in pure Dart):
+
+| Entry point | Provides |
+| :-- | :-- |
+| `package:levit_flutter/levit_flutter.dart` | Scopes, controllers, stores, reactive state, `lx*` shorthands, `LevitTasksMixin`, `LevitReactiveTasksMixin`, `LevitRetryPolicy`, task outcome/exception types, and Flutter widgets/overlays. |
+| `package:levit_flutter/utilities.dart` | Keyed queries (`lxAsyncMap`, `LevitAsyncMap`), managed loops (`LevitLoopMixin`, `LevitLoopEngine`, plus `LevitLoopLifecycleMixin` in Flutter), and timers (`LevitTimeMixin`, `LevitCountdown`). |
+| `package:levit_flutter/tasks.dart` | Standalone `LevitTaskEngine`, `LevitTaskGroup`, isolate worker types (`LevitIsolateTaskContext`), caching, `LevitTaskMiddleware`, `LevitTaskTelemetry`, and `LevitTaskTracker`. |
+| `package:levit_flutter/levit_testing.dart` | Default kit plus `LevitTestScope` (and `closeScopeLifecycleInTest` in Flutter) for isolated overrides and awaited teardown. |
+
 ### Compose your root scope
 
 Wrap your app in a root `LScope` so long-lived services and app-wide controllers
@@ -448,6 +464,7 @@ void configureAppScope(
     ),
     tag: ServiceTag.mediaStorage,
   );
+  // Uses the `AppScopeDeps` extension defined right below.
   scope.lazyPut<OrdersRepository>(
     () => OrdersRepository(scope.database, scope.find<ILocalStore>()),
   );
@@ -527,4 +544,7 @@ extension AppContextDeps on LevitContext {
   - [levit_monitor](../packages/core/levit_monitor) — opt-in runtime telemetry and redaction.
   - [levit_devtools](../packages/tools/levit_devtools) — read-only Flutter DevTools extension (Scopes, Reactives, Tasks, Timeline, Diagnostics) over Dart VM Service.
   - [levit_lints](../packages/tools/levit_lints) — native Dart analyzer plugin (Dart 3.10+, 10 rules) catching lifecycle, ownership, lazy `LxWorker`, redundant `LWatch`, and unscoped overlay mistakes in your IDE and CI.
-  - [levit_mcp](../packages/tools/levit_mcp) — read-only MCP server for live runtime inspection by AI coding agents (Dart 3.7+).
+  - [levit_mcp](../packages/tools/levit_mcp) — app-read-only MCP server (plus inspector-local conditional watches) for live runtime inspection by AI coding agents (Dart 3.7+).
+- **Reference & Compatibility:**
+  - [API Stability](STABILITY.md) · [SDK Compatibility](SDK_COMPATIBILITY.md)
+  - API Reference on pub.dev: [`levit_flutter`](https://pub.dev/documentation/levit_flutter/latest/) · [`levit`](https://pub.dev/documentation/levit/latest/)

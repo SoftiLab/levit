@@ -4,12 +4,21 @@ part of '../levit_flutter_core.dart';
 ///
 /// [LWatch] tracks which [LxReadable] values are accessed during each execution
 /// of [builder] (dynamically reconciling conditional reads) and automatically
-/// triggers a rebuild when any tracked source notifies. Wrap reads in
+/// triggers a rebuild when any tracked source notifies. Unchanged subscriptions
+/// are preserved across `1 <-> N` dependency transitions without detaching and
+/// re-attaching (preventing async recomputation churn), recreated wrapper
+/// reactives sharing `(runtimeType, ownerId, name)` are stabilized, and the
+/// nearest [LScope] is bridged synchronously during [builder]. Wrap reads in
 /// [Levit.untracked] to read without subscribing.
 ///
 /// When inside an [LView] or [LScopedView] with `autoWatch: true` (default),
 /// do not wrap the entire return tree in an outer [LWatch]; use nested [LWatch]
 /// only for narrower partial rebuilds.
+///
+/// **See also:**
+/// - [LBuilder] to observe a single explicit [LxReadable] without proxy tracking.
+/// - [LSelectorBuilder] to derive and observe a local computed projection.
+/// - [LView] / [LScopedView] to resolve dependencies and watch a view subtree.
 ///
 /// ```dart
 /// LWatch(() {
@@ -22,7 +31,8 @@ class LWatch extends Widget {
   /// The builder function used to generate the widget tree.
   final Widget Function() builder;
 
-  /// A debug label used for profiling and logging.
+  /// Optional debug label printed on rebuilds in debug mode (`assert`) and
+  /// attached to monitor listener contexts for profiling.
   final String? debugLabel;
 
   final Type? _viewType;
@@ -341,21 +351,49 @@ class _LWatchElement extends ComponentElement
       return;
     }
 
-    // Single dependency can be swapped with constant-time checks.
+    // Single dependency can be swapped with constant-time checks while
+    // preserving an unchanged subscription across 1 <-> N transitions.
     if (nextNotifiers.length == 1) {
       final notifier = nextNotifiers[0];
-      _runCleanupAll();
+      if (_usingSinglePath && identical(_singleNotifier, notifier)) {
+        return;
+      }
+      var alreadySubscribed = false;
+      if (_usingSinglePath) {
+        final prev = _singleNotifier;
+        if (prev != null) {
+          _removeNotifierListener(prev);
+          _singleNotifier = null;
+        }
+      } else if (_notifiers != null && _notifiers!.isNotEmpty) {
+        alreadySubscribed = _notifiers!.remove(notifier);
+        for (final old in _notifiers!) {
+          _removeNotifierListener(old);
+        }
+        _notifiers!.clear();
+      }
+      _logicalReactiveIndex = null;
       _singleNotifier = notifier;
       _usingSinglePath = true;
-      _addNotifierListener(notifier);
+      if (!alreadySubscribed) {
+        _addNotifierListener(notifier);
+      }
       return;
     }
 
-    // Multi-dependency reconciliation path.
-    if (_usingSinglePath) _runCleanupAll();
+    // Multi-dependency reconciliation path: transfer any active single
+    // notifier into targetNots so it stays subscribed if still observed.
+    final targetNots = _notifiers ??= Set<LevitReactiveNotifier>.identity();
+    if (_usingSinglePath) {
+      final prev = _singleNotifier;
+      _singleNotifier = null;
+      _usingSinglePath = false;
+      if (prev != null) {
+        targetNots.add(prev);
+      }
+    }
 
     // Scratch set enables dedupe without allocating a new set each build.
-    final targetNots = _notifiers ??= Set<LevitReactiveNotifier>.identity();
     final scratch = _scratchNotifiers ??= Set<LevitReactiveNotifier>.identity();
     scratch.clear();
     final ordered = <LevitReactiveNotifier>[];

@@ -94,7 +94,8 @@ class LevitContext {
   bool isAsyncStoreInstantiated<T>(LevitAsyncStore<T> store, {Object? tag}) =>
       store.isInstantiatedIn(_scope, tag: tag);
 
-  /// Instantiates and registers a dependency.
+  /// Instantiates and registers a dependency via [LevitScope.put] (forwarding
+  /// [tag] and [permanent]).
   ///
   /// Registers within the nearest [LScope] if available; otherwise uses
   /// [Levit.currentScope].
@@ -106,7 +107,9 @@ class LevitContext {
     return Levit.put<S>(builder, tag: tag, permanent: permanent);
   }
 
-  /// Registers a [builder] that will be executed only when the dependency is first requested.
+  /// Registers a lazy [builder] via [LevitScope.lazyPut] (forwarding [tag],
+  /// [permanent], and [isFactory]) in the nearest [LScope] or
+  /// [Levit.currentScope].
   void lazyPut<S>(
     S Function() builder, {
     Object? tag,
@@ -131,7 +134,9 @@ class LevitContext {
     }
   }
 
-  /// Registers an asynchronous [builder] for lazy instantiation.
+  /// Registers an asynchronous lazy [builder] via [LevitScope.lazyPutAsync]
+  /// (forwarding [tag], [permanent], and [isFactory]) in the nearest [LScope]
+  /// or [Levit.currentScope].
   Future<S> Function() lazyPutAsync<S>(
     Future<S> Function() builder, {
     Object? tag,
@@ -157,6 +162,10 @@ class LevitContext {
 }
 
 /// Extensions to access Levit dependency injection directly from [BuildContext].
+///
+/// ```dart
+/// final cart = context.levit.find<CartController>();
+/// ```
 ///
 /// {@category Flutter Widgets & Interop}
 extension LevitBuildContextExtension on BuildContext {

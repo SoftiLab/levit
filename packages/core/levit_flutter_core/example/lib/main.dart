@@ -130,6 +130,7 @@ class TaskBoardPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return LScopedView.put(
       () => TaskBoardController(),
+      autoWatch: false,
       builder: (context, controller) => Scaffold(
         appBar: AppBar(
           title: const Text('Levit Task Board'),

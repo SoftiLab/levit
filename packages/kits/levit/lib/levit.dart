@@ -17,7 +17,6 @@
 /// import 'package:levit/levit.dart';
 ///
 /// Future<void> main() async {
-///   Levit.enableAutoLinking();
 ///   final greeting = await Levit.runInScope(() {
 ///     final name = Levit.put(() => 'Levit'.lx);
 ///     return 'Hello, ${name()}!';

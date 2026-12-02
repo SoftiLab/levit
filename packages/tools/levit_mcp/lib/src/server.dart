@@ -28,8 +28,6 @@ final class LevitMcpServer {
   /// configured `StreamChannel`.
   final LevitMcpProtocolServer protocolServer;
 
-  bool _closed = false;
-
   LevitMcpServer._({
     required this.config,
     required this.store,
@@ -73,23 +71,28 @@ final class LevitMcpServer {
       clock: clock,
     );
     final relay = await LevitWebSocketRelay.bind(config: config, store: store);
-    final protocolServer = LevitMcpProtocolServer(
-      channel,
-      store: store,
-      maxTaskTreeDepth: config.maxTaskTreeDepth,
-    );
+    try {
+      final protocolServer = LevitMcpProtocolServer(
+        channel,
+        store: store,
+        maxTaskTreeDepth: config.maxTaskTreeDepth,
+      );
 
-    logSink?.writeln('levit_mcp listening on ${relay.wsUri}');
-    if (config.tokenGenerated) {
-      logSink?.writeln('levit_mcp generated auth token: ${config.token}');
+      logSink?.writeln('levit_mcp listening on ${relay.wsUri}');
+      if (config.tokenGenerated) {
+        logSink?.writeln('levit_mcp generated auth token: ${config.token}');
+      }
+
+      return LevitMcpServer._(
+        config: config,
+        store: store,
+        relay: relay,
+        protocolServer: protocolServer,
+      );
+    } catch (_) {
+      await relay.close();
+      rethrow;
     }
-
-    return LevitMcpServer._(
-      config: config,
-      store: store,
-      relay: relay,
-      protocolServer: protocolServer,
-    );
   }
 
   /// Bound loopback WebSocket port.
@@ -104,14 +107,20 @@ final class LevitMcpServer {
   /// Completes when the MCP client channel closes.
   Future<void> get done => protocolServer.done;
 
+  Future<void>? _closeFuture;
+
   /// Gracefully shuts down both the MCP protocol server and WebSocket relay.
   ///
-  /// Idempotent: subsequent calls after the first return immediately. Shuts
-  /// down [protocolServer] before closing [relay].
-  Future<void> close() async {
-    if (_closed) return;
-    _closed = true;
-    await protocolServer.shutdown();
-    await relay.close();
+  /// Idempotent: concurrent and subsequent calls await the same shutdown
+  /// future. Shuts down [protocolServer] and always closes [relay].
+  Future<void> close() {
+    if (_closeFuture != null) return _closeFuture!;
+    return _closeFuture = () async {
+      try {
+        await protocolServer.shutdown();
+      } finally {
+        await relay.close();
+      }
+    }();
   }
 }

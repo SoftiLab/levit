@@ -25,7 +25,11 @@ enum LevitTaskCancellationKind {
   /// The owning controller, engine, or scope began closing.
   ownerClosed,
 
-  /// An enclosing parent [LevitTaskGroup] was cancelled.
+  /// A parent task attempt failed while an [LevitTaskContext.offload] step was
+  /// in flight.
+  ///
+  /// Note that [LevitTaskGroup.cancel] forwards its cancellation reason
+  /// directly to child groups without rewriting it to [parentCancelled].
   parentCancelled,
 
   /// A sibling failed in a [LevitTaskGroupPolicy.cancelOnError] group.
@@ -34,8 +38,8 @@ enum LevitTaskCancellationKind {
   /// The task or group deadline expired.
   deadlineExceeded,
 
-  /// A replacement submission superseded this execution (for example under
-  /// [LevitTaskConflictPolicy.restart] or [LevitTaskConflictPolicy.coalesceLatest]).
+  /// A replacement submission superseded this execution under
+  /// [LevitTaskConflictPolicy.restart].
   superseded,
 }
 
@@ -59,6 +63,9 @@ final class LevitTaskCancellationReason {
 
 /// Retry schedule combining explicit error classification with bounded
 /// exponential backoff and jitter.
+///
+/// Cancellation errors ([LevitTaskCancelledException]) and deadline expirations
+/// are never retried, regardless of [shouldRetry].
 ///
 /// ```dart
 /// final retryPolicy = LevitRetryPolicy(
@@ -107,20 +114,20 @@ final class LevitRetryPolicy {
         'Retry delays must be nonnegative and capped by maxDelay.',
       );
     }
-    if (!jitter.isFinite || jitter < 0 || jitter > 1)
+    if (!jitter.isFinite || jitter < 0 || jitter > 1) {
       throw RangeError.range(jitter, 0, 1, 'jitter');
+    }
   }
 
   /// Computes the backoff delay for 1-based retry [attempt] (`initialDelay *
-  /// 2^(attempt - 1)` capped at [maxDelay], adjusted by [jitter]).
+  /// 2^(attempt - 1)` capped at [maxDelay], adjusted by [jitter], and clamped
+  /// to `[Duration.zero, maxDelay]`).
   ///
   /// Supply [randomValue] in `[0.0, 1.0]` for deterministic testing.
   Duration delayFor(int attempt, {double? randomValue}) {
-    final capped = math.min(
-      maxDelay.inMicroseconds.toDouble(),
-      initialDelay.inMicroseconds *
-          math.pow(2, math.min(52, math.max(0, attempt - 1))),
-    );
+    final raw = initialDelay.inMicroseconds.toDouble() *
+        math.pow(2.0, math.min(52, math.max(0, attempt - 1)));
+    final capped = math.min(maxDelay.inMicroseconds.toDouble(), raw);
     final random = randomValue ?? math.Random().nextDouble();
     final micros = (capped * (1 - jitter + 2 * jitter * random)).round();
     return Duration(microseconds: micros.clamp(0, maxDelay.inMicroseconds));
@@ -156,8 +163,7 @@ final class LevitTaskDroppedException implements Exception {
 }
 
 /// Subtype of [LevitTaskCancelledException] thrown when an execution is
-/// replaced under [LevitTaskConflictPolicy.restart] or
-/// [LevitTaskConflictPolicy.coalesceLatest].
+/// replaced under [LevitTaskConflictPolicy.restart].
 ///
 /// {@category Tasks & Concurrency}
 final class LevitTaskSupersededException extends LevitTaskCancelledException {
@@ -226,8 +232,7 @@ final class LevitTaskDropped<T> extends LevitTaskResult<T> {
 }
 
 /// Terminal [LevitTaskResult] indicating an execution was replaced under
-/// [LevitTaskConflictPolicy.restart] or
-/// [LevitTaskConflictPolicy.coalesceLatest].
+/// [LevitTaskConflictPolicy.restart].
 ///
 /// {@category Tasks & Concurrency}
 final class LevitTaskSuperseded<T> extends LevitTaskResult<T> {
@@ -352,8 +357,9 @@ final class LevitTaskGroup
     final owner = parent ??
         (identical(current?.engine, engine) ? current : null) ??
         engine.rootGroup;
-    if (!identical(owner.engine, engine))
+    if (!identical(owner.engine, engine)) {
       throw ArgumentError('Parent and child must use the same engine.');
+    }
     return LevitTaskGroup._(
       engine,
       owner,
@@ -384,8 +390,9 @@ final class LevitTaskGroup
 
   void _ensureAdmission() {
     engine._ensureUsable();
-    if (_sealed || _complete || isCancelled)
+    if (_sealed || _complete || isCancelled) {
       throw StateError('Task group $name is closing.');
+    }
     if (deadline != null && !DateTime.now().isBefore(deadline!)) {
       cancel(
         const LevitTaskCancellationReason(
@@ -420,7 +427,15 @@ final class LevitTaskGroup
 
   void _failed(Object error, StackTrace stack) {
     if (_root) return; // Root failures belong to the individual result/outcome.
-    _failures.add(AsyncError(error, stack));
+    if (error is LevitTaskGroupException) {
+      for (final nested in error.failures) {
+        if (!_failures.any((f) => identical(f.error, nested.error))) {
+          _failures.add(nested);
+        }
+      }
+    } else if (!_failures.any((f) => identical(f.error, error))) {
+      _failures.add(AsyncError(error, stack));
+    }
     if (policy == LevitTaskGroupPolicy.cancelOnError) {
       cancel(
         const LevitTaskCancellationReason(
@@ -439,8 +454,9 @@ final class LevitTaskGroup
   /// [LevitTaskCancelledException] if cancelled.
   Future<T> run<T>(FutureOr<T> Function(LevitTaskGroup group) body) async {
     _ensureAdmission();
-    if (_root || _bodyStarted)
+    if (_root || _bodyStarted) {
       throw StateError('Run a fresh child workflow group once.');
+    }
     if (identical(_currentTaskZone?.execution?.config.group.engine, engine)) {
       throw StateError(
         'Coordinate groups outside a leaf task; submit leaves from the group body.',
@@ -468,8 +484,9 @@ final class LevitTaskGroup
     }
     await done;
     if (_failures.isNotEmpty) throw LevitTaskGroupException(_failures);
-    if (isCancelled)
+    if (isCancelled) {
       throw LevitTaskCancelledException(name, id, reason: cancellationReason!);
+    }
     return result;
   }
 
@@ -580,7 +597,9 @@ final class LevitTaskGroup
         !_sealed ||
         _bodyRunning ||
         _tasks.isNotEmpty ||
-        _children.isNotEmpty) return;
+        _children.isNotEmpty) {
+      return;
+    }
     _complete = true;
     _deadlineTimer?.cancel();
     _done.complete();
@@ -609,8 +628,9 @@ final class LevitTaskGroup
     }
     var active = current;
     while (active != null) {
-      if (identical(active, this) && active._bodyRunning)
+      if (identical(active, this) && active._bodyRunning) {
         throw StateError('A group body cannot dispose its own group.');
+      }
       active = active.parent;
     }
   }

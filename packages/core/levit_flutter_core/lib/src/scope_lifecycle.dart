@@ -1,9 +1,19 @@
 part of '../levit_flutter_core.dart';
 
 /// Coordinates scope replacement and exposes completion beyond widget disposal.
-/// A controller belongs to one scope widget for that widget's lifetime.
-/// Initialization is tracked before user callbacks run, including reentrant
-/// replacement requests. Listener-triggered close still awaits resource drain.
+///
+/// A controller belongs to one [LScope] or [LAsyncScope] widget for that
+/// widget's lifetime. Initialization is tracked before user callbacks run,
+/// including reentrant replacement requests. Listener-triggered close still
+/// awaits resource drain.
+///
+/// ```dart
+/// final lifecycle = LevitScopeLifecycleController();
+/// // Pass to LScope(lifecycle: lifecycle, ...) or LAsyncScope(...)
+/// await lifecycle.settled;
+/// // On teardown / in tests:
+/// await lifecycle.close();
+/// ```
 ///
 /// {@category Flutter Widgets & Interop}
 class LevitScopeLifecycleController implements Listenable {
@@ -15,6 +25,7 @@ class LevitScopeLifecycleController implements Listenable {
   bool _running = false;
   bool _closing = false;
   bool _ready = false;
+  bool _changesDisposed = false;
   int _generation = 0;
   Future<void> _settled = Future<void>.value();
   Object? _error;
@@ -30,6 +41,9 @@ class LevitScopeLifecycleController implements Listenable {
   bool get isReady => _ready && !(_scope?.isClosing ?? true);
 
   /// Whether a scope replacement or initialization is currently running.
+  ///
+  /// Becomes `false` once terminal [close] begins, even while async drain is
+  /// still in progress.
   bool get isLoading => _running && !_closing;
 
   /// The latest initialization or cleanup failure, if any.
@@ -45,11 +59,24 @@ class LevitScopeLifecycleController implements Listenable {
   /// Completes once terminal cleanup finishes. Await [close] for errors.
   Future<void> get closed => _closed.future;
 
+  /// Registers [listener] for lifecycle state transitions.
+  ///
+  /// Silently no-ops after [closed] completes (unlike Flutter's
+  /// [ChangeNotifier], which throws after disposal).
   @override
-  void addListener(VoidCallback listener) => _changes.addListener(listener);
+  void addListener(VoidCallback listener) {
+    if (_changesDisposed) return;
+    _changes.addListener(listener);
+  }
+
+  /// Unregisters [listener].
+  ///
+  /// Silently no-ops after [closed] completes.
   @override
-  void removeListener(VoidCallback listener) =>
-      _changes.removeListener(listener);
+  void removeListener(VoidCallback listener) {
+    if (_changesDisposed) return;
+    _changes.removeListener(listener);
+  }
 
   /// Serializes scope replacement under [parent] with [name] and [initialize],
   /// coalescing rapid requests to the latest configuration.
@@ -125,6 +152,8 @@ class LevitScopeLifecycleController implements Listenable {
         // That new pump owns completion; it must drain before closed resolves.
         if (_closing && !_running && _scope == null && !_closed.isCompleted) {
           _closed.complete();
+          _changesDisposed = true;
+          _changes.dispose();
         }
       }
     }
@@ -173,6 +202,11 @@ class LevitScopeLifecycleController implements Listenable {
   }
 
   /// Initiates terminal cleanup and waits for initialization and resource drain.
+  ///
+  /// Idempotent: subsequent calls await [closed] and rethrow any recorded
+  /// cleanup failure with its original [StackTrace]. Throws a [StateError]
+  /// synchronously via [LevitScope.assertCanDispose] if invoked from inside
+  /// work currently draining on the active scope.
   Future<void> close() async {
     _scope?.assertCanDispose();
     if (!_closing) {

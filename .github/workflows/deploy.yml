@@ -4,19 +4,23 @@ on:
   workflow_call:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     name: Deploy to Pub.dev
     runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
+    environment: pub-dev
     permissions:
       id-token: write
       contents: read
-      actions: read
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
 
       - name: Set up Levit
         uses: ./.github/actions/setup-levit
@@ -24,15 +28,8 @@ jobs:
           bootstrap: 'true'
           pub-cache-suffix: ${{ hashFiles('**/pubspec.yaml', 'melos.yaml') }}
 
-      - name: Build DevTools web extension
+      - name: Build and validate DevTools web extension
         run: dart run melos run build:devtools
 
-      - name: Setup Pub Credentials
-        run: |
-          mkdir -p $HOME/.config/dart
-          echo '${{ secrets.PUB_CREDENTIALS }}' > $HOME/.config/dart/pub-credentials.json
-
-      - name: Publish to Pub.dev
+      - name: Publish to Pub.dev (OIDC)
         run: dart run melos publish --no-dry-run --yes
-        env:
-          PUB_CREDENTIALS: ${{ secrets.PUB_CREDENTIALS }}

@@ -27,8 +27,8 @@ Future<void> main(List<String> args) async {
     includePrivate: includePrivate,
   );
   if (packages.isEmpty) {
-    log('No packages found in target paths.');
-    return;
+    print('No packages found in target paths.');
+    exit(1);
   }
 
   log(
@@ -40,6 +40,7 @@ Future<void> main(List<String> args) async {
       ? null
       : Duration(seconds: timeoutSeconds);
   final stats = <String, PackageStats>{};
+  final barrelOnlyPackages = <String>{};
   final globalStats = PackageStats('GLOBAL');
   var hasFailures = false;
 
@@ -89,11 +90,22 @@ Future<void> main(List<String> args) async {
       continue;
     }
 
-    _normalizeLcovPaths(lcovFile, package.path, rootDir.path);
-    final packageStats = parseLcov(lcovFile, name);
+    final relativePkg = _normalizeLcovPaths(
+      lcovFile,
+      package.path,
+      rootDir.path,
+    );
+    final packageStats = parseLcov(lcovFile, name, packagePrefix: relativePkg);
     stats[name] = packageStats;
+    if (packageStats.totalLines == 0 && _isBarrelOnlyPackage(package)) {
+      barrelOnlyPackages.add(name);
+    }
     globalStats.merge(packageStats);
-    log('[$name] Done (${packageStats.coveragePercent.toStringAsFixed(1)}%).');
+    log(
+      barrelOnlyPackages.contains(name)
+          ? '[$name] Done (barrel-only, 0 executable lines).'
+          : '[$name] Done (${packageStats.coveragePercent.toStringAsFixed(1)}%).',
+    );
   }
 
   await _emitReport(
@@ -103,11 +115,21 @@ Future<void> main(List<String> args) async {
     quiet: quiet,
   );
 
+  final allBarrelOnly =
+      stats.isNotEmpty && stats.keys.every(barrelOnlyPackages.contains);
+
   if (failUnder != null) {
-    final failing =
-        stats.values.where((s) => s.coveragePercent < failUnder).toList()
-          ..sort((a, b) => a.name.compareTo(b.name));
-    if (globalStats.coveragePercent < failUnder || failing.isNotEmpty) {
+    final failing = failingPackages(
+      stats: stats,
+      barrelOnlyPackages: barrelOnlyPackages,
+      failUnder: failUnder,
+    );
+    if (!isThresholdMet(
+      stats: stats,
+      globalStats: globalStats,
+      barrelOnlyPackages: barrelOnlyPackages,
+      failUnder: failUnder,
+    )) {
       print(
         'Coverage threshold failed: expected >= ${failUnder.toStringAsFixed(2)}% '
         '(global: ${globalStats.coveragePercent.toStringAsFixed(2)}%).',
@@ -121,12 +143,48 @@ Future<void> main(List<String> args) async {
 
   if (quiet && !hasFailures) {
     print(
-      'Coverage: ${globalStats.coveragePercent.toStringAsFixed(2)}% '
-      'across ${stats.length} package(s).',
+      allBarrelOnly
+          ? 'Coverage: N/A (barrel-only, 0 executable lines) '
+                'across ${stats.length} package(s).'
+          : 'Coverage: ${globalStats.coveragePercent.toStringAsFixed(2)}% '
+                'across ${stats.length} package(s).',
     );
   }
 
   if (hasFailures) exit(1);
+}
+
+List<PackageStats> failingPackages({
+  required Map<String, PackageStats> stats,
+  required Set<String> barrelOnlyPackages,
+  required double failUnder,
+}) {
+  return stats.values
+      .where(
+        (s) =>
+            !barrelOnlyPackages.contains(s.name) &&
+            s.coveragePercent < failUnder,
+      )
+      .toList()
+    ..sort((a, b) => a.name.compareTo(b.name));
+}
+
+bool isThresholdMet({
+  required Map<String, PackageStats> stats,
+  required PackageStats globalStats,
+  required Set<String> barrelOnlyPackages,
+  required double failUnder,
+}) {
+  final failing = failingPackages(
+    stats: stats,
+    barrelOnlyPackages: barrelOnlyPackages,
+    failUnder: failUnder,
+  );
+  if (failing.isNotEmpty) return false;
+  final allBarrelOnly =
+      stats.isNotEmpty && stats.keys.every(barrelOnlyPackages.contains);
+  if (allBarrelOnly) return true;
+  return globalStats.coveragePercent >= failUnder;
 }
 
 class PackageStats {
@@ -138,7 +196,7 @@ class PackageStats {
   PackageStats(this.name);
 
   double get coveragePercent =>
-      totalLines == 0 ? 100.0 : (coveredLines / totalLines * 100);
+      totalLines == 0 ? 0.0 : (coveredLines / totalLines * 100);
 
   void merge(PackageStats other) {
     totalLines += other.totalLines;
@@ -146,17 +204,23 @@ class PackageStats {
   }
 }
 
-PackageStats parseLcov(File file, String packageName) {
+PackageStats parseLcov(File file, String packageName, {String? packagePrefix}) {
   final stats = PackageStats(packageName);
   final fileHits = <String, Map<int, int>>{};
   String? currentFile;
+  final normalizedPrefix = packagePrefix?.replaceAll('\\', '/');
 
   for (final line in file.readAsLinesSync()) {
     if (line.startsWith('SF:')) {
       final path = line.substring(3);
-      currentFile = path.replaceAll('\\', '/').split('/').contains('lib')
-          ? path
-          : null;
+      final normalizedPath = path.replaceAll('\\', '/');
+      final isLibraryFile =
+          normalizedPrefix != null && normalizedPrefix.isNotEmpty
+          ? normalizedPath.startsWith('$normalizedPrefix/lib/') ||
+                normalizedPath.startsWith('lib/')
+          : normalizedPath.startsWith('lib/') ||
+                normalizedPath.contains('/lib/');
+      currentFile = isLibraryFile ? path : null;
     } else if (currentFile != null && line.startsWith('DA:')) {
       final parts = line.substring(3).split(',');
       if (parts.length >= 2) {
@@ -201,7 +265,7 @@ Future<String?> _runPackageTests(
   required Duration? timeout,
 }) async {
   final command = useDartTest
-      ? ['dart', 'test', '--coverage=coverage']
+      ? ['dart', 'test', '--coverage=coverage', '--concurrency=2']
       : ['flutter', 'test', '--coverage', '--concurrency=1'];
   final result = await _runProcess(
     command,
@@ -258,14 +322,20 @@ _runProcess(
   } on TimeoutException {
     timedOut = true;
     process.kill(ProcessSignal.sigterm);
+    try {
+      await process.exitCode.timeout(const Duration(seconds: 2));
+    } on TimeoutException {
+      process.kill(ProcessSignal.sigkill);
+    }
     code = -1;
   }
-  return (
-    exitCode: code,
-    stdout: await outFuture,
-    stderr: await errFuture,
-    timedOut: timedOut,
-  );
+  final stdout = timedOut
+      ? await outFuture.timeout(const Duration(seconds: 2), onTimeout: () => '')
+      : await outFuture;
+  final stderr = timedOut
+      ? await errFuture.timeout(const Duration(seconds: 2), onTimeout: () => '')
+      : await errFuture;
+  return (exitCode: code, stdout: stdout, stderr: stderr, timedOut: timedOut);
 }
 
 bool isUnpublishedPackage(File pubspec) => RegExp(
@@ -386,17 +456,19 @@ String _formatRanges(List<int> lines) {
   return ranges.join(', ');
 }
 
-void _normalizeLcovPaths(File lcovFile, String packagePath, String rootPath) {
+String _normalizeLcovPaths(File lcovFile, String packagePath, String rootPath) {
   final content = lcovFile.readAsStringSync();
-  var relativePkg = packagePath.replaceFirst(rootPath, '');
-  if (relativePkg.startsWith(Platform.pathSeparator)) {
+  final normalizedPkg = packagePath.replaceAll('\\', '/');
+  final normalizedRoot = rootPath.replaceAll('\\', '/');
+  var relativePkg = normalizedPkg.replaceFirst(normalizedRoot, '');
+  if (relativePkg.startsWith('/')) {
     relativePkg = relativePkg.substring(1);
   }
-  final normalizedPkg = packagePath.replaceAll('\\', '/');
   final updated = content
       .replaceAll('SF:lib/', 'SF:$relativePkg/lib/')
       .replaceAll('SF:$normalizedPkg/lib/', 'SF:$relativePkg/lib/');
   if (updated != content) lcovFile.writeAsStringSync(updated);
+  return relativePkg;
 }
 
 bool _usesDartMirrors(Directory testDir) => testDir
@@ -408,6 +480,35 @@ bool _usesDartMirrors(Directory testDir) => testDir
       return text.contains("import 'dart:mirrors'") ||
           text.contains('import "dart:mirrors"');
     });
+
+bool _isBarrelOnlyPackage(Directory packageDir) {
+  final libDir = Directory('${packageDir.path}/lib');
+  if (!libDir.existsSync()) return false;
+  final dartFiles = libDir
+      .listSync(recursive: true)
+      .whereType<File>()
+      .where((f) => f.path.endsWith('.dart'))
+      .toList();
+  if (dartFiles.isEmpty) return false;
+  for (final file in dartFiles) {
+    final withoutBlockComments = file.readAsStringSync().replaceAll(
+      RegExp(r'/\*[\s\S]*?\*/'),
+      '',
+    );
+    final withoutLineComments = withoutBlockComments.replaceAll(
+      RegExp(r'//.*$', multiLine: true),
+      '',
+    );
+    for (final rawStatement in withoutLineComments.split(';')) {
+      final statement = rawStatement.trim();
+      if (statement.isEmpty) continue;
+      if (!RegExp(r'^(library\b|export\b)').hasMatch(statement)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
 
 bool _isFlutterPackage(Directory packageDir) {
   final pubspec = File('${packageDir.path}/pubspec.yaml');

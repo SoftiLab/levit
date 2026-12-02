@@ -401,9 +401,12 @@ mixin _PreciseCollection<C> on LxVar<C> {
       if (this is _KeyedCollection) {
         final elMatches = _equalElementAddresses?[address];
         if (elMatches != null) {
-          for (var i = 0; i < elMatches.length; i++) {
+          final snapshot = elMatches.length > 1
+              ? elMatches.toList(growable: false)
+              : elMatches;
+          for (var i = 0; i < snapshot.length; i++) {
             _publishChannel(
-              elMatches[i],
+              snapshot[i],
               single: single,
               address: address,
               written: written,
@@ -414,9 +417,12 @@ mixin _PreciseCollection<C> on LxVar<C> {
         }
         final memMatches = _equalMembershipAddresses?[address];
         if (memMatches != null) {
-          for (var i = 0; i < memMatches.length; i++) {
+          final snapshot = memMatches.length > 1
+              ? memMatches.toList(growable: false)
+              : memMatches;
+          for (var i = 0; i < snapshot.length; i++) {
             _publishChannel(
-              memMatches[i],
+              snapshot[i],
               single: single,
               address: address,
               written: written,
@@ -667,6 +673,7 @@ abstract base class _BorrowedEntry<V> implements LxReadable<V?> {
   final Object? _address;
   _BorrowedEntry(this._source, this._address);
 
+  /// A unique runtime identifier for this borrowed entry.
   @override
   final int id = LxBase._nextId++;
 
@@ -676,8 +683,10 @@ abstract base class _BorrowedEntry<V> implements LxReadable<V?> {
   /// Whether this key or index currently exists in the underlying collection.
   ///
   /// Tracks membership changes without notifying on in-place value updates,
-  /// distinguishing an absent entry from an entry storing `null`.
+  /// distinguishing an absent entry from an entry storing `null`. Throws a
+  /// [StateError] if [isClosed] is `true`.
   bool get exists {
+    if (isClosed) throw StateError('Collection is closed.');
     _source._observe(_ReadKind.membership, _address);
     return _source._existsAt(_address);
   }
@@ -693,6 +702,9 @@ abstract base class _BorrowedEntry<V> implements LxReadable<V?> {
     return _source._valueAt(_address);
   }
 
+  /// Registers a synchronous [listener] for updates at this address.
+  ///
+  /// Throws a [StateError] if [isClosed] is `true`.
   @override
   void addListener(void Function() listener) =>
       _source._channel(_ReadKind.element, _address).addListener(listener);

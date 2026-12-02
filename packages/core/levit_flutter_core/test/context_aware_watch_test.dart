@@ -130,7 +130,7 @@ void main() {
     expanded.value = false;
     await tester.pump();
     await tester.pumpWidget(const SizedBox.shrink());
-    expect(removedBy.length, greaterThanOrEqualTo(3));
+    expect(removedBy.length, 2);
     expect(removedBy, everyElement(isNotNull));
     expect(removedBy.toSet(), hasLength(1));
   });

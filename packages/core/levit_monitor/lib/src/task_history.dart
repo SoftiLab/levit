@@ -40,6 +40,7 @@ final class LevitTaskHistory {
     if (capacity == 0 || !_isTaskTransition(event)) return;
     final attributes = event.data['attributes'];
     if (attributes is! Map || attributes['executionId'] is! String) return;
+    if (event.data['seq'] is! int) return;
     void insert(SplayTreeMap<int, LevitEventEnvelope> target) {
       target[event.seq] = event;
       if (target.length > capacity) target.remove(target.firstKey());

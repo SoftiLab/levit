@@ -6,6 +6,8 @@ import 'dart:math';
 
 import 'package:args/args.dart';
 
+import 'security.dart';
+
 /// Generates a 128-bit cryptographically random hexadecimal authentication
 /// token (32 lowercase hex characters).
 ///
@@ -181,8 +183,14 @@ final class LevitMcpConfig {
   /// Token precedence is `--token` > `environment['LEVIT_MCP_TOKEN']` >
   /// auto-generated 128-bit hex token via [generateAuthToken] using [random].
   ///
+  /// Each `--allow-web-origin` value is validated and normalized via
+  /// [LevitRelaySecurity.normalizeOrigin] (must be an `http` or `https` origin
+  /// with no path, query, or fragment; scheme/host are lowercased and default
+  /// ports stripped).
+  ///
   /// Returns `null` when `--help` is passed. Throws [FormatException] (or
-  /// `ArgParserException`) for invalid numeric values or unknown options.
+  /// `ArgParserException`) for invalid numeric values, invalid origins, or
+  /// unknown options.
   static LevitMcpConfig? parseArgs(
     List<String> args, {
     Map<String, String> environment = const {},
@@ -205,10 +213,19 @@ final class LevitMcpConfig {
     final effectiveToken =
         (cliToken != null && cliToken.isNotEmpty) ? cliToken : envToken;
 
+    final normalizedOrigins = <String>{};
+    for (final raw in results.multiOption('allow-web-origin')) {
+      final normalized = LevitRelaySecurity.normalizeOrigin(raw);
+      if (normalized == null) {
+        throw FormatException('Invalid value for --allow-web-origin: $raw');
+      }
+      normalizedOrigins.add(normalized);
+    }
+
     return LevitMcpConfig(
       port: parsePositiveInt('port', min: 0, max: 65535),
       token: effectiveToken,
-      allowWebOrigins: results.multiOption('allow-web-origin').toSet(),
+      allowWebOrigins: normalizedOrigins,
       historyCapacity: parsePositiveInt('history-capacity', min: 0),
       maxSessions: parsePositiveInt('max-sessions', min: 1),
       maxConnections: parsePositiveInt('max-connections', min: 1),

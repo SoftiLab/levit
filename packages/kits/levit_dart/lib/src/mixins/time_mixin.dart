@@ -36,8 +36,10 @@ mixin LevitTimeMixin on LevitController {
   /// *   [callback]: The function to execute.
   ///
   /// Each call resets the timer. The callback runs only after [duration]
-  /// has passed without any new calls.
+  /// has passed without any new calls. Silently returns without scheduling if
+  /// this controller is closing or disposed.
   void debounce(String id, Duration duration, void Function() callback) {
+    if (isClosing || isDisposed) return;
     _timers[id]?.cancel();
     _timers[id] = Timer(duration, () {
       _timers.remove(id);
@@ -53,13 +55,18 @@ mixin LevitTimeMixin on LevitController {
   ///
   /// Executes [callback] immediately on the leading edge and ignores
   /// subsequent calls with the same [id] during the [duration] cooldown period.
+  /// Silently returns without running [callback] if this controller is closing
+  /// or disposed.
   void throttle(String id, Duration duration, void Function() callback) {
+    if (isClosing || isDisposed) return;
     if (_timers.containsKey(id)) return;
 
-    callback();
-    _timers[id] = Timer(duration, () {
-      _timers.remove(id);
+    late final Timer cooldown;
+    cooldown = Timer(duration, () {
+      if (identical(_timers[id], cooldown)) _timers.remove(id);
     });
+    _timers[id] = cooldown;
+    callback();
   }
 
   /// Starts a periodic interval timer.
@@ -69,11 +76,14 @@ mixin LevitTimeMixin on LevitController {
   /// *   [callback]: The function to execute.
   ///
   /// Replaces `Timer.periodic`. Automatically cancelled on controller close.
+  /// Silently returns without scheduling if this controller is closing or
+  /// disposed.
   void startInterval(
     String id,
     Duration duration,
     void Function(Timer timer) callback,
   ) {
+    if (isClosing || isDisposed) return;
     _timers[id]?.cancel();
     _timers[id] = Timer.periodic(duration, callback);
   }
@@ -101,11 +111,14 @@ mixin LevitTimeMixin on LevitController {
     if (isClosing || isDisposed) {
       throw StateError('Cannot start a countdown on a closing controller.');
     }
-    final countdown = LevitCountdown(
+    _countdowns.removeWhere((c) => c._closing != null);
+    late final LevitCountdown countdown;
+    countdown = LevitCountdown._owned(
       totalDuration: duration,
       interval: interval,
       onTick: onTick,
       onFinish: onFinish,
+      onDispose: () => _countdowns.remove(countdown),
     );
     // Countdown owns a reactive field internally, so this mixin tracks disposal explicitly.
     _countdowns.add(countdown);
@@ -152,8 +165,10 @@ mixin LevitTimeMixin on LevitController {
   Future<void> _closeTimeResources() async {
     cancelAllTimers();
     final failures = <LevitDisposalFailure>[];
-    // Request cancellation for every countdown before awaiting any IO cleanup.
-    final cleanup = _countdowns.map((countdown) {
+    // Snapshot before disposal because LevitCountdown.dispose removes itself.
+    final countdowns = _countdowns.toList(growable: false);
+    _countdowns.clear();
+    final cleanup = countdowns.map((countdown) {
       return Future<void>.sync(countdown.dispose).catchError((
         Object error,
         StackTrace stack,
@@ -168,7 +183,6 @@ mixin LevitTimeMixin on LevitController {
       });
     }).toList();
     await Future.wait(cleanup);
-    _countdowns.clear();
     if (failures.isNotEmpty) throw LevitDisposalException(failures);
   }
 }
@@ -201,6 +215,7 @@ class LevitCountdown implements LevitDisposable {
   final void Function()? onFinish;
 
   final Stopwatch _stopwatch;
+  final void Function()? _onDispose;
   Timer? _timer;
   Future<void>? _closing;
   int _generation = 0;
@@ -215,12 +230,28 @@ class LevitCountdown implements LevitDisposable {
   /// clock for testing; this countdown exclusively starts, stops and resets it.
   /// A negative duration or a non-positive interval throws [ArgumentError].
   LevitCountdown({
+    required Duration totalDuration,
+    required Duration interval,
+    void Function(Duration remaining)? onTick,
+    void Function()? onFinish,
+    Stopwatch? stopwatch,
+  }) : this._owned(
+          totalDuration: totalDuration,
+          interval: interval,
+          onTick: onTick,
+          onFinish: onFinish,
+          stopwatch: stopwatch,
+        );
+
+  LevitCountdown._owned({
     required this.totalDuration,
     required this.interval,
     this.onTick,
     this.onFinish,
     Stopwatch? stopwatch,
-  }) : _stopwatch = stopwatch ?? Stopwatch() {
+    void Function()? onDispose,
+  })  : _stopwatch = stopwatch ?? Stopwatch(),
+        _onDispose = onDispose {
     if (totalDuration < Duration.zero) {
       throw ArgumentError.value(
         totalDuration,
@@ -357,6 +388,7 @@ class LevitCountdown implements LevitDisposable {
     _stopwatch.stop();
     _isRunning = false;
     _isPaused = false;
+    _onDispose?.call();
     completion.complete(Future<void>.sync(remaining.close));
     return _closing!;
   }

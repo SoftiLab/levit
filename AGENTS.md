@@ -1,18 +1,21 @@
 # Agent instructions
 
-When building, refactoring, reviewing, or explaining Levit code in this
-repository, follow the project LLM guidance before improvising patterns.
+When building, refactoring, reviewing, documenting, or explaining Levit code in
+this repository, follow the guides in [`contributing/`](./contributing/README.md)
+before improvising patterns.
 
 ## Which doc to read
 
 | Situation | Document |
 | :-- | :-- |
-| Routine edits, quick orientation | [`LLM-Short.txt`](./LLM-Short.txt) |
-| Scopes, stores, async DI, middleware, unfamiliar APIs | [`LLM.txt`](./LLM.txt) |
+| Routine edits, quick orientation | [`contributing/QUICK_REFERENCE.md`](./contributing/QUICK_REFERENCE.md) |
+| Scopes, stores, async DI, middleware, unfamiliar APIs | [`contributing/ARCHITECTURE_AND_PATTERNS.md`](./contributing/ARCHITECTURE_AND_PATTERNS.md) |
+| SDK/Melos setup, CI checks, testing & naming rules, release checks | [`contributing/DEVELOPMENT_AND_TESTING.md`](./contributing/DEVELOPMENT_AND_TESTING.md) |
+| Public API DartDoc, READMEs, guides, and change propagation | [`contributing/DOCUMENTATION_STANDARDS.md`](./contributing/DOCUMENTATION_STANDARDS.md) |
 | Runnable reference patterns | [`examples/`](./examples) |
 | Public API details | Inline DartDoc + package READMEs |
 
-Start with `LLM-Short.txt`. Open `LLM.txt` when the short doc is not enough.
+Start with [`contributing/QUICK_REFERENCE.md`](./contributing/QUICK_REFERENCE.md). Open the deeper guides in `contributing/` when the quick reference is not enough.
 
 ## Core rules (always)
 
@@ -31,13 +34,33 @@ Start with `LLM-Short.txt`. Open `LLM.txt` when the short doc is not enough.
 ## Test naming
 
 Name test files, groups, and cases after the behavior and expected outcome they
-verify. Use descriptive names such as `middleware_token_removal_test.dart` and
-`removing middleware clears its tokens`.
+verify (for example `middleware_token_removal_test.dart` and
+`removing middleware clears its tokens`). Do not use `coverage` (any case),
+generic labels such as `Final Gaps`, or source-line numbers. CI enforces this
+with `dart run scripts/check_test_names.dart`. See
+[`contributing/DEVELOPMENT_AND_TESTING.md`](./contributing/DEVELOPMENT_AND_TESTING.md#testing--semantic-naming-rules).
 
-Do not use `coverage` in test filenames or test/group labels, regardless of letter
-case. Avoid generic labels such as `Final Gaps` and names based on source-line
-numbers. CI checks filenames and statically written labels in Dart test files with
-`dart run scripts/check_test_names.dart`.
+## Documentation
+
+1. Document behavioral contracts on every public symbol and member (defaults,
+   bounds, sync vs async exceptions, disposal/cancellation/idempotency, reactive
+   vs untracked reads, observer error isolation).
+2. Tag every exported top-level symbol with `{@category <Name>}` matching the
+   package's `dartdoc_options.yaml`.
+3. Use valid `[Symbol]` links (`[Zone.handleUncaughtError]`, `[LxStatus]`
+   without `<T>`), target library files (never `part` files) in `@docImport`,
+   qualify links in shared `{@template}` blocks (`[LevitScope.dispose]`), wrap
+   `<T>` in backticks, and specify a language on every fenced code block.
+4. Mark `spi.dart` APIs with `{@category SPI}` and internal/unstable notices;
+   show explicit sub-barrel imports (`utilities.dart`, `tasks.dart`,
+   `levit_testing.dart`) when snippets use them.
+5. Do not add resolution-dependent doc lints (`comment_references`,
+   `public_member_api_docs`) to `analysis_options.yaml` — they break
+   unresolved-import source-only analysis (`scripts/check_source_lints.dart` and
+   CodeFactor) and are enforced instead by `scripts/check_docs.dart`.
+6. Follow the [Change-Propagation Matrix](./contributing/DOCUMENTATION_STANDARDS.md#change-propagation-matrix)
+   so package READMEs, runnable examples, `docs/`, `skills/levit/`, and
+   `contributing/` stay in sync with API and tooling changes.
 
 ## Repo checks
 
@@ -50,4 +73,6 @@ melos run doc:check
 melos run ci --no-select
 ```
 
-When changing public APIs, update DartDoc and the relevant package README.
+See [`contributing/DOCUMENTATION_STANDARDS.md`](./contributing/DOCUMENTATION_STANDARDS.md)
+and [`contributing/DEVELOPMENT_AND_TESTING.md`](./contributing/DEVELOPMENT_AND_TESTING.md)
+for full checklists.

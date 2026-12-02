@@ -54,9 +54,18 @@ final class LevitDiagnosticFinding {
 /// Shared by `levit_mcp`, `levit_devtools`, and custom inspectors so AI agents
 /// and visual DevTools tabs report identical finding codes and thresholds.
 ///
+/// ```dart
+/// final findings = LevitSnapshotDiagnostics.analyze(
+///   snapshot,
+///   recentErrors: recentErrors,
+///   highListenerThreshold: 25,
+/// );
+/// ```
+///
 /// {@category SPI}
 abstract final class LevitSnapshotDiagnostics {
-  /// Default threshold above which a reactive's listener count triggers a warning.
+  /// Default threshold at or above which (`>=`) a reactive's listener count
+  /// triggers a warning.
   static const int defaultHighListenerThreshold = 50;
 
   /// Extracts a compact redacted error summary map if [envelope] represents a
@@ -106,10 +115,13 @@ abstract final class LevitSnapshotDiagnostics {
   /// - `high_listener_count` ([LevitDiagnosticSeverity.warning]): Reactives
   ///   whose active listener count is `>=` [highListenerThreshold] (defaults to
   ///   [defaultHighListenerThreshold]).
-  /// - `recent_errors` ([LevitDiagnosticSeverity.error]): Captured
-  ///   `reactive_error` events or `error`/`fatal` log entries.
+  /// - `recent_errors` ([LevitDiagnosticSeverity.error]): Reports the
+  ///   caller-supplied [recentErrors] list (typically built with
+  ///   [extractErrorSummary]; [analyze] does not scan `snapshot.events`).
   /// - `dropped_telemetry` ([LevitDiagnosticSeverity.info]): Non-zero
   ///   `droppedHistoryEvents` or `droppedVariables` due to bounded retention.
+  ///
+  /// Finding `details` sample lists are capped at 10 entries.
   static List<LevitDiagnosticFinding> analyze(
     LevitStateSnapshot snapshot, {
     List<Map<String, dynamic>> recentErrors = const [],

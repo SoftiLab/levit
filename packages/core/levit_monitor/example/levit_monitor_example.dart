@@ -12,9 +12,10 @@ class CounterController extends LevitController {
   ).named("stream");
 
   // Computed state
-  late final movingDoubleCount = LxComputed(
+  late final movingDoubleCount = lxComputed(
     () => count.value * (stream.valueOrNull ?? 0),
-  ).named("movingDoubleCount");
+    name: 'movingDoubleCount',
+  );
 
   @override
   void onInit() {
@@ -39,7 +40,6 @@ class CounterController extends LevitController {
 }
 
 Future<void> main() async {
-  Levit.enableAutoLinking();
   print('--- App Start ---');
 
   // 0. Attach monitor

@@ -18,19 +18,19 @@ enum LevitTaskPriority {
 ///
 /// {@category Tasks & Concurrency}
 enum LevitTaskConflictPolicy {
-  /// Synchronously rejects the new submission with a `LevitTaskConflictException`
-  /// (exported by `tasks.dart`).
+  /// Synchronously rejects the new submission with a
+  /// [LevitTaskConflictException].
   reject,
 
   /// Shares the result of the latest outstanding execution.
   join,
 
   /// Ignores the new submission; its handle completes with a
-  /// `LevitTaskDroppedException` (exported by `tasks.dart`).
+  /// [LevitTaskDroppedException].
   drop,
 
   /// Cooperatively cancels outstanding work (completing prior handles with a
-  /// `LevitTaskSupersededException`) and admits the replacement.
+  /// [LevitTaskSupersededException]) and admits the replacement.
   restart,
 
   /// Runs every submission in FIFO order for the same logical task ID.
@@ -71,13 +71,16 @@ enum LevitTaskOutcome {
   /// Task was cooperatively cancelled (requested, owner closed, deadline, etc.).
   cancelled,
 
-  /// Execution was replaced by a newer submission (`restart` / `coalesceLatest`).
+  /// Execution was replaced by a newer submission under
+  /// [LevitTaskConflictPolicy.restart].
   superseded,
 
   /// Submission was ignored under [LevitTaskConflictPolicy.drop].
   dropped,
 
-  /// Submission was rejected synchronously under [LevitTaskConflictPolicy.reject].
+  /// Submission was rejected synchronously under
+  /// [LevitTaskConflictPolicy.reject] or when [LevitTaskEngine.maxPending]
+  /// queue capacity was exceeded ([LevitTaskQueueFullException]).
   rejected,
 
   /// Task returned a fresh result directly from cache without running.
@@ -565,6 +568,11 @@ class LevitTaskEvent {
   final LevitTaskOutcome? isolateOutcome;
 
   /// Creates a structured [LevitTaskEvent].
+  ///
+  /// When omitted, [executionId] defaults to [taskId], [phase] is inferred
+  /// from [type], [metadata] defaults to [LevitTaskMetadata.none], [timestamp]
+  /// defaults to `DateTime.now()`, and [queuedAt] defaults to
+  /// `timestamp ?? DateTime.now()`.
   LevitTaskEvent({
     required this.type,
     this.groupId,
@@ -763,7 +771,12 @@ enum LevitTaskSubmissionDisposition {
   /// Replaced prior outstanding execution(s) under [LevitTaskConflictPolicy.restart].
   restarted,
 
-  /// Replaced or queued as the single trailing slot under [LevitTaskConflictPolicy.coalesceLatest].
+  /// Replaced an already-queued trailing execution under
+  /// [LevitTaskConflictPolicy.coalesceLatest].
+  ///
+  /// The first trailing submission queued behind a running execution receives
+  /// [admitted]; subsequent submissions that overwrite that queued trailing
+  /// slot receive [coalesced].
   coalesced,
 }
 
@@ -1065,21 +1078,56 @@ abstract class LevitTaskCacheProvider {
   /// Deletes cached data for [key].
   Future<void> delete(String key);
 
-  /// Creates a default in-memory [LevitTaskCacheProvider].
-  factory LevitTaskCacheProvider.inMemory() = _InMemoryTaskCacheProvider;
+  /// Creates a default in-memory [LevitTaskCacheProvider] with LRU eviction.
+  ///
+  /// [maxEntries] defaults to `512` and must be at least `1` (throws a
+  /// [RangeError] otherwise). Nested `Map` and `List` values are deep-cloned
+  /// on both [write] and [read] so caller mutations cannot corrupt cached
+  /// entries.
+  factory LevitTaskCacheProvider.inMemory({int maxEntries}) =
+      _InMemoryTaskCacheProvider;
 }
 
 /// A default in-memory implementation of [LevitTaskCacheProvider].
 class _InMemoryTaskCacheProvider implements LevitTaskCacheProvider {
+  _InMemoryTaskCacheProvider({this.maxEntries = 512}) {
+    if (maxEntries < 1) {
+      throw RangeError.value(maxEntries, 'maxEntries', 'Must be at least 1.');
+    }
+  }
+
+  final int maxEntries;
   final Map<String, Map<String, dynamic>> _cache = {};
 
-  @override
-  Future<void> write(String key, Map<String, dynamic> data) async {
-    _cache[key] = data;
+  static dynamic _cloneValue(dynamic value) {
+    if (value is Map) {
+      return <String, dynamic>{
+        for (final entry in value.entries)
+          entry.key.toString(): _cloneValue(entry.value),
+      };
+    }
+    if (value is List) {
+      return [for (final item in value) _cloneValue(item)];
+    }
+    return value;
   }
 
   @override
-  Future<Map<String, dynamic>?> read(String key) async => _cache[key];
+  Future<void> write(String key, Map<String, dynamic> data) async {
+    _cache.remove(key);
+    while (_cache.length >= maxEntries) {
+      _cache.remove(_cache.keys.first);
+    }
+    _cache[key] = _cloneValue(data) as Map<String, dynamic>;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> read(String key) async {
+    final stored = _cache.remove(key);
+    if (stored == null) return null;
+    _cache[key] = stored;
+    return _cloneValue(stored) as Map<String, dynamic>;
+  }
 
   @override
   Future<void> delete(String key) async {
@@ -1091,7 +1139,11 @@ class _InMemoryTaskCacheProvider implements LevitTaskCacheProvider {
 ///
 /// {@category Tasks & Concurrency}
 class LevitTaskCachePolicy<T> {
-  /// Unique key for the cached result. If null, the task ID is used.
+  /// Unique key for the cached result.
+  ///
+  /// When `null`, root-group tasks use the logical task ID directly, while
+  /// tasks in a child [LevitTaskGroup] scope the key as
+  /// `'${group.id}::$taskId'`.
   final String? key;
 
   /// Time-to-live for the cached result.

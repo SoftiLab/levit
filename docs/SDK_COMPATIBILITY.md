@@ -8,7 +8,7 @@ The runtime kits support older SDKs than the tooling. Use this page to choose an
 | Use `levit_flutter` in a Flutter app | Flutter 3.16.0 | It bundles Dart 3.2.0 and provides the bottom-sheet sizing API the Flutter kit uses. |
 | Build the DevTools extension UI on its own | Flutter 3.22.0 | It provides the Material surface colors the UI uses and bundles Dart 3.4.0 for `levit_monitor`. |
 | Start a new app with all Levit tools (recommended) | **Dart 3.10.0** for pure Dart apps or **Flutter 3.38.1** for Flutter apps | The `levit_lints` plugin requires Dart 3.10.0. Flutter 3.38.1 is the first stable Flutter release to bundle stable Dart 3.10.0. |
-| Run all repository checks | **Flutter 3.38.1** | The workspace runs Flutter tests and loads `levit_lints` with Flutter’s bundled Dart SDK. |
+| Run all repository checks | **Flutter 3.44.9** (Dart 3.12.0, pinned in `.fvmrc`) | The workspace runs Flutter tests, `examples/field_desk` (`sdk: ^3.12.0`), and `levit_lints` with Flutter’s bundled Dart SDK. |
 
 ## Minimums by package
 
@@ -22,4 +22,11 @@ The runtime kits support older SDKs than the tooling. Use this page to choose an
 | `levit_mcp` | 3.7.0 | — | Its `dart_mcp` dependency requires Dart 3.7. |
 | `levit_lints` | 3.10.0 | — | Native analyzer plugins require Dart 3.10. Flutter apps using the plugin need Flutter 3.38.1+. |
 
-To build and test the repository itself, see [Development Setup](../CONTRIBUTING.md#development-setup).
+To build and test the repository itself, see [Development Setup](../contributing/DEVELOPMENT_AND_TESTING.md#development-setup).
+
+## Related Docs
+
+- [Getting Started](ONBOARDING.md)
+- [API Stability](STABILITY.md)
+- [Advanced Recipes](ADVANCED.md)
+- [Migrating to Levit](MIGRATING.md)

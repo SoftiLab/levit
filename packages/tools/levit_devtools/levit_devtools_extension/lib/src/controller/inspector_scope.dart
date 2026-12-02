@@ -11,8 +11,8 @@ import 'timeline_controller.dart';
 
 /// Wires the full DevTools inspector dependency graph into [scope].
 ///
-/// Shared by both [LevitDevToolsScreen] and unit tests so tests exercise the
-/// exact production controller wiring inside an isolated [LevitTestScope].
+/// Shared by both `LevitDevToolsScreen` and unit tests so tests exercise the
+/// exact production controller wiring inside an isolated `LevitTestScope`.
 void configureInspectorScope(
   LevitScope scope, {
   LevitDevToolsClient? client,

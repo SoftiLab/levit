@@ -75,7 +75,7 @@ void main() async {
   }
   await Future.delayed(const Duration(milliseconds: 500));
 
-  print('\n4. ExecutionLoopMixin Demo - Periodic Loops');
+  print('\n4. LevitLoopMixin Demo - Periodic Loops');
   final loopController = scope.put(() => LoopExampleController());
 
   print('Starting a background loop (ticking every 200ms)...');
@@ -87,7 +87,7 @@ void main() async {
 
   await Future.delayed(const Duration(milliseconds: 700));
   print('Stopping background loop.');
-  loopController.loopEngine.stopService('ticker');
+  await loopController.loopEngine.stopService('ticker');
 
   print('\n--- Example Complete ---');
   await scope.dispose();

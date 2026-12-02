@@ -83,26 +83,37 @@ sealed class LevitMonitorEvent {
     }
   }
 
-  static dynamic _redactNested(dynamic value, {int depth = 0}) {
+  static dynamic _redactNested(
+    dynamic value, {
+    int depth = 0,
+    Set<Object>? active,
+  }) {
     if (value == null) return null;
+    if (value is num) return value.isFinite ? value : value.toString();
     if (value is LxReactive && value.isSensitive) {
       return LevitMonitor.obfuscate(value);
     }
-    if (depth >= 16) return value;
-    if (value is Map) {
-      return value.map(
-        (key, nested) => MapEntry(
-          key is LxReactive && key.isSensitive
-              ? LevitMonitor.obfuscate(key)
-              : key,
-          _redactNested(nested, depth: depth + 1),
-        ),
-      );
-    }
-    if (value is Iterable) {
-      return value
-          .map((item) => _redactNested(item, depth: depth + 1))
-          .toList(growable: false);
+    if (depth >= 16) return '<max depth>';
+    if (value is Map || value is Iterable) {
+      final seen = active ?? Set<Object>.identity();
+      if (!seen.add(value as Object)) return '<cycle>';
+      try {
+        if (value is Map) {
+          return value.map(
+            (key, nested) => MapEntry(
+              key is LxReactive && key.isSensitive
+                  ? LevitMonitor.obfuscate(key)
+                  : key,
+              _redactNested(nested, depth: depth + 1, active: seen),
+            ),
+          );
+        }
+        return (value as Iterable)
+            .map((item) => _redactNested(item, depth: depth + 1, active: seen))
+            .toList(growable: false);
+      } finally {
+        seen.remove(value);
+      }
     }
     return value;
   }
@@ -373,6 +384,10 @@ class LevitReactiveListenerRemovedEvent extends LevitReactiveEvent {
 /// Event triggered when an unhandled exception is reported during reactive
 /// notification or computation.
 ///
+/// Serializes `'ownerId'` from `reactive?.ownerId`, obfuscates `'error'` and
+/// `'stack'` when `reactive?.isSensitive == true`, and receives `stack: null`
+/// from [LevitMonitorMiddleware] unless `includeStackTrace: true` was enabled.
+///
 /// {@category Middleware & Monitoring}
 class LevitReactiveErrorEvent extends LevitMonitorEvent {
   /// The reactive object context where the error occurred (optional).
@@ -397,6 +412,7 @@ class LevitReactiveErrorEvent extends LevitMonitorEvent {
     ..['type'] = 'reactive_error'
     ..['reactiveId'] = reactive?.id.toString()
     ..['name'] = reactive?.name
+    ..['ownerId'] = reactive?.ownerId
     ..['isSensitive'] = reactive?.isSensitive ?? false
     ..['error'] = LevitMonitorEvent._stringify(
       error,
@@ -689,7 +705,8 @@ class LevitLogEvent extends LevitMonitorEvent {
     if (data is LxReactive && data.isSensitive) {
       return LevitMonitor.obfuscate(data);
     }
-    if (data is num || data is String || data is bool) return data;
+    if (data is num) return data.isFinite ? data : data.toString();
+    if (data is String || data is bool) return data;
     final sanitized = data is Map || data is Iterable
         ? LevitMonitorEvent._redactNested(data)
         : data;
@@ -699,7 +716,10 @@ class LevitLogEvent extends LevitMonitorEvent {
       return sanitized;
     } catch (_) {
       try {
-        return (sanitized as dynamic).toJson();
+        final rawJson = (sanitized as dynamic).toJson();
+        final cleaned = LevitMonitorEvent._redactNested(rawJson);
+        jsonEncode(cleaned);
+        return cleaned;
       } catch (_) {
         return LevitMonitorEvent._stringify(sanitized);
       }
@@ -783,6 +803,9 @@ class LevitCustomMonitorEvent extends LevitMonitorEvent {
   final StackTrace? stackTrace;
 
   /// Creates a structured custom event.
+  ///
+  /// Throws an [ArgumentError] if [namespace] or [name] is empty or
+  /// whitespace-only.
   LevitCustomMonitorEvent({
     required super.sessionId,
     required this.namespace,
@@ -835,9 +858,16 @@ class LevitCustomMonitorEvent extends LevitMonitorEvent {
     );
   }
 
-  static dynamic _serializeValue(Object? value) {
-    if (value == null || value is num || value is bool || value is String) {
+  static dynamic _serializeValue(
+    Object? value, {
+    int depth = 0,
+    Set<Object>? active,
+  }) {
+    if (value == null || value is bool || value is String) {
       return value;
+    }
+    if (value is num) {
+      return value.isFinite ? value : value.toString();
     }
     if (value is LxReactive && value.isSensitive) {
       return LevitMonitor.obfuscate(value);
@@ -845,16 +875,27 @@ class LevitCustomMonitorEvent extends LevitMonitorEvent {
     if (value is DateTime) return value.toIso8601String();
     if (value is Duration) return value.inMicroseconds;
     if (value is Uri) return value.toString();
-    if (value is Map) {
-      return value.map(
-        (key, nested) => MapEntry(
-          LevitMonitorEvent._stringify(key).toString(),
-          _serializeValue(nested),
-        ),
-      );
-    }
-    if (value is Iterable) {
-      return value.map(_serializeValue).toList(growable: false);
+    if (value is Map || value is Iterable) {
+      if (depth >= 32) return '<max depth>';
+      final seen = active ?? Set<Object>.identity();
+      if (!seen.add(value)) return '<cycle>';
+      try {
+        if (value is Map) {
+          return value.map(
+            (key, nested) => MapEntry(
+              LevitMonitorEvent._stringify(key).toString(),
+              _serializeValue(nested, depth: depth + 1, active: seen),
+            ),
+          );
+        }
+        return (value as Iterable)
+            .map(
+              (item) => _serializeValue(item, depth: depth + 1, active: seen),
+            )
+            .toList(growable: false);
+      } finally {
+        seen.remove(value);
+      }
     }
     return LevitMonitorEvent._stringify(value);
   }

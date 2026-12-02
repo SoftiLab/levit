@@ -37,13 +37,15 @@ class LevitLoopEngine
   final Set<String> _permanentServices = {};
   final Set<String> _manuallyPaused = {};
   final Set<String> _bulkPaused = {};
+  final Map<String, Future<void>> _inFlightStops = {};
   final Set<Future<void>> _pendingStops = {};
   bool _closing = false;
   Future<void>? _closeFuture;
 
   /// Registers a [service] under [id].
   ///
-  /// Await [stopService] before replacing an existing [id].
+  /// Throws a [StateError] if this engine is closing/disposed or if [id] is
+  /// already registered (await [stopService] before registering a replacement).
   ///
   /// If [permanent] is `true`, the service resists standard calls to
   /// [pauseAllServices] and is only paused when `pauseAllServices(force: true)`
@@ -59,6 +61,8 @@ class LevitLoopEngine
         'Await stopService("$id") before registering a replacement.',
       );
     }
+    _manuallyPaused.remove(id);
+    _bulkPaused.remove(id);
     _services[id] = service;
     if (permanent) {
       _permanentServices.add(id);
@@ -71,7 +75,12 @@ class LevitLoopEngine
   /// Starts a sequential loop with the given [id] and [body].
   ///
   /// The [body] is executed repeatedly. The next iteration starts after the
-  /// previous one completes and [delay] has passed.
+  /// previous one completes and [delay] (defaulting to [Duration.zero]) has
+  /// passed. Errors thrown by [body] are captured into the service's
+  /// [LevitLoopService.status] as an [LxError] and do not terminate the loop.
+  ///
+  /// Throws a [StateError] if this engine is closing/disposed or if [id] is
+  /// already registered.
   void startLoop(
     String id,
     Future<void> Function() body, {
@@ -88,6 +97,8 @@ class LevitLoopEngine
   ///
   /// **Constraint**: The [body] must be a top-level function or a static method.
   /// Closures that capture state cannot be sent across isolate boundaries.
+  /// Throws a [StateError] if this engine is closing/disposed or if [id] is
+  /// already registered.
   void startIsolateLoop(
     String id,
     FutureOr<void> Function() body, {
@@ -104,30 +115,49 @@ class LevitLoopEngine
     service.start();
   }
 
-  /// Pauses the service with the given [id].
+  /// Pauses the service with the given [id] and marks it as manually paused.
+  ///
+  /// No-op if [id] is not registered. A manually paused service stays paused
+  /// across [resumeAllServices] until [resumeService] is called for [id].
   void pauseService(String id) {
+    final service = _services[id];
+    if (service == null) return;
     _manuallyPaused.add(id);
-    _services[id]?.pause();
+    service.pause();
   }
 
-  /// Resumes the service with the given [id].
+  /// Clears manual pause for [id] and resumes the service unless it is still
+  /// bulk-paused via [pauseAllServices].
+  ///
+  /// No-op if [id] is not registered.
   void resumeService(String id) {
     _manuallyPaused.remove(id);
     if (!_bulkPaused.contains(id)) _services[id]?.resume();
   }
 
-  /// Stops the service with the given [id].
+  /// Stops and removes the service with the given [id], awaiting its active
+  /// iteration and cleanup.
+  ///
+  /// Coalesces concurrent calls for the same [id] onto the same in-flight
+  /// future and completes immediately if [id] is not registered. Throws a
+  /// [StateError] if called from inside a loop body owned by this engine
+  /// (call [requestCancel] instead).
   Future<void> stopService(String id) {
+    assertCanDispose();
+    final existingStop = _inFlightStops[id];
+    if (existingStop != null) return existingStop;
     final service = _services[id];
     if (service == null) return Future<void>.value();
     late final Future<void> stopping;
     stopping = Future<void>.sync(service.stop).whenComplete(() {
       if (identical(_services[id], service)) _services.remove(id);
+      if (identical(_inFlightStops[id], stopping)) _inFlightStops.remove(id);
       _permanentServices.remove(id);
       _manuallyPaused.remove(id);
       _bulkPaused.remove(id);
       _pendingStops.remove(stopping);
     });
+    _inFlightStops[id] = stopping;
     _pendingStops.add(stopping);
     return stopping;
   }
@@ -161,19 +191,27 @@ class LevitLoopEngine
     }
   }
 
-  /// Stops all registered services.
+  /// Stops all registered services and awaits any already-in-flight stops.
   ///
-  /// This stops EVERYTHING, regardless of permanent status.
+  /// Stops every service regardless of `permanent` status. Throws a
+  /// [StateError] if called from inside a loop body owned by this engine, or a
+  /// [LevitDisposalException] aggregating any service stop failures.
   Future<void> stopAllServices() async {
+    assertCanDispose();
     final results = await Future.wait([
       for (final id in _services.keys.toList())
         stopService(id).then<AsyncError?>(
           (_) => null,
           onError: (Object error, StackTrace stack) => AsyncError(error, stack),
         ),
+      for (final pending in _pendingStops.toList())
+        pending.then<AsyncError?>(
+          (_) => null,
+          onError: (Object _, StackTrace __) => null,
+        ),
     ]);
     final errors = results.whereType<AsyncError>().toList();
-    if (errors.isNotEmpty)
+    if (errors.isNotEmpty) {
       throw LevitDisposalException([
         for (final error in errors)
           LevitDisposalFailure(
@@ -182,9 +220,11 @@ class LevitLoopEngine
             stackTrace: error.stackTrace,
           ),
       ]);
+    }
   }
 
-  /// The current status, borrowed from the registered service.
+  /// The current reactive status borrowed from the registered service for [id],
+  /// or `null` if no service is registered under [id].
   LxReadable<LxStatus<dynamic>>? getServiceStatus(String id) =>
       _services[id]?.status;
 
@@ -290,11 +330,11 @@ class _LoopExecutor {
   Future<void> _run() async {
     _updateStatus(LxWaiting());
     while (!_isStopped) {
-      if (_isPaused) {
+      while (_isPaused && !_isStopped) {
         _pauseCompleter = Completer<void>();
         await _pauseCompleter!.future;
-        if (_isStopped) break;
       }
+      if (_isStopped) break;
 
       try {
         final result = _body();
@@ -320,6 +360,7 @@ class _LoopExecutor {
 class _LoopService implements LevitLoopService, LevitDrainable {
   final _status = LxVar<LxStatus<dynamic>>(LxIdle());
   late final _LoopExecutor _executor;
+  Future<void>? _stopFuture;
 
   _LoopService(Future<void> Function() body, {Duration? delay}) {
     _executor = _LoopExecutor(body, delay, (s) => _status.value = s);
@@ -344,10 +385,10 @@ class _LoopService implements LevitLoopService, LevitDrainable {
   Future<void> drain() => _executor.stop();
 
   @override
-  Future<void> stop() async {
-    await drain();
-    await _status.close();
-  }
+  Future<void> stop() => _stopFuture ??= () async {
+        await drain();
+        await _status.close();
+      }();
 }
 
 typedef _IsolateSpawner = Future<void> Function(
@@ -412,7 +453,9 @@ class _IsolateLoopService implements LevitLoopService, LevitDrainable {
       _receivePort = createIsolateReceivePort();
       _receiveSubscription = _receivePort!.listen((message) {
         if (message == null) {
+          _commandPort = null;
           if (!_finished.isCompleted) _finished.complete();
+          unawaited(_closeReceivePort());
         } else if (message is List) {
           if (!_stopping) {
             final errText =
@@ -434,7 +477,9 @@ class _IsolateLoopService implements LevitLoopService, LevitDrainable {
             _pendingCommand = null;
           }
         } else if (message == 'stopped') {
+          _commandPort = null;
           if (!_finished.isCompleted) _finished.complete();
+          unawaited(_closeReceivePort());
         } else if (message is LxStatus<dynamic> && !_stopping) {
           _status.value = message;
         }

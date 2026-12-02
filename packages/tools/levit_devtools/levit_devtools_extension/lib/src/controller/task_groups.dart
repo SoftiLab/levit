@@ -12,11 +12,14 @@ class InspectedExecution {
   num? get progress {
     // Isolate and lifecycle transitions don't repeat the last reported value.
     for (final event in history.reversed) {
-      if (event.data['attributes']['progress'] case final num progress) {
-        return progress;
+      if (event.data['attributes'] case final Map attrs) {
+        if (attrs['progress'] case final num progress) {
+          return progress;
+        }
       }
     }
-    return fields['progress'] as num?;
+    final raw = fields['progress'];
+    return raw is num ? raw : null;
   }
 
   String get status => (fields['outcome'] ??
@@ -36,17 +39,26 @@ class InspectedTaskGroup {
   final executions = <String, InspectedExecution>{};
   String? get ownerLabel => key.owner == '?' ? null : key.owner;
   String get name => (snapshot?['name'] ?? key.id ?? 'Ungrouped').toString();
-  int get running =>
-      snapshot?['runningCount'] as int? ??
-      executions.values.where((e) => e.status == 'running').length;
-  int get queued =>
-      snapshot?['pendingCount'] as int? ??
-      executions.values.where((e) => e.status == 'queued').length;
+  int get running {
+    final raw = snapshot?['runningCount'];
+    return raw is int
+        ? raw
+        : executions.values.where((e) => e.status == 'running').length;
+  }
+
+  int get queued {
+    final raw = snapshot?['pendingCount'];
+    return raw is int
+        ? raw
+        : executions.values.where((e) => e.status == 'queued').length;
+  }
 }
 
 /// Joins snapshot groups and transitions by owner and group ID. Only matching
 /// execution IDs share history, including across retries.
 class TaskGroups {
+  static const int _maxTreeDepth = 32;
+
   final byKey = <TaskGroupKey, InspectedTaskGroup>{};
   final rows = <(InspectedTaskGroup, int)>[];
 
@@ -57,33 +69,48 @@ class TaskGroups {
       return byKey.putIfAbsent(key, () => InspectedTaskGroup(key));
     }
 
-    void addTree(String owner, Map tree, TaskGroupKey? parent) {
-      final group = ensure(owner, tree['id'] as String?);
+    void addTree(String owner, Map tree, TaskGroupKey? parent, int depth) {
+      if (depth >= _maxTreeDepth) return;
+      final rawId = tree['id'];
+      final group = ensure(owner, rawId is String ? rawId : null);
       group.snapshot = tree;
       group.parent = parent;
-      for (final id
-          in (tree['executionIds'] as List? ?? const []).whereType<String>()) {
-        group.executions[id] = InspectedExecution(id, const {});
+      final rawExecIds = tree['executionIds'];
+      if (rawExecIds is List) {
+        for (final id in rawExecIds.whereType<String>()) {
+          group.executions[id] = InspectedExecution(id, const {});
+        }
       }
-      for (final task
-          in (tree['tasks'] as List? ?? const []).whereType<Map>()) {
-        final id = task['executionId'] ?? task['id'];
-        if (id is String) group.executions[id] = InspectedExecution(id, task);
+      final rawTasks = tree['tasks'];
+      if (rawTasks is List) {
+        for (final task in rawTasks.whereType<Map>()) {
+          final id = task['executionId'] ?? task['id'];
+          if (id is String) group.executions[id] = InspectedExecution(id, task);
+        }
       }
-      for (final child
-          in (tree['children'] as List? ?? const []).whereType<Map>()) {
-        if (child['id'] is String) addTree(owner, child, group.key);
+      final rawChildren = tree['children'];
+      if (rawChildren is List) {
+        for (final child in rawChildren.whereType<Map>()) {
+          if (child['id'] is String) {
+            addTree(owner, child, group.key, depth + 1);
+          }
+        }
       }
     }
 
     for (final entry in trees.entries) {
       final tree = entry.value['tree'];
-      addTree(entry.key, tree is Map ? tree : entry.value, null);
+      addTree(entry.key, tree is Map ? tree : entry.value, null, 0);
     }
     for (final entry in histories.entries) {
-      final fields = entry.value.last.data['attributes'] as Map;
-      final owner = fields['ownerPath'] as String?;
-      final group = ensure(owner, fields['groupId'] as String?);
+      if (entry.value.isEmpty) continue;
+      final rawFields = entry.value.last.data['attributes'];
+      if (rawFields is! Map) continue;
+      final fields = rawFields;
+      final rawOwner = fields['ownerPath'];
+      final owner = rawOwner is String ? rawOwner : null;
+      final rawGroupId = fields['groupId'];
+      final group = ensure(owner, rawGroupId is String ? rawGroupId : null);
       if (fields['parentGroupId'] case final String parentId) {
         group.parent = ensure(owner, parentId).key;
       }

@@ -16,6 +16,8 @@
 ///   service extensions and `postEvent`.
 /// - [LevitDevToolsProtocol]: Stable VM Service extension names, event kind,
 ///   and protocol version constants.
+/// - [LevitVmServicePostEvent] & [LevitVmServiceRegisterExtension]: Function
+///   typedefs for injecting `dart:developer` hooks in tests.
 ///
 /// @docImport 'src/vm_service_transport.dart';
 library;

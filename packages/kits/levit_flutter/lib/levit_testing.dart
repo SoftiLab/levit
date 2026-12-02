@@ -1,9 +1,11 @@
-/// Isolated scopes and typed overrides for Flutter Levit tests.
+/// Isolated scopes, lifecycle helpers, and typed overrides for Flutter Levit
+/// tests.
 ///
 /// Re-exports `package:levit_flutter/levit_flutter.dart` alongside
-/// [LevitTestScope] and [LevitTestException]. Constructing [LevitTestScope]
-/// automatically calls [LevitFlutter.ensureInitialized], so controllers owning
-/// Flutter `ChangeNotifier` resources dispose cleanly even in non-widget tests.
+/// [LevitTestScope], [LevitTestException], and [closeScopeLifecycleInTest].
+/// Constructing [LevitTestScope] automatically calls
+/// [LevitFlutter.ensureInitialized], so controllers owning Flutter
+/// `ChangeNotifier` resources dispose cleanly even in non-widget tests.
 ///
 /// ```dart
 /// final testScope = LevitTestScope(overrides: [
@@ -42,6 +44,9 @@ final class LevitTestScope extends dart_testing.LevitTestScope {
 /// when owned resources await `StreamSubscription.cancel()` or other futures
 /// that complete outside the `FakeAsync` microtask queue.
 ///
+/// If [LevitScopeLifecycleController.close] throws, the error and original
+/// [StackTrace] are rethrown after the pump loop finishes.
+///
 /// Pass `tester.pump` and `tester.runAsync` from a `WidgetTester`:
 ///
 /// ```dart
@@ -60,10 +65,24 @@ Future<void> closeScopeLifecycleInTest(
   required Future<void> Function(Future<void> Function() callback) runAsync,
 }) async {
   var done = false;
-  final closing = lifecycle.close().whenComplete(() => done = true);
+  Object? closeError;
+  StackTrace? closeStack;
+  final closing = lifecycle.close().then<void>(
+    (_) {
+      done = true;
+    },
+    onError: (Object error, StackTrace stack) {
+      closeError = error;
+      closeStack = stack;
+      done = true;
+    },
+  );
   while (!done) {
     await runAsync(() => Future<void>.delayed(Duration.zero));
     await pump();
   }
   await closing;
+  if (closeError != null) {
+    Error.throwWithStackTrace(closeError!, closeStack!);
+  }
 }

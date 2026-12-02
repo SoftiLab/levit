@@ -2,8 +2,17 @@ part of '../levit_flutter_core.dart';
 
 /// A widget that creates a [LevitScope] tied to the widget tree.
 ///
-/// Use [LScope] to provide dependencies for a specific subtree.
-/// The scope is automatically closed when the widget is unmounted.
+/// Use [LScope] to provide dependencies for a specific subtree. The scope is
+/// automatically closed when the widget is unmounted, and recreated whenever
+/// [args] or [name] changes.
+///
+/// [loading] and [error] are optional builders rendered during asynchronous
+/// predecessor draining (when replacing a scope) or when [configure] throws
+/// synchronously.
+///
+/// **See also:** [LAsyncScope] for async `configure`, [LRouteScope] to bind a
+/// scope to a [ModalRoute], and [LScopedView] to own a scope and resolve a
+/// synchronous dependency in one widget.
 ///
 /// ```dart
 /// LScope(
@@ -30,7 +39,9 @@ class LScope extends _ScopeWidget {
     super.error,
   });
 
-  /// A shorthand for creating a scope and immediately registering a dependency.
+  /// A shorthand for creating a scope and immediately registering a dependency
+  /// via [LevitScope.put] (forwarding [tag] and [permanent], plus scope [name]
+  /// and [args]).
   static LScope put<S>(
     S Function() builder, {
     Key? key,
@@ -51,7 +62,9 @@ class LScope extends _ScopeWidget {
     );
   }
 
-  /// A shorthand for creating a scope and registering a lazy dependency.
+  /// A shorthand for creating a scope and registering a lazy dependency via
+  /// [LevitScope.lazyPut] (forwarding [tag], [permanent], and [isFactory], plus
+  /// scope [name] and [args]).
   static LScope lazyPut<S>(
     S Function() builder, {
     Key? key,
@@ -78,7 +91,9 @@ class LScope extends _ScopeWidget {
     );
   }
 
-  /// A shorthand for creating a scope and registering an async lazy dependency.
+  /// A shorthand for creating a scope and registering an async lazy dependency
+  /// via [LevitScope.lazyPutAsync] (forwarding [tag], [permanent], and
+  /// [isFactory], plus scope [name] and [args]).
   static LScope lazyPutAsync<S>(
     Future<S> Function() builder, {
     Key? key,
@@ -110,7 +125,9 @@ class LScope extends _ScopeWidget {
   ///
   /// This bridges Widget-tree scoping ([InheritedWidget]) and static scoping
   /// without allocating a new [Zone], allowing [Levit.find] to resolve from
-  /// the nearest [LScope] during synchronous widget builds.
+  /// the nearest [LScope] during synchronous widget builds. Asynchronous
+  /// callbacks scheduled inside [builder] do **not** inherit the bridged scope
+  /// after [runBridged] returns.
   static R runBridged<R>(BuildContext context, R Function() builder) {
     final scope = _ScopeProvider.of(context);
     // Bridge widget-tree scope synchronously for `Levit.find` consistency.
@@ -213,7 +230,8 @@ abstract class _ScopeWidget extends StatefulWidget {
   ///
   /// When omitted, Levit generates a unique name from the widget runtime type
   /// and state identity (for example `LScope@123456`). Set an explicit [name]
-  /// only when you want a stable label for diagnostics.
+  /// only when you want a stable label for diagnostics; changing [name] while
+  /// mounted disposes and recreates the scope.
   final String? name;
 
   /// Optional dependency keys for reactive re-initialization.
@@ -222,7 +240,10 @@ abstract class _ScopeWidget extends StatefulWidget {
   /// element value changes according to `!=`.
   final List<Object?>? args;
 
-  /// Optional completion/retry handle; must remain stable while mounted.
+  /// Optional completion/retry handle.
+  ///
+  /// Must remain identical while the widget is mounted; changing [lifecycle]
+  /// identity across rebuilds throws a [StateError].
   final LevitScopeLifecycleController? lifecycle;
 
   /// Rendered while the scope initializes or its predecessor drains.

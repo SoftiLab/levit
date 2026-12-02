@@ -2,8 +2,11 @@
 ///
 /// Exposes [LevitMonitorMiddleware], [LevitStateSnapshot], [LevitEventEnvelope],
 /// shadow state models ([LevitScopeModel], [LevitDependencyModel],
-/// [LevitReactiveModel]), and all granular [LevitMonitorEvent] subtypes for
-/// DevTools, custom inspectors, and benchmarks.
+/// [LevitReactiveModel]), diagnostics ([LevitSnapshotDiagnostics],
+/// [LevitDiagnosticFinding], [LevitDiagnosticSeverity]), graph inspection and
+/// local watches ([LevitDependencyInspection], [LevitWatchList],
+/// [LevitConditionalWatch], [LevitTaskHistory]), and all granular
+/// [LevitMonitorEvent] subtypes for DevTools, custom inspectors, and benchmarks.
 ///
 /// Note: Types referenced in middleware and event signatures such as
 /// `LevitTransport`, `LevitLogLevel`, and `LevitMonitorException` are exported

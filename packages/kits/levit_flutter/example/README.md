@@ -64,7 +64,7 @@ The circle demo imports `package:levit_flutter/utilities.dart` for `LevitLoopLif
 * Pause automatically when the app goes to background
 * Resume when the app returns to foreground
 
-Additionally, **domain pause** (user pressing pause) is kept separate from **app lifecycle pause**.
+Additionally, **domain pause** (user pressing pause) is kept separate from **app lifecycle pause**: `toggleSimulation` calls per-service `loopEngine.pauseService` / `loopEngine.resumeService`, whereas `LevitLoopLifecycleMixin` calls bulk `loopEngine.pauseAllServices` / `loopEngine.resumeAllServices`, so returning to the foreground never overrides a user-paused simulation.
 
 This distinction is explicit and intentional.
 

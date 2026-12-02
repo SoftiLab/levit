@@ -4,8 +4,12 @@ import 'dart:js_interop';
 import 'websocket_connection.dart';
 
 /// Opens a browser WebSocket connection using `dart:js_interop`.
-LevitWebSocketConnection connectWebSocket(Uri uri) =>
-    _WebWebSocketConnection(uri);
+LevitWebSocketConnection connectWebSocket(Uri uri, {String? token}) {
+  final target = (token != null && token.isNotEmpty)
+      ? uri.replace(queryParameters: {...uri.queryParameters, 'token': token})
+      : uri;
+  return _WebWebSocketConnection(target);
+}
 
 @JS('WebSocket')
 extension type _JsWebSocket._(JSObject _) implements JSObject {
@@ -30,6 +34,7 @@ final class _WebWebSocketConnection implements LevitWebSocketConnection {
   bool _closed = false;
 
   _WebWebSocketConnection(Uri uri) {
+    _ready.future.ignore();
     _socket = _JsWebSocket(uri.toString());
     _socket.onopen = ((JSAny? _) {
       if (_closed) return;
@@ -81,6 +86,11 @@ final class _WebWebSocketConnection implements LevitWebSocketConnection {
     if (_closed) return;
     _closed = true;
     _open = false;
+    if (!_ready.isCompleted) {
+      _ready.completeError(
+        StateError('WebSocket connection closed before ready.'),
+      );
+    }
     _socket.onopen = null;
     _socket.onmessage = null;
     _socket.onerror = null;

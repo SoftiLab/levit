@@ -1,6 +1,10 @@
 part of 'reactive_library.dart';
 
-/// Cooperative cancellation and completion for a reactive producer.
+/// Advanced SPI contract for cooperative cancellation and drain of an async
+/// reactive producer (`package:levit_reactive/spi.dart`).
+///
+/// Intended for lifecycle owners (such as `LevitScope` and `LevitController`)
+/// rather than application code.
 ///
 /// {@category SPI}
 abstract interface class LxAsyncResource {
@@ -57,6 +61,15 @@ final class LxCleanupException implements Exception {
 ///
 /// Cancellation does not abort a running [Future] automatically; callbacks
 /// check [isCancelled], call [throwIfCancelled], or await [cancelled].
+///
+/// ```dart
+/// final results = LxComputed.async(() async {
+///   final ctx = LxExecutionContext.current;
+///   final data = await api.search(query(), cancelled: ctx?.cancelled);
+///   ctx?.throwIfCancelled();
+///   return data;
+/// });
+/// ```
 ///
 /// {@category Reactive State}
 final class LxExecutionContext {

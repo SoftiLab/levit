@@ -346,7 +346,7 @@ final class _AsyncMapResource<T>
 
 /// Read-only reactive observation of one retained key in a [LevitAsyncMap].
 ///
-/// Implements [LxReadable] over [LxStatus<T>], so it can be read inside
+/// Implements [LxReadable] over [LxStatus] (`LxStatus<T>`), so it can be read inside
 /// `LxComputed`, `LWatch`, `LBuilder`, or `LStatusBuilder`.
 ///
 /// {@category Tasks & Concurrency}
@@ -512,10 +512,12 @@ final class LevitAsyncMap<K, T>
   })  : _engine = engine ?? LevitTaskEngine(maxConcurrent: 8),
         _ownsEngine = engine == null,
         _now = now ?? DateTime.now {
-    if (maxInactiveEntries < 1)
+    if (maxInactiveEntries < 1) {
       throw RangeError.value(maxInactiveEntries, 'maxInactiveEntries');
-    if (gracePeriod.isNegative || staleTime.isNegative)
+    }
+    if (gracePeriod.isNegative || staleTime.isNegative) {
       throw ArgumentError('Durations must be nonnegative.');
+    }
   }
 
   /// Whether disposal of this map has started.
@@ -525,12 +527,21 @@ final class LevitAsyncMap<K, T>
   bool get isDisposed => _disposed;
 
   /// The number of currently retained entries (active and inactive).
+  ///
+  /// Reactive read: accessing [length] inside a tracking context (such as
+  /// `LxComputed` or `LWatch`) subscribes to entry additions and evictions.
   int get length => _entries.length;
 
   /// An unmodifiable snapshot of currently retained keys.
+  ///
+  /// Reactive read: accessing [keys] inside a tracking context subscribes to
+  /// entry additions and evictions.
   Iterable<K> get keys => List<K>.unmodifiable(_entries.keys);
 
   /// Whether [key] currently has a retained entry.
+  ///
+  /// Reactive read: accessing [containsKey] inside a tracking context
+  /// subscribes to entry additions and evictions.
   bool containsKey(K key) => _entries.containsKey(key);
 
   /// Returns the existing entry for [key] without tracking dependencies or
@@ -623,7 +634,7 @@ final class LevitAsyncMap<K, T>
   void _armGraceTimer() {
     if (_closing || _graceTimer != null || _inactive.isEmpty) return;
     final head = _inactive.entries.first;
-    final remaining = head.value.expiresAt.difference(DateTime.now());
+    final remaining = head.value.expiresAt.difference(_now());
     _graceTimerKey = head.key;
     _graceTimer = Timer(
       remaining.isNegative ? Duration.zero : remaining,
@@ -635,7 +646,7 @@ final class LevitAsyncMap<K, T>
     _graceTimer = null;
     _graceTimerKey = null;
     if (_closing || _inactive.isEmpty) return;
-    final now = DateTime.now();
+    final now = _now();
     // Always retire at least the armed head; also drain any already-due peers.
     final head = _inactive.entries.first;
     _retire(head.key, head.value.entry).ignore();
@@ -653,7 +664,7 @@ final class LevitAsyncMap<K, T>
     if (!item.isActive && item._operations == 0) {
       _inactive[key] = (
         entry: item,
-        expiresAt: DateTime.now().add(gracePeriod),
+        expiresAt: _now().add(gracePeriod),
       );
       _armGraceTimer();
     }
@@ -663,11 +674,15 @@ final class LevitAsyncMap<K, T>
     }
   }
 
-  /// Whether [key] currently holds a successful result younger than [staleTime].
+  /// Whether [key] currently holds a successful result strictly younger than
+  /// [staleTime] (`now - succeededAt < staleTime`).
+  ///
+  /// Non-reactive read (uses `Lx.untracked`): does not register a reactive
+  /// dependency or start a load if [key] is absent.
   bool isFresh(K key) {
     final item = peek(key);
     if (item == null || item.isClosed) return false;
-    final frame = item._resource._state.value;
+    final frame = Lx.untracked(() => item._resource._state.value);
     if (frame.replacing ||
         frame.failure != null ||
         !frame.hasData ||
@@ -759,7 +774,9 @@ final class LevitAsyncMap<K, T>
   /// Invalidates [key]: refreshes it immediately if actively observed, or
   /// evicts it if inactive.
   ///
-  /// Returns `false` if [key] is not currently retained.
+  /// Returns `false` if [key] is not currently retained. Throws a [StateError]
+  /// if this map is closing/disposed or if called from inside a loader task
+  /// owned by this map.
   Future<bool> invalidate(K key) async {
     _open();
     final item = peek(key);
@@ -769,10 +786,24 @@ final class LevitAsyncMap<K, T>
     return true;
   }
 
-  /// Calls [invalidate] for every currently retained key.
+  /// Calls [invalidate] sequentially for a snapshot of every currently
+  /// retained key.
+  ///
+  /// Continues invalidating remaining keys if one fails, then rethrows the
+  /// first captured error with its original [StackTrace].
   Future<void> invalidateAll() async {
+    Object? firstError;
+    StackTrace? firstStack;
     for (final key in keys) {
-      await invalidate(key);
+      try {
+        await invalidate(key);
+      } catch (error, stack) {
+        firstError ??= error;
+        firstStack ??= stack;
+      }
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError, firstStack!);
     }
   }
 
@@ -802,9 +833,11 @@ final class LevitAsyncMap<K, T>
     tracked = operation.then<void>(
       (_) {},
       onError: (Object e, StackTrace s) {
-        _failures.add(
-          LevitDisposalFailure(resource: item, error: e, stackTrace: s),
-        );
+        if (_failures.length < 64) {
+          _failures.add(
+            LevitDisposalFailure(resource: item, error: e, stackTrace: s),
+          );
+        }
       },
     ).whenComplete(() => _retiring.remove(tracked));
     _retiring.add(tracked);
@@ -853,8 +886,9 @@ final class LevitAsyncMap<K, T>
         );
       }
       final pending = item._refresh;
-      if (pending != null)
+      if (pending != null) {
         await pending.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+      }
     }
     while (_retiring.isNotEmpty) {
       await Future.wait(_retiring.toList());
@@ -918,9 +952,10 @@ final class LevitAsyncMap<K, T>
 extension LevitControllerAsyncMapExtension on LevitController {
   /// Creates a [LevitAsyncMap] and registers it with [own].
   ///
-  /// When [engine] is omitted on a controller mixing in [LevitTasksMixin], the
-  /// controller's `taskEngine` is used automatically so in-flight loads drain
-  /// alongside controller tasks in `onBeforeClose`.
+  /// When [engine] is omitted on a controller mixing in [LevitTasksMixin] or
+  /// [LevitReactiveTasksMixin], the controller's `taskEngine` is used
+  /// automatically so in-flight loads drain alongside controller tasks in
+  /// `onBeforeClose`.
   LevitAsyncMap<K, T> lxAsyncMap<K, T>(
     FutureOr<T> Function(K key, LevitTaskContext context) load, {
     LevitTaskEngine? engine,
@@ -934,7 +969,11 @@ extension LevitControllerAsyncMapExtension on LevitController {
     DateTime Function()? now,
   }) {
     final resolvedEngine = engine ??
-        (this is LevitTasksMixin ? (this as LevitTasksMixin).taskEngine : null);
+        switch (this) {
+          LevitTasksMixin(:final taskEngine) => taskEngine,
+          LevitReactiveTasksMixin(:final taskEngine) => taskEngine,
+          _ => null,
+        };
     return own(
       LevitAsyncMap<K, T>(
         load,

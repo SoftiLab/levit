@@ -12,10 +12,11 @@ typedef LevitObfuscator = String Function(dynamic value);
 /// these events through a filtering and redaction pipeline and dispatches them
 /// to a [LevitTransport] for inspection or storage.
 ///
-/// Monitoring never enables auto-linking; call `Levit.enableAutoLinking()`
-/// explicitly during bootstrap. `levit_monitor` remains independent of
-/// `levit_dart` — bridge task events through [emitCustomEvent] in the
-/// application composition layer.
+/// Auto-linking is enabled by default in `levit_dart_core`; attaching
+/// monitoring preserves the application's auto-linking preference (including
+/// an explicit `Levit.disableAutoLinking()` opt-out). `levit_monitor` remains
+/// independent of `levit_dart` — bridge task events through [emitCustomEvent]
+/// in the application composition layer.
 ///
 /// {@category Middleware & Monitoring}
 class LevitMonitor {
@@ -87,6 +88,7 @@ class LevitMonitor {
 
   /// Emits a diagnostic log event to the monitoring pipeline.
   ///
+  /// Silently no-ops when detached or when [level] is below [logLevel].
   /// The [data] parameter can be a simple message string or a structured,
   /// JSON-serializable object. Set [sensitive] to `true` to redact payload and
   /// error details before buffering and export.
@@ -113,9 +115,11 @@ class LevitMonitor {
 
   /// Emits a dependency-neutral structured custom event.
   ///
-  /// Optional packages should translate their own event types at the
-  /// application boundary and call this method instead of adding dependencies
-  /// to `levit_monitor`.
+  /// Silently no-ops when detached (validation of [namespace] and [name]
+  /// runs only while attached, throwing [ArgumentError] if either is empty or
+  /// whitespace-only). Optional packages should translate their own event
+  /// types at the application boundary and call this method instead of adding
+  /// dependencies to `levit_monitor`.
   static void emitCustomEvent({
     required String namespace,
     required String name,
@@ -244,12 +248,16 @@ class LevitMonitor {
 
   /// Bootstraps the monitoring system and attaches it to the application.
   ///
-  /// Detaches any previously attached monitor before installing the new one.
-  /// By default, uses a [LevitConsoleTransport] that writes formatted events to
-  /// the console.
+  /// Operations across [attach], [detach], and [flush] are serialized in FIFO
+  /// order. Parameters (`maxPendingEvents >= 1`, `historyCapacity >= 0`) are
+  /// validated *before* detaching any existing monitor (throwing [RangeError]
+  /// without disturbing the current monitor). If detaching the prior monitor
+  /// fails with [LevitMonitorException], the new monitor is not attached and
+  /// the prior monitor remains detached.
   ///
-  /// Monitoring does not enable auto-linking; call `Levit.enableAutoLinking()`
-  /// explicitly during application startup.
+  /// By default, uses a [LevitConsoleTransport] that writes formatted events to
+  /// the console. Preserves the application's auto-linking preference
+  /// (including an explicit `Levit.disableAutoLinking()` opt-out).
   ///
   /// * [transport]: A single destination for monitor events.
   /// * [transports]: A list of destinations for monitor events. Combined with
@@ -272,7 +280,6 @@ class LevitMonitor {
     bool enableWorkerStatistics = false,
   }) =>
       _serialize(() async {
-        await _detachNow();
         final all = [if (transport != null) transport, ...?transports];
         final sink = all.isEmpty
             ? LevitConsoleTransport()
@@ -285,6 +292,7 @@ class LevitMonitor {
           historyCapacity: historyCapacity,
           maxPendingEvents: maxPendingEvents,
         );
+        await _detachNow();
         _previousWorkerMonitoring = Lx.enableWatchMonitoring;
         if (enableWorkerStatistics) Lx.enableWatchMonitoring = true;
         _middleware = middleware;
@@ -306,7 +314,12 @@ class LevitMonitor {
     }
   }
 
-  /// Completes only after admitted events and transport cleanup finish.
+  /// Detaches the active monitor, restoring [Lx.enableWatchMonitoring] and
+  /// completing only after admitted events and transport cleanup finish.
+  ///
+  /// Idempotent (no-ops when already detached) and serialized in FIFO order
+  /// with [attach] and [flush]. Throws [LevitMonitorException] if transport
+  /// delivery or close errors occurred.
   static Future<void> detach() => _serialize(_detachNow);
 
   /// Waits for attachment/replacement and all admitted event delivery.

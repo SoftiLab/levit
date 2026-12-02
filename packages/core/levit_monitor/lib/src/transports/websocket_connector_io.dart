@@ -3,9 +3,10 @@ import 'dart:io';
 
 import 'websocket_connection.dart';
 
-/// Opens a WebSocket connection using `dart:io`.
-LevitWebSocketConnection connectWebSocket(Uri uri) =>
-    _IoWebSocketConnection(uri);
+/// Opens a WebSocket connection using `dart:io`, passing [token] via
+/// `Authorization: Bearer` header rather than URL query parameters.
+LevitWebSocketConnection connectWebSocket(Uri uri, {String? token}) =>
+    _IoWebSocketConnection(uri, token: token);
 
 final class _IoWebSocketConnection implements LevitWebSocketConnection {
   final StreamController<Object?> _incoming = StreamController<Object?>();
@@ -14,13 +15,17 @@ final class _IoWebSocketConnection implements LevitWebSocketConnection {
   StreamSubscription<dynamic>? _subscription;
   bool _closed = false;
 
-  _IoWebSocketConnection(Uri uri) {
-    unawaited(_connect(uri));
+  _IoWebSocketConnection(Uri uri, {String? token}) {
+    _ready.future.ignore();
+    unawaited(_connect(uri, token: token));
   }
 
-  Future<void> _connect(Uri uri) async {
+  Future<void> _connect(Uri uri, {String? token}) async {
     try {
-      final socket = await WebSocket.connect(uri.toString());
+      final headers = (token != null && token.isNotEmpty)
+          ? <String, dynamic>{'Authorization': 'Bearer $token'}
+          : null;
+      final socket = await WebSocket.connect(uri.toString(), headers: headers);
       if (_closed) {
         await socket.close();
         return;
@@ -64,6 +69,11 @@ final class _IoWebSocketConnection implements LevitWebSocketConnection {
   Future<void> close([int? code, String? reason]) async {
     if (_closed) return;
     _closed = true;
+    if (!_ready.isCompleted) {
+      _ready.completeError(
+        StateError('WebSocket connection closed before ready.'),
+      );
+    }
     await _subscription?.cancel();
     await _socket?.close(code, reason);
     if (!_incoming.isClosed) {

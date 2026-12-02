@@ -37,10 +37,17 @@ abstract final class LevitDevToolsProtocol {
   static const String getSnapshotExtension = 'ext.levit.getSnapshot';
 
   /// VM Service extension returning filtered [LevitMonitor.history] envelopes.
+  ///
+  /// Accepts optional query parameters: `limit` (`1..2000`, default `200`),
+  /// `category`, `type`, and `sinceSeq` (returns envelopes with `seq > sinceSeq`).
   static const String getHistoryExtension = 'ext.levit.getHistory';
 
   /// VM Service extension returning deterministic [LevitSnapshotDiagnostics]
   /// findings for the active runtime snapshot.
+  ///
+  /// Accepts optional `highListenerThreshold` (`1..100000`, defaulting to
+  /// [LevitSnapshotDiagnostics.defaultHighListenerThreshold]). Returns a
+  /// `ServiceExtensionResponse.error` if snapshot reconstruction fails.
   static const String getDiagnosticsExtension = 'ext.levit.getDiagnostics';
 }
 
@@ -72,6 +79,15 @@ class LevitVmServiceTransport extends LevitTransport {
 
   /// Creates a VM Service transport and registers the read-only `ext.levit.*`
   /// service extensions (idempotently per isolate).
+  ///
+  /// Constructing a new instance replaces the isolate's active VM Service
+  /// transport target. [maxRecentErrors] defaults to `50` and throws a
+  /// [RangeError] if `< 1`.
+  ///
+  /// On each [send], events arriving after [close] or throwing in `postEvent`
+  /// increment [droppedEvents] without propagating errors. Receiving a
+  /// `reactive_metadata` or `snapshot` envelope with `isSensitive: true`
+  /// retroactively obfuscates matching entries in [recentErrors].
   ///
   /// Supply custom [postEvent], [registerExtension], [readSnapshot],
   /// [readHistory], or [readDroppedEvents] hooks only for testing.
@@ -110,6 +126,19 @@ class LevitVmServiceTransport extends LevitTransport {
       return;
     }
     final envelope = event.freeze().envelope;
+    if (envelope.type == 'reactive_metadata' &&
+        envelope.data['isSensitive'] == true) {
+      _scrubRecentErrorsFor(envelope.data['reactiveId']);
+    } else if (envelope.type == 'snapshot') {
+      final state = envelope.data['state'];
+      if (state is Map && state['variables'] is List) {
+        for (final variable in state['variables'] as List) {
+          if (variable is Map && variable['isSensitive'] == true) {
+            _scrubRecentErrorsFor(variable['id']);
+          }
+        }
+      }
+    }
     final errorSummary = LevitSnapshotDiagnostics.extractErrorSummary(envelope);
     if (errorSummary != null) {
       if (_recentErrors.length == maxRecentErrors) {
@@ -122,6 +151,22 @@ class LevitVmServiceTransport extends LevitTransport {
     } catch (_) {
       _droppedEvents++;
     }
+  }
+
+  void _scrubRecentErrorsFor(Object? reactiveId) {
+    if (reactiveId == null || _recentErrors.isEmpty) return;
+    final idStr = reactiveId.toString();
+    final updated = _recentErrors.map((entry) {
+      if (entry['reactiveId']?.toString() != idStr) return entry;
+      return <String, dynamic>{
+        ...entry,
+        if (entry.containsKey('error'))
+          'error': LevitMonitor.obfuscate(entry['error']),
+      };
+    }).toList(growable: false);
+    _recentErrors
+      ..clear()
+      ..addAll(updated);
   }
 
   @override
@@ -257,31 +302,38 @@ class LevitVmServiceTransport extends LevitTransport {
             LevitSnapshotDiagnostics.defaultHighListenerThreshold)
         .clamp(1, 100000);
 
-    final rebuilt = LevitStateSnapshot();
-    rebuilt.applyEnvelope(
-      LevitEventEnvelope({
-        'sessionId': 'devtools',
-        'seq': 0,
-        'timestamp': DateTime.now().toUtc().toIso8601String(),
-        'type': 'snapshot',
-        'category': 'system',
-        'state': rawSnapshot,
-      }),
-    );
+    try {
+      final rebuilt = LevitStateSnapshot();
+      rebuilt.applyEnvelope(
+        LevitEventEnvelope({
+          'sessionId': 'devtools',
+          'seq': 0,
+          'timestamp': DateTime.now().toUtc().toIso8601String(),
+          'type': 'snapshot',
+          'category': 'system',
+          'state': rawSnapshot,
+        }),
+      );
 
-    final findings = LevitSnapshotDiagnostics.analyze(
-      rebuilt,
-      recentErrors: active.recentErrors,
-      highListenerThreshold: threshold,
-    );
+      final findings = LevitSnapshotDiagnostics.analyze(
+        rebuilt,
+        recentErrors: active.recentErrors,
+        highListenerThreshold: threshold,
+      );
 
-    return developer.ServiceExtensionResponse.result(
-      jsonEncode({
-        'attached': true,
-        'protocolVersion': LevitDevToolsProtocol.protocolVersion,
-        'findings': findings.map((f) => f.toJson()).toList(),
-      }),
-    );
+      return developer.ServiceExtensionResponse.result(
+        jsonEncode({
+          'attached': true,
+          'protocolVersion': LevitDevToolsProtocol.protocolVersion,
+          'findings': findings.map((f) => f.toJson()).toList(),
+        }),
+      );
+    } catch (error) {
+      return developer.ServiceExtensionResponse.error(
+        developer.ServiceExtensionResponse.extensionError,
+        '$error',
+      );
+    }
   }
 }
 
@@ -300,6 +352,23 @@ abstract final class LevitDevTools {
   ///
   /// Automatically a no-op in release builds (`dart.vm.product == true`) unless
   /// [allowInRelease] is explicitly set to `true`.
+  ///
+  /// Parameters:
+  /// - [historyCapacity]: Retained event ring capacity (defaults to `500`).
+  /// - [maxPendingEvents]: Bounded delivery queue depth (defaults to `1024`).
+  /// - [maxRecentErrors]: Bounded error ring size for DevTools diagnostics
+  ///   (defaults to `50`; throws [RangeError] if `< 1`).
+  /// - [includeStackTrace]: Whether reactive error envelopes include stack
+  ///   traces (defaults to `false`).
+  /// - [enableWorkerStatistics]: Opt-in worker firing counters (defaults to
+  ///   `false`).
+  /// - [extraTransports]: Additional transports attached alongside DevTools
+  ///   (for example `LevitWebSocketTransport` for `levit_mcp`).
+  /// - [allowInRelease]: Permits attaching in release (`dart.vm.product`)
+  ///   builds when explicitly `true` (defaults to `false`).
+  ///
+  /// If [LevitMonitor.attach] throws, the newly created
+  /// [LevitVmServiceTransport] is closed before rethrowing.
   static Future<void> attach({
     int historyCapacity = 500,
     int maxPendingEvents = 1024,
@@ -313,15 +382,21 @@ abstract final class LevitDevTools {
       return;
     }
     final transport = LevitVmServiceTransport(maxRecentErrors: maxRecentErrors);
-    await LevitMonitor.attach(
-      transports: [transport, ...extraTransports],
-      historyCapacity: historyCapacity,
-      maxPendingEvents: maxPendingEvents,
-      includeStackTrace: includeStackTrace,
-      enableWorkerStatistics: enableWorkerStatistics,
-    );
+    try {
+      await LevitMonitor.attach(
+        transports: [transport, ...extraTransports],
+        historyCapacity: historyCapacity,
+        maxPendingEvents: maxPendingEvents,
+        includeStackTrace: includeStackTrace,
+        enableWorkerStatistics: enableWorkerStatistics,
+      );
+    } catch (_) {
+      await transport.close();
+      rethrow;
+    }
   }
 
-  /// Detaches [LevitMonitor] and closes the active DevTools transport.
+  /// Detaches [LevitMonitor] and closes all attached transports (including the
+  /// active DevTools transport and any `extraTransports`).
   static Future<void> detach() => LevitMonitor.detach();
 }

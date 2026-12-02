@@ -80,13 +80,21 @@ abstract class LevitRef {
     Object? tag,
   });
 
-  /// Registers [callback] to run when the store instance is disposed.
+  /// Registers [callback] to run in LIFO order alongside [own]ed resources
+  /// when the store instance is disposed.
+  ///
+  /// Throws a [StateError] if called after closing has begun.
   void onDispose(FutureOr<void> Function() callback);
 
-  /// Registers [object] for automatic cleanup when the store closes.
+  /// Registers [object] for automatic LIFO cleanup when the store closes.
+  ///
+  /// Follows the exact same adapter precedence, duplicate/`null` semantics,
+  /// and [StateError]/[ArgumentError] rules as [LevitController.own].
   T own<T>(T object, {FutureOr<void> Function(T object)? dispose});
 
   /// Creates a synchronous [LxComputed] and registers it with [own].
+  ///
+  /// Forwards [equals], [staticDeps], [eager], and [name] to [LxComputed.new].
   LxComputed<T> lxComputed<T>(
     T Function() compute, {
     bool Function(T previous, T current)? equals,
@@ -96,6 +104,9 @@ abstract class LevitRef {
   });
 
   /// Creates an asynchronous [LxAsyncComputed] and registers it with [own].
+  ///
+  /// Forwards [equals], [showWaiting], [staticDeps], [initial], [name], and
+  /// [concurrency] to [LxAsyncComputed.new].
   LxAsyncComputed<T> lxAsyncComputed<T>(
     Future<T> Function() compute, {
     bool Function(T previous, T current)? equals,
@@ -107,6 +118,9 @@ abstract class LevitRef {
   });
 
   /// Creates a deferred [LxStream] and registers it with [own].
+  ///
+  /// Forwards [initial] and [completionPolicy] to [LxStream.defer] and assigns
+  /// optional [name].
   LxStream<T> lxStream<T>(
     Stream<T> Function() factory, {
     T? initial,
@@ -115,6 +129,8 @@ abstract class LevitRef {
   });
 
   /// Creates an [LxFuture] and registers it with [own].
+  ///
+  /// Forwards [initial] to [LxFuture.new] and assigns optional [name].
   LxFuture<T> lxFuture<T>(
     Future<T> future, {
     T? initial,
@@ -131,6 +147,16 @@ abstract class LevitRef {
 /// Builders run once per successful scope/tag initialization, so return
 /// reactive objects for state that changes and register owned resources with
 /// `ref.own(...)`.
+///
+/// **Failure & cycle semantics:**
+/// - Cyclic store dependencies (a store resolving itself directly or
+///   transitively during its builder) throw a [StateError].
+/// - If a synchronous builder throws, any resources already registered via
+///   `ref.own` / `ref.onDispose` (and auto-linked reactives) are disposed in
+///   reverse order and the failed registration is removed so subsequent
+///   lookups retry cleanly. (Contrast with [LevitAsyncStore], where an
+///   asynchronously rejected `Future<T>` remains cached until `delete` or scope
+///   disposal.)
 ///
 /// ```dart
 /// final counterStore = LevitStore<LxInt>((ref) {
@@ -151,7 +177,8 @@ class LevitStore<T> {
   /// Creates a scoped store definition from the given builder function.
   ///
   /// The builder runs once per scope/tag instance on first successful
-  /// resolution; if it throws synchronously, subsequent resolutions retry it.
+  /// resolution; if it throws synchronously, partially owned resources are
+  /// disposed and subsequent resolutions retry it.
   LevitStore(this._builder, {this.name});
 
   late final _LevitStoreKey _defaultKey =
@@ -161,8 +188,8 @@ class LevitStore<T> {
   ///
   /// Override builders follow the same ownership rules as ordinary store
   /// builders. Installing the returned [LevitOverride] throws a [StateError] if
-  /// this store (for the matching [tag]) has already been resolved locally in
-  /// the target scope.
+  /// this store (for the matching [tag]) is already registered (for example via
+  /// an earlier override) or resolved locally in the target scope.
   LevitOverride overrideWith(T Function(LevitRef ref) builder, {Object? tag}) {
     Levit._ensureDefaultAutoLinking();
     final key =
@@ -180,7 +207,8 @@ class LevitStore<T> {
   /// Creates an asynchronous store definition from [builder].
   ///
   /// Returns a [LevitAsyncStore] typed over `T` (rather than `Future<T>`) for
-  /// async lookup and widget APIs such as `findAsyncStore` and `LAsyncView.store`.
+  /// async lookup and widget APIs such as
+  /// [LevitScopeStoreOverrides.findAsyncStore] and `LAsyncView.store`.
   static LevitAsyncStore<T> async<T>(
     Future<T> Function(LevitRef ref) builder, {
     String? name,
@@ -190,27 +218,43 @@ class LevitStore<T> {
 
   /// Finds or creates the store instance within [scope].
   ///
-  /// Uses optional [tag] to isolate independent instances of the same store definition.
-  /// With [localOnly], reuse or create only in [scope] without inheriting from ancestors.
+  /// Uses optional [tag] to isolate independent instances of the same store
+  /// definition. With [localOnly], reuses or creates only in [scope] without
+  /// inheriting from ancestors.
   ///
-  /// Throws any error thrown while building the store value.
+  /// Throws a [StateError] on circular store dependencies, or rethrows any
+  /// error thrown while building the store value (after cleaning up partially
+  /// owned resources).
   T findIn(LevitScope scope, {Object? tag, bool localOnly = false}) {
     Levit._ensureDefaultAutoLinking();
     final instanceKey =
         tag != null ? _LevitStoreKey(this, tag, name: name) : _defaultKey;
 
-    final instance = (localOnly &&
-                !scope.isRegisteredLocally<_LevitStoreInstance>(
-                  tag: instanceKey,
-                )
-            ? null
-            : scope.findOrNull<_LevitStoreInstance>(tag: instanceKey)) ??
+    final existing = localOnly &&
+            !scope.isRegisteredLocally<_LevitStoreInstance>(
+              tag: instanceKey,
+            )
+        ? null
+        : scope.findOrNull<_LevitStoreInstance>(tag: instanceKey);
+    final created = existing == null;
+    final instance = existing ??
         scope.put<_LevitStoreInstance>(
           () => _LevitStoreInstance(_builder),
           tag: instanceKey,
         );
 
-    return instance.value as T;
+    try {
+      return instance.value as T;
+    } catch (_) {
+      if (created && !instance._builderRun && !instance._isBuilding) {
+        unawaited(
+          scope
+              .delete<_LevitStoreInstance>(tag: instanceKey, force: true)
+              .catchError((Object _, StackTrace __) => false),
+        );
+      }
+      rethrow;
+    }
   }
 
   /// Deletes the store instance from [scope].
@@ -267,8 +311,17 @@ class LevitStore<T> {
 /// A specialized store recipe for asynchronous initialization.
 ///
 /// Carries the resolved value type `T` directly (rather than `Future<T>`) so
-/// async APIs such as `findAsyncStore`, `overrideAsyncStore`, and async view
-/// widgets can expose `T` cleanly while resolving via `Future<T>`.
+/// async APIs such as [LevitScopeStoreOverrides.findAsyncStore],
+/// [LevitScopeStoreOverrides.overrideAsyncStore], and async view widgets can
+/// expose `T` cleanly while resolving via `Future<T>`.
+///
+/// **Failure & cycle semantics:**
+/// - Cyclic store dependencies throw a [StateError].
+/// - If the builder throws synchronously before returning a `Future<T>`,
+///   partially owned resources are disposed and the next lookup retries.
+/// - If the returned `Future<T>` rejects asynchronously, captured reactives
+///   are disposed, **but the rejected `Future<T>` remains cached** in the
+///   scope until [delete] / [deleteIn] or scope disposal.
 ///
 /// ```dart
 /// final configStore = LevitStore.async<AppConfig>((ref) async {
@@ -293,6 +346,10 @@ class LevitAsyncStore<T> {
       : _inner = LevitStore<Future<T>>(builder, name: name);
 
   /// Provides an asynchronous replacement in the receiving scope.
+  ///
+  /// Installing the returned [LevitOverride] throws a [StateError] if this
+  /// store (for the matching [tag]) is already registered (e.g. via a prior
+  /// override) or resolved locally in the target scope.
   LevitOverride overrideWith(
     Future<T> Function(LevitRef ref) builder, {
     Object? tag,
@@ -349,37 +406,68 @@ class _LevitStoreInstance extends LevitController implements LevitRef {
 
   dynamic _value;
   bool _builderRun = false;
+  bool _isBuilding = false;
 
   _LevitStoreInstance(this._builder);
 
   @override
   LevitScope get scope => super.scope!;
 
+  void _releaseFailedBuildOwned() {
+    final owned = _ownedResourcesStorage;
+    if (owned == null || owned.isEmpty) return;
+    final items = owned.toList(growable: false).reversed;
+    final disposers = _disposers;
+    owned.clear();
+    _disposers = null;
+    for (final item in items) {
+      final custom = disposers?[item];
+      try {
+        final result =
+            custom != null ? custom() : Levit._levitDisposeItem(item);
+        if (result is Future) {
+          unawaited(result.catchError((Object _, StackTrace __) {}));
+        }
+      } catch (_) {}
+    }
+  }
+
   dynamic get value {
     if (!_builderRun) {
-      // Capture builder-created reactives so store-owned state is auto-disposed.
-      // `_builderRun` stays false on failure, allowing a retry on next read.
-      _value = _AutoLinkScope.runCaptured(
-        () => _runInitialization(() => _builder(this)),
-        (captured, _) {
-          for (final reactive in captured) {
-            _adoptCaptured(reactive);
-          }
-        },
-        ownerId: ownerPath,
-        onSettled: _trackCapturedInitialization,
-      );
-      if (_value is Future && !scope.isClosing && !scope.isDisposed) {
-        unawaited(
-          scope.trackInitialization(
-            (_value as Future).then<void>(
-              (_) {},
-              onError: (Object _, StackTrace __) {},
-            ),
-          ),
-        );
+      if (_isBuilding) {
+        throw StateError('Circular LevitStore dependency detected.');
       }
-      _builderRun = true;
+      _isBuilding = true;
+      try {
+        // Capture builder-created reactives so store-owned state is auto-disposed.
+        // `_builderRun` stays false on failure, allowing a retry on next read.
+        _value = _AutoLinkScope.runCaptured(
+          () => _runInitialization(() => _builder(this)),
+          (captured, _) {
+            for (final reactive in captured) {
+              _adoptCaptured(reactive);
+            }
+          },
+          ownerId: ownerPath,
+          onSettled: _trackCapturedInitialization,
+        );
+        if (_value is Future && !scope.isClosing && !scope.isDisposed) {
+          unawaited(
+            scope.trackInitialization(
+              (_value as Future).then<void>(
+                (_) {},
+                onError: (Object _, StackTrace __) {},
+              ),
+            ),
+          );
+        }
+        _builderRun = true;
+      } catch (_) {
+        _releaseFailedBuildOwned();
+        rethrow;
+      } finally {
+        _isBuilding = false;
+      }
     }
     return _value;
   }
@@ -463,8 +551,8 @@ class _LevitStoreInstance extends LevitController implements LevitRef {
 abstract interface class LevitOverride {
   /// Installs this override into [scope].
   ///
-  /// Throws a [StateError] if the target store has already been resolved
-  /// locally in [scope].
+  /// Throws a [StateError] if the target store is already registered (for
+  /// example via a prior override) or resolved locally in [scope].
   void installIn(LevitScope scope);
 }
 
@@ -492,8 +580,9 @@ final class _LevitStoreOverride<T> implements LevitOverride {
 extension LevitScopeStoreOverrides on LevitScope {
   /// Installs every override in [overrides] into this scope in iteration order.
   ///
-  /// Throws a [StateError] if any overridden store has already been resolved
-  /// locally in this scope.
+  /// Throws a [StateError] if any overridden store is already registered
+  /// (including duplicate overrides in [overrides]) or resolved locally in
+  /// this scope.
   void applyOverrides(Iterable<LevitOverride> overrides) {
     for (final override in overrides) {
       override.installIn(this);
@@ -521,8 +610,8 @@ extension LevitScopeStoreOverrides on LevitScope {
   /// Overrides [store] locally in this scope with [builder] (optionally scoped
   /// to [tag]).
   ///
-  /// Must be called before [store] is first resolved locally in this scope;
-  /// otherwise throws a [StateError].
+  /// Must be called before [store] is registered or resolved locally in this
+  /// scope; otherwise throws a [StateError].
   void overrideStore<T>(
     LevitStore<T> store,
     T Function(LevitRef) builder, {
@@ -533,8 +622,8 @@ extension LevitScopeStoreOverrides on LevitScope {
   /// Overrides async [store] locally in this scope with [builder] (optionally
   /// scoped to [tag]).
   ///
-  /// Must be called before [store] is first resolved locally in this scope;
-  /// otherwise throws a [StateError].
+  /// Must be called before [store] is registered or resolved locally in this
+  /// scope; otherwise throws a [StateError].
   void overrideAsyncStore<T>(
     LevitAsyncStore<T> store,
     Future<T> Function(LevitRef) builder, {

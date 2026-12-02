@@ -1,12 +1,23 @@
 dartdoc:
   showUndocumentedCategories: true
+  errors:
+    - broken-link
+    - unresolved-doc-reference
+    - ambiguous-reexport
+    - missing-code-block-language
+    - unknown-directive
+  linkToSource:
+    root: '.'
+    uriTemplate: 'https://github.com/softilab/levit/blob/main/packages/tools/levit_mcp/%f%#L%l%'
   categories:
     "Server & Configuration": {}
     "Relay & Security": {}
     "Session & Diagnostics": {}
     "MCP Protocol": {}
+    "SPI": {}
   categoryOrder:
     - "Server & Configuration"
     - "Relay & Security"
     - "Session & Diagnostics"
     - "MCP Protocol"
+    - "SPI"

@@ -27,7 +27,11 @@ part of 'rules.dart';
 /// );
 /// ```
 ///
-/// Suppress with `// ignore: levit_lints/avoid_redundant_outer_lwatch`.
+/// **Behavior & limits:** Inspects `builder` callbacks and `buildView`
+/// overrides on Levit auto-watch views, reporting only when every direct return
+/// expression constructs an `LWatch` and `autoWatch` is not disabled in
+/// arguments or constructor super-initializers. Suppress with
+/// `// ignore: levit_lints/avoid_redundant_outer_lwatch`.
 ///
 /// {@category Flutter Rules}
 class AvoidRedundantOuterLWatch extends AnalysisRule {
@@ -77,10 +81,7 @@ class _RedundantOuterLWatchVisitor extends SimpleAstVisitor<void> {
 
     final builder = _namedArgumentValue(node.argumentList, 'builder');
     if (builder is! FunctionExpression) return;
-    final returned = _singleReturnedExpression(builder.body);
-    if (returned != null && _isLWatchCreation(returned)) {
-      rule.reportAtNode(_unwrapParentheses(returned));
-    }
+    _reportIfAllReturnsAreLWatch(builder.body);
   }
 
   @override
@@ -90,9 +91,15 @@ class _RedundantOuterLWatchVisitor extends SimpleAstVisitor<void> {
     if (owner == null || !_isLevitAutoWatchViewType(owner.thisType)) return;
     if (_classDisablesAutoWatch(node)) return;
 
-    final returned = _singleReturnedExpression(node.body);
-    if (returned != null && _isLWatchCreation(returned)) {
-      rule.reportAtNode(_unwrapParentheses(returned));
+    _reportIfAllReturnsAreLWatch(node.body);
+  }
+
+  void _reportIfAllReturnsAreLWatch(FunctionBody body) {
+    final returns = _directReturnedExpressions(body);
+    if (returns.isNotEmpty && returns.every(_isLWatchCreation)) {
+      for (final returned in returns) {
+        rule.reportAtNode(_unwrapParentheses(returned));
+      }
     }
   }
 
@@ -157,7 +164,12 @@ class _RedundantOuterLWatchVisitor extends SimpleAstVisitor<void> {
 /// );
 /// ```
 ///
-/// Suppress with `// ignore: levit_lints/avoid_unscoped_overlay`.
+/// **Behavior & limits:** Triggers only inside Flutter `Widget`/`State` classes
+/// within libraries importing `levit_flutter` or `levit_flutter_core`. Checks
+/// for `LScope.capture` inside the `builder` argument or a local variable
+/// directly returned by `builder`; helper functions outside the enclosing block
+/// are not traced. Suppress with
+/// `// ignore: levit_lints/avoid_unscoped_overlay`.
 ///
 /// {@category Flutter Rules}
 class AvoidUnscopedOverlay extends AnalysisRule {
@@ -228,6 +240,19 @@ class _UnscopedOverlayVisitor extends SimpleAstVisitor<void> {
         }
       }
     }
+    final library = root.declaredFragment?.element;
+    if (library != null) {
+      for (final fragment in library.fragments) {
+        for (final import in fragment.libraryImports) {
+          final uri = import.importedLibrary?.uri.toString();
+          if (uri != null &&
+              (uri.startsWith('package:levit_flutter/') ||
+                  uri.startsWith('package:levit_flutter_core/'))) {
+            return true;
+          }
+        }
+      }
+    }
     return false;
   }
 
@@ -236,7 +261,36 @@ class _UnscopedOverlayVisitor extends SimpleAstVisitor<void> {
     if (builder == null) return false;
     final visitor = _ScopeCaptureCallVisitor();
     builder.accept(visitor);
-    return visitor.found;
+    if (visitor.found) return true;
+    final unwrapped = _unwrapParentheses(builder);
+    if (unwrapped is! FunctionExpression) return false;
+    final rawReturned = _singleReturnedExpression(unwrapped.body);
+    if (rawReturned == null) return false;
+    final returned = _unwrapParentheses(rawReturned);
+    if (returned is! SimpleIdentifier) return false;
+    final targetElement = returned.element;
+    if (targetElement == null) return false;
+    AstNode? current = node.parent;
+    while (current != null) {
+      if (current is Block) {
+        for (final statement in current.statements) {
+          if (statement is VariableDeclarationStatement) {
+            for (final variable in statement.variables.variables) {
+              if (variable.declaredFragment?.element == targetElement) {
+                final init = variable.initializer;
+                if (init != null) {
+                  final initVisitor = _ScopeCaptureCallVisitor();
+                  init.accept(initVisitor);
+                  return initVisitor.found;
+                }
+              }
+            }
+          }
+        }
+      }
+      current = current.parent;
+    }
+    return false;
   }
 }
 
@@ -258,6 +312,7 @@ class _ScopeCaptureCallVisitor extends RecursiveAstVisitor<void> {
     return member?.enclosingElement?.name == 'LScope' &&
         uri != null &&
         uri.scheme == 'package' &&
+        uri.pathSegments.isNotEmpty &&
         const {
           'levit_flutter_core',
           'levit_flutter',
@@ -292,6 +347,7 @@ bool _isLevitAutoWatchViewType(DartType? type) {
   for (final candidate in [type, ...type.element.allSupertypes]) {
     final uri = candidate.element.library.uri;
     if (uri.scheme == 'package' &&
+        uri.pathSegments.isNotEmpty &&
         const {
           'levit_flutter_core',
           'levit_flutter',
@@ -315,8 +371,39 @@ bool _isLWatchCreation(Expression expression) {
   final uri = type.element.library.uri;
   return type.element.name == 'LWatch' &&
       uri.scheme == 'package' &&
+      uri.pathSegments.isNotEmpty &&
       const {
         'levit_flutter_core',
         'levit_flutter',
       }.contains(uri.pathSegments.first);
+}
+
+List<Expression> _directReturnedExpressions(FunctionBody body) {
+  if (body is ExpressionFunctionBody) return [body.expression];
+  if (body is! BlockFunctionBody) return const [];
+  final collector = _DirectReturnCollector();
+  body.block.accept(collector);
+  return collector.expressions;
+}
+
+class _DirectReturnCollector extends RecursiveAstVisitor<void> {
+  final List<Expression> expressions = [];
+
+  @override
+  void visitReturnStatement(ReturnStatement node) {
+    final expression = node.expression;
+    if (expression != null) {
+      expressions.add(expression);
+    }
+  }
+
+  @override
+  void visitFunctionExpression(FunctionExpression node) {
+    // Do not descend into nested closures or callbacks.
+  }
+
+  @override
+  void visitFunctionDeclaration(FunctionDeclaration node) {
+    // Do not descend into nested local functions.
+  }
 }

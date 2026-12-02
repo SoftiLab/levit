@@ -13,7 +13,8 @@ export 'package:levit_monitor/spi.dart'
 ///
 /// {@category Session & Diagnostics}
 abstract final class LevitRuntimeDiagnostics {
-  /// Default threshold above which a reactive's listener count triggers a warning.
+  /// Default threshold at or above which (`>=`) a reactive's listener count
+  /// triggers a warning.
   static const int defaultHighListenerThreshold =
       LevitSnapshotDiagnostics.defaultHighListenerThreshold;
 

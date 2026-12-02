@@ -41,8 +41,11 @@ class LevitMultiTransport extends LevitTransport {
   }
 
   @override
-  Future<void> send(LevitMonitorEvent event) =>
-      _all((transport) => transport.send(event.freeze()));
+  Future<void> send(LevitMonitorEvent event) {
+    final frozen = event.freeze();
+    return _all((transport) => transport.send(frozen));
+  }
+
   @override
   Future<void> flush() => _all((transport) => transport.flush());
   @override
@@ -63,17 +66,28 @@ class LevitMultiTransport extends LevitTransport {
       }
     }
 
+    void onError(Object error, StackTrace stack) {
+      if (!controller.isClosed) {
+        controller.addError(error, stack);
+      }
+    }
+
     controller.onListen = () {
       for (final transport in transports) {
-        subscriptions.add(transport.onConnect.listen(onData));
+        subscriptions.add(
+          transport.onConnect.listen(onData, onError: onError),
+        );
       }
     };
 
     controller.onCancel = () async {
-      for (final sub in subscriptions) {
-        await sub.cancel();
-      }
+      final snapshot = List<StreamSubscription>.of(subscriptions);
       subscriptions.clear();
+      for (final sub in snapshot) {
+        try {
+          await sub.cancel();
+        } catch (_) {}
+      }
     };
 
     return controller.stream;

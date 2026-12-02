@@ -163,6 +163,8 @@ class _LevitReactiveCore {
 
   static bool _fastRead = true;
   static bool _fastNotify = true;
+  static int _directNotifyDepth = 0;
+  static const int _maxDirectNotifyDepth = 64;
 
   static void _updateFastRead() {
     _fastRead = _proxy == null && _asyncTrackerDepth == 0;
@@ -408,7 +410,19 @@ abstract interface class LxReactive<T> implements LxReadable<T> {
 
   /// Permanently closes the reactive object and releases all internal resources.
   ///
-  /// After calling [close], the object should no longer be used.
+  /// Closing immediately stops further notifications and async admission,
+  /// drains pending async work and subscriptions, and aggregates cleanup
+  /// failures into [LxCleanupException].
+  ///
+  /// Post-close behavior by type:
+  /// - [LxVar]: writes (`value =`, `mutate`, `updateValue`, `refresh`) silently
+  ///   no-op while reading `value` returns the last stored value; `bind` throws
+  ///   [StateError].
+  /// - [LxList], [LxMap], [LxSet]: mutations skip notifications while still
+  ///   modifying the underlying backing collection; borrowed entries
+  ///   ([LxListEntry], [LxMapEntry]) throw [StateError] on access or listen.
+  /// - [LxStream], [LxFuture]: `restart`/`restartDeferred` and `valueStream`
+  ///   throw [StateError].
   Future<void> close();
 
   /// An optional descriptive name for debugging and profiling.
@@ -432,10 +446,10 @@ abstract interface class LxReactive<T> implements LxReadable<T> {
   set isSensitive(bool value);
 }
 
-/// An observer interface used to automatically track reactive dependencies.
+/// Advanced SPI observer interface used to automatically track reactive
+/// dependencies (`package:levit_reactive/spi.dart`).
 ///
-/// [LevitReactiveObserver] is implemented by components that need to respond
-/// to changes in reactive state without manual subscription management.
+/// Intended for framework and widget integrations rather than application code.
 ///
 /// {@category SPI}
 abstract class LevitReactiveObserver {
@@ -446,7 +460,8 @@ abstract class LevitReactiveObserver {
   void addReactive(LxReactive reactive) {}
 }
 
-/// Optional SPI interface for observers that canonicalize reactive reads.
+/// Advanced optional SPI interface for observers that canonicalize reactive
+/// reads (`package:levit_reactive/spi.dart`).
 ///
 /// {@category SPI}
 abstract interface class LevitReactiveReadResolver {
@@ -454,12 +469,13 @@ abstract interface class LevitReactiveReadResolver {
   LxReactive resolveReactiveRead(LxReactive reactive);
 }
 
-/// A low-latency notifier for synchronous reactive updates.
+/// Advanced SPI low-latency notifier for synchronous reactive updates
+/// (`package:levit_reactive/spi.dart`).
 ///
-/// [LevitReactiveNotifier] is the high-performance core of the reactive system.
-/// Unlike [StreamController], it provides zero-latency notifications through
-/// synchronous callbacks and implements several optimizations for large-scale
-/// reactive graphs.
+/// Intended for framework and tooling integrations rather than direct
+/// application use. Unlike [StreamController], it provides zero-latency
+/// notifications through synchronous callbacks and implements several
+/// optimizations for large-scale reactive graphs.
 ///
 /// ## Performance Optimizations
 /// 1.  **Fast Path**: Direct call for single-listener, no-batch scenarios.
@@ -505,35 +521,35 @@ class LevitReactiveNotifier {
   /// queued dependent are notified. The first error is then rethrown to the
   /// code that wrote the value, and any later error from the same update is
   /// reported to the current [Zone]. Register a [LevitReactiveMiddleware] with
-  /// `onReactiveError` to handle listener errors without throwing.
+  /// [LevitReactiveMiddleware.onReactiveError] to handle listener errors
+  /// without throwing.
   void addListener(void Function() listener) {
     if (_disposed) return;
 
+    var added = false;
+    if (_singleListener == null && _setListeners == null) {
+      _singleListener = listener;
+      added = true;
+    } else if (_setListeners != null) {
+      if (_setListeners!.add(listener)) {
+        _setGeneration++;
+        added = true;
+      }
+    } else if (_singleListener != listener) {
+      _setListeners = {_singleListener!, listener};
+      _singleListener = null;
+      _setGeneration++;
+      added = true;
+    }
+
     // Listener middleware receives context for diagnostics/monitoring.
-    if (LevitReactiveMiddleware._hasListenerMiddlewares && this is LxReactive) {
+    if (added &&
+        LevitReactiveMiddleware._hasListenerMiddlewares &&
+        this is LxReactive) {
       _LevitReactiveMiddlewareChain.applyOnListenerAdd(
         this as LxReactive,
         _LevitReactiveCore.listenerContext,
       );
-    }
-
-    if (_singleListener == null && _setListeners == null) {
-      _singleListener = listener;
-      return;
-    }
-
-    if (_setListeners != null) {
-      if (_setListeners!.add(listener)) {
-        _setGeneration++;
-      }
-      return;
-    }
-
-    if (_singleListener != null) {
-      if (_singleListener == listener) return;
-      _setListeners = {_singleListener!, listener};
-      _singleListener = null;
-      _setGeneration++;
     }
   }
 
@@ -541,31 +557,33 @@ class LevitReactiveNotifier {
   void removeListener(void Function() listener) {
     if (_disposed) return;
 
+    var removed = false;
+    if (_singleListener != null) {
+      if (_singleListener == listener) {
+        _singleListener = null;
+        removed = true;
+      }
+    } else {
+      final listeners = _setListeners;
+      if (listeners != null && listeners.remove(listener)) {
+        _setGeneration++;
+        removed = true;
+        if (listeners.length == 1) {
+          _singleListener = listeners.first;
+          _setListeners = null;
+          _notifySnapshot = null;
+        }
+      }
+    }
+
     // Listener middleware receives context for diagnostics/monitoring.
-    if (LevitReactiveMiddleware._hasListenerMiddlewares && this is LxReactive) {
+    if (removed &&
+        LevitReactiveMiddleware._hasListenerMiddlewares &&
+        this is LxReactive) {
       _LevitReactiveMiddlewareChain.applyOnListenerRemove(
         this as LxReactive,
         _LevitReactiveCore.listenerContext,
       );
-    }
-
-    if (_singleListener != null) {
-      if (_singleListener == listener) {
-        _singleListener = null;
-      }
-      return;
-    }
-
-    final listeners = _setListeners;
-    if (listeners != null) {
-      if (listeners.remove(listener)) {
-        _setGeneration++;
-      }
-      if (listeners.length == 1) {
-        _singleListener = listeners.first;
-        _setListeners = null;
-        _notifySnapshot = null;
-      }
     }
   }
 
@@ -574,24 +592,30 @@ class LevitReactiveNotifier {
     if (_disposed) return;
     _version++;
 
-    // Direct-call fast path for zero-listener and single-listener cases.
+    // Fast path for zero-listener and bounded single-listener notifications.
     if (_LevitReactiveCore._fastNotify) {
       final listener = _singleListener;
       if (listener == null) {
         if (_setListeners == null) return;
-      } else {
-        if (LevitReactiveMiddleware._hasErrorMiddlewares) {
-          try {
+      } else if (_LevitReactiveCore._directNotifyDepth <
+          _LevitReactiveCore._maxDirectNotifyDepth) {
+        _LevitReactiveCore._directNotifyDepth++;
+        try {
+          if (LevitReactiveMiddleware._hasErrorMiddlewares) {
+            try {
+              listener();
+            } catch (e, s) {
+              _LevitReactiveMiddlewareChain.applyOnReactiveError(
+                e,
+                s,
+                this is LxReactive ? this as LxReactive : null,
+              );
+            }
+          } else {
             listener();
-          } catch (e, s) {
-            _LevitReactiveMiddlewareChain.applyOnReactiveError(
-              e,
-              s,
-              this is LxReactive ? this as LxReactive : null,
-            );
           }
-        } else {
-          listener();
+        } finally {
+          _LevitReactiveCore._directNotifyDepth--;
         }
         return;
       }
@@ -739,9 +763,17 @@ class LevitReactiveNotifier {
     }
   }
 
-  /// Disposes the notifier.
+  /// Disposes the raw notifier synchronously.
   ///
   /// Clears all listeners and marks the notifier as disposed.
+  ///
+  /// **Warning:** Do **not** call `dispose()` directly on [LxBase] or
+  /// [LxReactive] instances ([LxVar], [LxComputed], [LxAsyncComputed],
+  /// [LxStream], [LxFuture], [LxWorker], [LxList], [LxMap], [LxSet]). Calling
+  /// `dispose()` bypasses stream controller closure, upstream subscription
+  /// cancellation, async work draining, [LxBase.onCancel], and
+  /// [LevitReactiveMiddleware.onDispose]. Always call `await reactive.close()`
+  /// instead.
   void dispose() {
     _disposed = true;
     _singleListener = null;
@@ -759,23 +791,27 @@ class LevitReactiveNotifier {
   }
 }
 
-/// The primary implementation base for reactive objects.
+/// Advanced SPI implementation base for reactive objects
+/// (`package:levit_reactive/spi.dart`).
 ///
-/// [LxBase] provides the core mechanics for value storage, stream propagation,
-/// and middleware integration.
+/// Intended for custom reactive primitives and runtime integrations rather than
+/// application code. [LxBase] provides the core mechanics for value storage,
+/// stream propagation, and middleware integration.
 ///
 /// {@category SPI}
 abstract class LxBase<T> extends LevitReactiveNotifier
     implements LxReactive<T> {
   static int _nextId = 0;
 
+  /// A unique runtime identifier for this reactive instance.
   @override
   final int id = _nextId++;
 
-  /// Exposes this reactive object as a read-only [LxReadable] interface.
+  /// Exposes this reactive object as a read-only [LxReadable] view.
   ///
-  /// Useful for exposing public state from a controller while keeping setters
-  /// and disposal private.
+  /// Returns `this` statically typed as [LxReadable] with zero wrapper
+  /// allocation and identical [id]/object identity, keeping mutations and
+  /// disposal private inside a controller.
   LxReadable<T> get asReadable => this;
 
   String? _name;
@@ -792,6 +828,13 @@ abstract class LxBase<T> extends LevitReactiveNotifier
   final bool Function(T previous, T current)? equals;
 
   /// Creates a reactive wrapper around [initial].
+  ///
+  /// - [onListen]: Called when the first listener or stream subscriber attaches.
+  /// - [onCancel]: Called when the last listener and stream subscriber detach.
+  /// - [name]: Optional descriptive name for debugging and monitoring.
+  /// - [isSensitive]: When `true`, obfuscates values in logs and monitor
+  ///   events from creation time (including initial `INIT` events).
+  /// - [equals]: Optional custom equality predicate overriding `==`.
   LxBase(
     T initial, {
     this.onListen,
@@ -913,7 +956,10 @@ abstract class LxBase<T> extends LevitReactiveNotifier
   void _notifyListenersOnly() {
     if (_LevitReactiveCore._batchDepth > 0 &&
         _LevitReactiveCore._asyncBatchDepth == 0) {
-      if (!isDisposed) _LevitReactiveCore._enqueueBatched(this);
+      if (!isDisposed) {
+        _version++;
+        _LevitReactiveCore._enqueueBatched(this);
+      }
       return;
     }
     super.notify();
@@ -951,6 +997,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
 
   /// Internal setter for subclasses (Computed, etc.)
   void _setValueInternal(T val, {bool notifyListeners = true}) {
+    if (isDisposed) return;
     final recordBatch = LevitReactiveMiddleware._hasBatchMiddlewares &&
         _LevitReactiveCore.isBatching;
     // Fast path bypasses middleware interception.
@@ -978,6 +1025,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
       stackTrace:
           _LevitReactiveCore.captureStackTrace ? StackTrace.current : null,
       restore: (v) {
+        if (isDisposed) return;
         _value = v;
         _version++;
         _controller?.add(_value);
@@ -989,6 +1037,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
 
     // Centralized setter reused by middleware wrappers.
     void performSet(T v) {
+      if (isDisposed) return;
       _value = v;
       _version++;
       _controller?.add(_value);
@@ -1049,9 +1098,22 @@ abstract class LxBase<T> extends LevitReactiveNotifier
         (LevitReactiveMiddleware.bypassMiddleware ||
             !LevitReactiveMiddleware._hasDisposeMiddlewares)) {
       super.dispose();
-      final binding = _cleanupBinding();
+      AsyncError? bindingFailure;
+      FutureOr<void> binding;
+      try {
+        binding = _cleanupBinding();
+      } catch (e, s) {
+        bindingFailure = AsyncError(e, s);
+        binding = null;
+      }
       if (binding is! Future) {
         _checkActive();
+        if (bindingFailure != null) {
+          return _closeFuture = Future<void>.error(
+            LxCleanupException([bindingFailure]),
+            bindingFailure.stackTrace,
+          );
+        }
         _closeFuture = Future<void>.value();
         return null;
       }
@@ -1149,6 +1211,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
   /// Triggers a notification without changing the value.
   ///
   /// This also triggers middleware hooks to ensure mutations are tracked.
+  @override
   void refresh() {
     if (isDisposed) return;
     final recordBatch = LevitReactiveMiddleware._hasBatchMiddlewares &&
@@ -1224,14 +1287,16 @@ abstract class LxBase<T> extends LevitReactiveNotifier
 
 /// A standard context descriptor for reactive listeners.
 ///
-/// Used to identify "who" is listening to a reactive variable.
+/// Used by [LevitReactiveMiddleware] and [LxSpi] to identify who is listening
+/// to a reactive variable.
 ///
-/// {@category Reactive State}
+/// {@category Middleware & Monitoring}
 class LxListenerContext {
   /// The string representation of the listener's runtime type.
   final String type;
 
-  /// The identity hash code of the listener.
+  /// Caller-provided identifier for the listener (typically `identityHashCode`,
+  /// or `0` when bound via [LxSpi.runWithOwner]).
   final int id;
 
   /// Additional metadata or payload for the listener.
@@ -1254,8 +1319,12 @@ extension LxReadableSelection<T> on LxReadable<T> {
   /// Creates an eager, `staticDeps: true` [LxComputed] projecting this source
   /// through [selector].
   ///
-  /// The caller owns the returned [LxComputed] and must `own(...)` or
-  /// `await close()` it when no longer needed.
+  /// [selector] should be a pure projection of `value`; because `staticDeps`
+  /// is `true`, conditional reads of other reactive sources inside [selector]
+  /// are not re-tracked dynamically.
+  ///
+  /// The caller owns the returned [LxComputed] and must `own(...)` or call
+  /// [LxReactive.close] when no longer needed.
   LxComputed<R> select<R>(R Function(T value) selector) =>
       LxComputed(() => selector(value), staticDeps: true, eager: true);
 }

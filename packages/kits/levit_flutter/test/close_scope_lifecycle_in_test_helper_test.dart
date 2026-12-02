@@ -16,6 +16,15 @@ class _StreamControllerOwner extends LevitController {
   }
 }
 
+class _FailingCloseOwner extends LevitController {
+  @override
+  Future<void> onClose() async {
+    await super.onClose();
+    await Future<void>.value();
+    throw StateError('async close failed');
+  }
+}
+
 void main() {
   testWidgets(
     'closeScopeLifecycleInTest awaits broadcast StreamSubscription teardown inside FakeAsync',
@@ -48,6 +57,42 @@ void main() {
       );
 
       expect(owner.isDisposed, isTrue);
+    },
+  );
+
+  testWidgets(
+    'closeScopeLifecycleInTest rethrows asynchronous close errors cleanly',
+    (tester) async {
+      final lifecycle = LevitScopeLifecycleController();
+
+      await tester.pumpWidget(
+        LScope(
+          lifecycle: lifecycle,
+          configure: (scope) {
+            scope.put(_FailingCloseOwner.new);
+          },
+          child: const SizedBox.shrink(),
+        ),
+      );
+      await tester.pump();
+
+      final captured = <FlutterErrorDetails>[];
+      final previousOnError = FlutterError.onError;
+      FlutterError.onError = captured.add;
+      try {
+        await expectLater(
+          closeScopeLifecycleInTest(
+            lifecycle,
+            pump: tester.pump,
+            runAsync: tester.runAsync,
+          ),
+          throwsA(isA<LevitDisposalException>()),
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      } finally {
+        FlutterError.onError = previousOnError;
+      }
     },
   );
 }

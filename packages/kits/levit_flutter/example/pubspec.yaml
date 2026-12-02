@@ -1,5 +1,5 @@
 name: levit_flutter_example
-description: "A new Flutter project."
+description: "Example Flutter application demonstrating Levit state management and scoped dependency injection."
 publish_to: 'none'
 version: 0.1.0
 

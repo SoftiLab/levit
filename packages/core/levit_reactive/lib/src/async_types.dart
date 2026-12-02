@@ -46,8 +46,16 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
   final LxStreamCompletionPolicy completionPolicy;
 
   /// Creates an [LxStream] bound to the given [stream].
-  /// Note: If the stream is a single-subscription stream, it cannot be safely re-listened to
-  /// after losing all subscribers. Prefer using [LxStream.defer] for single-subscription streams.
+  ///
+  /// - [initial]: Optional non-null seed value (starts in [LxSuccess] when
+  ///   non-null, or [LxWaiting] when `null`—even for nullable `T`).
+  /// - [completionPolicy]: Controls whether completing the source stream closes
+  ///   this reactive ([LxStreamCompletionPolicy.close], default) or retains its
+  ///   last status ([LxStreamCompletionPolicy.retain]).
+  ///
+  /// Note: If [stream] is a single-subscription stream, it cannot be safely
+  /// re-listened to after losing all subscribers. Prefer [LxStream.defer] for
+  /// single-subscription streams.
   factory LxStream(
     Stream<T> stream, {
     T? initial,
@@ -60,9 +68,16 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
     );
   }
 
-  /// Creates an [LxStream] that lazily generates its underlying stream using [factory]
-  /// whenever it becomes active. This is strictly required for safely recreating
-  /// single-subscription operations like `.map` when an [LxStream] re-activates.
+  /// Creates an [LxStream] that lazily generates its underlying stream using
+  /// [factory] whenever it becomes active.
+  ///
+  /// Strictly required for safely recreating single-subscription operations
+  /// like [map] when an [LxStream] re-activates.
+  ///
+  /// - [initial]: Optional non-null seed value (starts in [LxSuccess] when
+  ///   non-null, or [LxWaiting] when `null`).
+  /// - [completionPolicy]: Behavior on source completion (defaults to
+  ///   [LxStreamCompletionPolicy.close]).
   factory LxStream.defer(
     Stream<T> Function() factory, {
     T? initial,
@@ -78,7 +93,9 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
   /// Creates an [LxStream] without an active source stream.
   ///
   /// Starts in [LxIdle] when [initial] is `null`, or in [LxSuccess] holding
-  /// [initial] when a non-null initial value is supplied.
+  /// [initial] when a non-null initial value is supplied. [completionPolicy]
+  /// controls behavior when a later bound stream completes (defaults to
+  /// [LxStreamCompletionPolicy.close]).
   factory LxStream.idle({
     T? initial,
     LxStreamCompletionPolicy completionPolicy = LxStreamCompletionPolicy.close,
@@ -140,12 +157,17 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
       (data) {
         if (_bindEpoch != epoch || isDisposed || _workCancelled) return;
         _setValueInternal(LxSuccess<T>(data));
-        _valueController?.add(data);
+        if (_bindEpoch == epoch && !isDisposed && !_workCancelled) {
+          _valueController?.add(data);
+        }
       },
       onError: (Object error, StackTrace stackTrace) {
         if (_bindEpoch != epoch || isDisposed || _workCancelled) return;
         _setValueInternal(LxError<T>.fromPrevious(error, stackTrace, _value));
-        if (_valueController?.hasListener ?? false) {
+        if (_bindEpoch == epoch &&
+            !isDisposed &&
+            !_workCancelled &&
+            (_valueController?.hasListener ?? false)) {
           _valueController!.addError(error, stackTrace);
         }
       },
@@ -153,7 +175,11 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
         if (_bindEpoch != epoch || isDisposed || _workCancelled) return;
         _activeSubscription = null;
         if (completionPolicy == LxStreamCompletionPolicy.close) {
-          close();
+          unawaited(
+            close().catchError((Object error, StackTrace stack) {
+              Zone.current.handleUncaughtError(error, stack);
+            }),
+          );
           return;
         }
 
@@ -168,20 +194,28 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
   /// Returns the current [LxStatus] of the stream.
   LxStatus<T> get status => value;
 
-  /// Returns the raw stream of values, unwrapped from [LxStatus].
+  /// Returns a broadcast stream of raw values, unwrapped from [LxStatus].
+  ///
+  /// - Reading this getter does **not** bind the upstream source; binding
+  ///   occurs lazily when `.listen(...)` is called on the returned stream and
+  ///   keeps this [LxStream] active while subscribed.
+  /// - Late subscribers do not receive `initial` or previously emitted values.
+  /// - The returned broadcast stream remains open across [restart] and
+  ///   [restartDeferred] rebindings.
+  /// - Source stream errors are forwarded as error events on [valueStream]
+  ///   only while it has active subscribers.
+  ///
+  /// Throws a [StateError] if no source stream is currently bound (e.g., an
+  /// unbound [LxStream.idle]) or after [close] / [requestCancel].
   Stream<T> get valueStream {
     if (!_hasBoundSource) {
       throw StateError('No source stream bound or stream has been closed.');
     }
     _valueController ??= StreamController<T>.broadcast(
-      onListen: () {
-        _checkActive();
-        _checkPendingBind();
-      },
+      onListen: _checkActive,
       onCancel: _checkActive,
     );
-    _checkPendingBind();
-    return _valueController!.stream;
+    return _LazyValueStream<T>(_valueController!.stream, _checkPendingBind);
   }
 
   @override
@@ -189,12 +223,18 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
       super.hasListener || (_valueController?.hasListener ?? false);
 
   /// Re-executes the stream operation with a new [stream].
-  /// This binds to a static stream instance. See [restartDeferred] for single-subscription streams.
+  ///
+  /// This binds to a static stream instance. See [restartDeferred] for
+  /// single-subscription streams. Throws a [StateError] if this stream is
+  /// closing or already closed.
   void restart(Stream<T> stream) {
     restartDeferred(() => stream);
   }
 
-  /// Re-executes the stream operation and registers a new [factory] for future re-activations.
+  /// Re-executes the stream operation and registers a new [factory] for future
+  /// re-activations.
+  ///
+  /// Throws a [StateError] if this stream is closing or already closed.
   void restartDeferred(Stream<T> Function() factory) {
     if (_workCancelled || isDisposed) throw StateError('Stream is closing.');
     _cleanup();
@@ -231,37 +271,48 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
   @override
   String toString() => isSensitive ? 'LxStream(***)' : 'LxStream($_value)';
 
-  /// Transforms each data event with [convert].
+  /// Transforms each data event with [convert] into a new caller-owned
+  /// deferred [LxStream] (defaulting to [LxStreamCompletionPolicy.close]).
   LxStream<R> map<R>(R Function(T event) convert) {
     return LxStream<R>.defer(() => valueStream.map(convert));
   }
 
-  /// Asynchronously transforms each data event.
+  /// Asynchronously transforms each data event into a new caller-owned
+  /// deferred [LxStream] (defaulting to [LxStreamCompletionPolicy.close]).
   LxStream<E> asyncMap<E>(FutureOr<E> Function(T event) convert) {
     return LxStream<E>.defer(() => valueStream.asyncMap(convert));
   }
 
-  /// Expands each event into an iterable of events.
+  /// Expands each event into an iterable of events as a new caller-owned
+  /// deferred [LxStream] (defaulting to [LxStreamCompletionPolicy.close]).
   LxStream<R> expand<R>(Iterable<R> Function(T element) convert) {
     return LxStream<R>.defer(() => valueStream.expand(convert));
   }
 
-  /// Filters events based on [test].
+  /// Filters events based on [test] into a new caller-owned deferred
+  /// [LxStream] (defaulting to [LxStreamCompletionPolicy.close]).
   LxStream<T> where(bool Function(T event) test) {
     return LxStream<T>.defer(() => valueStream.where(test));
   }
 
-  /// Skips duplicate events.
+  /// Skips duplicate events into a new caller-owned deferred [LxStream]
+  /// (defaulting to [LxStreamCompletionPolicy.close]).
   LxStream<T> distinct([bool Function(T previous, T next)? equals]) {
     return LxStream<T>.defer(() => valueStream.distinct(equals));
   }
 
-  /// Reduces the stream to a single value using [combine].
+  /// Reduces the stream to a single caller-owned [LxFuture] using [combine].
+  ///
+  /// Throws a [StateError] if no source stream is bound or this stream is
+  /// closed.
   LxFuture<T> reduce(T Function(T previous, T element) combine) {
     return LxFuture<T>.from(() => valueStream.reduce(combine));
   }
 
-  /// Folds the stream into a single [LxFuture] result.
+  /// Folds the stream into a single caller-owned [LxFuture] result.
+  ///
+  /// Throws a [StateError] if no source stream is bound or this stream is
+  /// closed.
   LxFuture<R> fold<R>(
     R initialValue,
     R Function(R previous, T element) combine,
@@ -290,6 +341,12 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
 /// {@category Reactive State}
 class LxFuture<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
   /// Executes [future] immediately and tracks its status.
+  ///
+  /// - [initial]: Optional non-null seed value. When provided (and [previous]
+  ///   is `null`), the initial status stays [LxSuccess] holding [initial] while
+  ///   [future] runs rather than transitioning to [LxWaiting].
+  /// - [previous]: Optional prior [LxStatus] whose retained value is carried
+  ///   into the initial [LxWaiting] state (takes precedence over [initial]).
   LxFuture(Future<T> future, {T? initial, LxStatus<T>? previous})
       : super(
           previous == null
@@ -301,7 +358,11 @@ class LxFuture<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
     _run(future);
   }
 
-  /// Convenience factory to create an [LxFuture] from a closure.
+  /// Convenience factory that invokes [futureCallback] immediately and tracks
+  /// the returned [Future].
+  ///
+  /// Note that [futureCallback] runs eagerly on construction, not lazily on
+  /// subscription.
   factory LxFuture.from(Future<T> Function() futureCallback, {T? initial}) {
     return LxFuture<T>(futureCallback(), initial: initial);
   }
@@ -318,10 +379,12 @@ class LxFuture<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
         );
 
   Future<T>? _activeFuture;
+  int _runEpoch = 0;
 
   void _run(Future<T> future, {bool isRefresh = false}) {
     if (_workCancelled || isDisposed) throw StateError('Future is closing.');
     _activeFuture = future;
+    final epoch = ++_runEpoch;
     final previous = _value;
 
     if (isRefresh || _value is! LxSuccess<T>) {
@@ -331,12 +394,12 @@ class LxFuture<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
     _trackWork(
       future.then<void>(
         (val) {
-          if (_activeFuture == future && !isDisposed && !_workCancelled) {
+          if (_runEpoch == epoch && !isDisposed && !_workCancelled) {
             _setValueInternal(LxSuccess<T>(val));
           }
         },
         onError: (Object error, StackTrace stackTrace) {
-          if (_activeFuture == future && !isDisposed && !_workCancelled) {
+          if (_runEpoch == epoch && !isDisposed && !_workCancelled) {
             _setValueInternal(
               LxError<T>.fromPrevious(error, stackTrace, previous),
             );
@@ -349,9 +412,15 @@ class LxFuture<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
   /// Returns the current [LxStatus] of the operation.
   LxStatus<T> get status => value;
 
-  /// Returns a Future that completes when the operation succeeds or fails.
+  /// Returns a [Future] that completes when the operation succeeds or fails.
   ///
-  /// Throws [StateError] if the future is currently [LxIdle].
+  /// Preserves the original [StackTrace] on failure. Throws a [StateError] if
+  /// the future is currently [LxIdle].
+  ///
+  /// **Note on static dispatch:** Calling `.wait` through an
+  /// `LxReadable<LxStatus<T>>` view (e.g. `.asReadable.wait`) invokes
+  /// [LxStatusReactiveExtensions.wait] instead, which waits on [LxIdle] rather
+  /// than throwing immediately.
   Future<T> get wait {
     if (_activeFuture != null) return _activeFuture!;
     final s = status;
@@ -360,13 +429,18 @@ class LxFuture<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
     throw StateError('LxFuture is idle. Call restart() to begin execution.');
   }
 
-  /// Re-executes the operation with a new [future].
+  /// Re-executes the operation with a new [future], transitioning to
+  /// [LxWaiting] while preserving any prior retained value.
+  ///
+  /// Throws a [StateError] if this future is closing or already closed.
   void restart(Future<T> future) => _run(future, isRefresh: true);
 
   @override
   String toString() => isSensitive ? 'LxFuture(***)' : 'LxFuture($_value)';
 
-  /// Returns an [LxStream] representation of this future.
+  /// Returns a new caller-owned [LxStream] representation of this future.
+  ///
+  /// Throws a [StateError] if this future is currently [LxIdle].
   LxStream<T> get asLxStream => LxStream<T>(wait.asStream());
 }
 
@@ -405,4 +479,30 @@ extension LxStreamExtension<T> on Stream<T> {
 extension LxFutureExtension<T> on Future<T> {
   /// Converts this [Future] into a reactive [LxFuture].
   LxFuture<T> get lx => LxFuture<T>(this);
+}
+
+final class _LazyValueStream<T> extends Stream<T> {
+  _LazyValueStream(this._inner, this._onBeforeListen);
+
+  final Stream<T> _inner;
+  final void Function() _onBeforeListen;
+
+  @override
+  bool get isBroadcast => _inner.isBroadcast;
+
+  @override
+  StreamSubscription<T> listen(
+    void Function(T event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    _onBeforeListen();
+    return _inner.listen(
+      onData,
+      onError: onError,
+      onDone: onDone,
+      cancelOnError: cancelOnError,
+    );
+  }
 }

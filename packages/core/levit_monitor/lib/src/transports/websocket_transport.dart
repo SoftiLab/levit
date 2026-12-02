@@ -1,9 +1,29 @@
 part of '../monitor_library.dart';
 
-/// Bounded WebSocket delivery to a local MCP relay or inspector. The relay
-/// acknowledges events by sequence number. Disconnection drops queued events
-/// with accounting; a reconnect snapshot restores state without claiming
-/// complete history.
+/// Bounded WebSocket delivery to a local MCP relay or inspector.
+///
+/// Only one event is in flight at a time. When [requireAcknowledgement] is
+/// `true`, the transport waits for a relay `{"ack": seq}` frame within
+/// [acknowledgementTimeout]; a missing ack disconnects the socket, drops all
+/// in-flight and queued events (recording them in [droppedEvents]), and
+/// reconnects with exponential backoff (`1s` up to `32s`). Queue overflow
+/// evicts the oldest queued event (or drops the incoming event when
+/// `capacity == 1` and one event is in flight). Calls to [send] while
+/// disconnected drop immediately and resolve normally; upon reconnect,
+/// [onConnect] fires so the monitor transmits a fresh snapshot without
+/// claiming complete history.
+///
+/// ```dart
+/// await LevitMonitor.attach(
+///   transport: LevitWebSocketTransport.connect(
+///     'ws://127.0.0.1:9200/ws',
+///     appId: 'my-app',
+///     token: 'dev-local-token',
+///   ),
+/// );
+/// ```
+///
+/// {@category Middleware & Monitoring}
 class LevitWebSocketTransport extends LevitTransport {
   LevitWebSocketConnection? _connection;
   StreamSubscription<Object?>? _subscription;
@@ -40,6 +60,12 @@ class LevitWebSocketTransport extends LevitTransport {
 
   /// Creates a [LevitWebSocketTransport] wrapping an existing
   /// [LevitWebSocketConnection].
+  ///
+  /// Because no server URL is configured, transports created with this
+  /// constructor never auto-reconnect after disconnection.
+  ///
+  /// Throws [RangeError] if [capacity] is less than `1`, or [ArgumentError] if
+  /// [acknowledgementTimeout] is `<= Duration.zero`.
   LevitWebSocketTransport(
     LevitWebSocketConnection connection, {
     this.capacity = 256,
@@ -110,7 +136,24 @@ class LevitWebSocketTransport extends LevitTransport {
   }
 
   /// Connects to [serverUrl] using the platform WebSocket implementation (or
-  /// [connectionBuilder] when supplied) with automatic exponential backoff.
+  /// [connectionBuilder] when supplied) with automatic exponential backoff
+  /// (`1s` to `32s` cap).
+  ///
+  /// **Authentication & query parameters:**
+  /// - On `dart:io` platforms (without a custom [connectionBuilder]), [token]
+  ///   is sent in the HTTP `Authorization: Bearer <token>` handshake header.
+  /// - On web (`dart:js_interop`) or when a custom [connectionBuilder] is
+  ///   supplied, [token] is appended as a `?token=<token>` URL query parameter.
+  /// - [appId] (when non-empty) is always appended as `?appId=<appId>`.
+  /// - On unsupported stub platforms (neither `dart:io` nor `dart:js_interop`),
+  ///   connecting without [connectionBuilder] throws [UnsupportedError].
+  ///
+  /// **Validation:**
+  /// - Throws [RangeError] if [capacity] `< 1`.
+  /// - Throws [FormatException] if [serverUrl] is not a valid URI.
+  /// - Throws [ArgumentError] if [acknowledgementTimeout] `<= Duration.zero`,
+  ///   the URI scheme is not `ws`/`wss`, or `ws://` targets a non-loopback host
+  ///   without `allowInsecureRemote: true`.
   static LevitWebSocketTransport connect(
     String serverUrl, {
     String? appId,
@@ -146,14 +189,20 @@ class LevitWebSocketTransport extends LevitTransport {
     if (_closing) return;
     try {
       var uri = Uri.parse(_url!);
-      uri = uri.replace(
-        queryParameters: {
-          ...uri.queryParameters,
-          if (_appId != null) 'appId': _appId,
-          if (_token != null && _token.isNotEmpty) 'token': _token,
-        },
+      final includeQueryToken =
+          _connectionBuilder != null && _token != null && _token.isNotEmpty;
+      if (_appId != null || includeQueryToken) {
+        uri = uri.replace(
+          queryParameters: {
+            ...uri.queryParameters,
+            if (_appId != null) 'appId': _appId,
+            if (includeQueryToken) 'token': _token,
+          },
+        );
+      }
+      _adopt(
+        _connectionBuilder?.call(uri) ?? connectWebSocket(uri, token: _token),
       );
-      _adopt(_connectionBuilder?.call(uri) ?? connectWebSocket(uri));
     } catch (error) {
       _onError?.call(error);
       _scheduleReconnect();
@@ -168,7 +217,10 @@ class LevitWebSocketTransport extends LevitTransport {
         if (message is String) {
           try {
             final data = jsonDecode(message);
-            if (data is Map && data['ack'] == _inFlight?.event.seq) {
+            final inFlight = _inFlight;
+            if (inFlight != null &&
+                data is Map &&
+                data['ack'] == inFlight.event.seq) {
               _acknowledge();
             }
           } catch (_) {
@@ -195,6 +247,7 @@ class LevitWebSocketTransport extends LevitTransport {
         _pump();
       },
       onError: (Object error, StackTrace stack) {
+        if (_closing || !identical(_connection, connection)) return;
         _onError?.call(error);
         _disconnect(connection);
       },
@@ -285,7 +338,9 @@ class LevitWebSocketTransport extends LevitTransport {
     try {
       _connection!.send(delivery.event.encode());
       if (!requireAcknowledgement) {
-        scheduleMicrotask(_acknowledge);
+        scheduleMicrotask(() {
+          if (identical(_inFlight, delivery)) _acknowledge();
+        });
       } else {
         _ackTimer = Timer(acknowledgementTimeout, () {
           final connection = _connection;
@@ -328,8 +383,8 @@ class LevitWebSocketTransport extends LevitTransport {
       final errors = <AsyncError>[];
       try {
         await flush();
-      } catch (error, stack) {
-        errors.add(AsyncError(error, stack));
+      } on LevitMonitorException catch (error) {
+        errors.addAll(error.failures);
       }
       final connection = _connection;
       _connection = null;

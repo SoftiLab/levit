@@ -160,11 +160,23 @@ final class _Preview {
     }
     final text = raw.toString();
     if (text.length > _text) {
-      final prefix = text.substring(0, _text);
+      final prefix = _truncatePreviewUtf16(text, _text);
       _text = 0;
       return prefix + _cut();
     }
     _text -= text.length;
     return text;
   }
+}
+
+String _truncatePreviewUtf16(String text, int maxLength) {
+  var end = maxLength;
+  if (end > 0 && end < text.length) {
+    final prev = text.codeUnitAt(end - 1);
+    final next = text.codeUnitAt(end);
+    if (prev >= 0xD800 && prev <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF) {
+      end--;
+    }
+  }
+  return text.substring(0, end);
 }

@@ -3,10 +3,18 @@ part of '../levit_flutter_core.dart';
 /// Flutter runtime integration hooks for Levit.
 ///
 /// Widget entry points such as [LScope], [LAsyncScope], [LView], [LAsyncView],
-/// and [LScopedView] call [ensureInitialized] automatically. Call
-/// [ensureInitialized] directly in non-widget Flutter tests when you
-/// instantiate a [LevitController] that owns a [ChangeNotifier] outside
-/// `LevitTestScope` or a widget tree.
+/// and [LScopedView] call [ensureInitialized] automatically. Direct root-scope
+/// registrations via `Levit.put` or `context.levit.put` without an ancestor
+/// [LScope] do not invoke [ensureInitialized] automatically, so call it during
+/// app startup or in non-widget Flutter tests whenever a [LevitController]
+/// owns a [ChangeNotifier] outside `LevitTestScope` or a widget tree.
+///
+/// ```dart
+/// void main() {
+///   LevitFlutter.ensureInitialized();
+///   runApp(const MyApp());
+/// }
+/// ```
 ///
 /// {@category Flutter Widgets & Interop}
 abstract final class LevitFlutter {

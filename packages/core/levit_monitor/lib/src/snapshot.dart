@@ -41,9 +41,30 @@ class LevitStateSnapshot {
   /// Independently retained task transitions with the same capacity as [events].
   late final taskHistory = LevitTaskHistory._(maxEvents);
 
-  /// Maximum number of reactive variable models retained before evicting oldest
-  /// entries.
+  /// Maximum number of reactive variable models retained before FIFO eviction
+  /// (defaults to `4096`; evictions increment [droppedVariables]).
   final int maxVariables;
+
+  /// Maximum number of scopes retained before silent FIFO eviction (defaults
+  /// to `2048`).
+  final int maxScopes;
+
+  /// Maximum number of dependency registrations retained before silent FIFO
+  /// eviction (defaults to `4096`).
+  final int maxDependencies;
+
+  /// Maximum number of active isolate entries retained before silent FIFO
+  /// eviction (defaults to `1024`).
+  final int maxActiveIsolates;
+
+  /// Maximum number of view or dependency references retained per reactive
+  /// (defaults to `512`).
+  ///
+  /// Computed `dependencies` (and restored snapshot `views`) are truncated to
+  /// the first [maxVariableRefs] entries, whereas live `listener_add` events
+  /// FIFO-evict the oldest `views` entry once the cap is reached.
+  final int maxVariableRefs;
+
   final ListQueue<LevitEventEnvelope> _eventCache = ListQueue();
 
   /// Total history events evicted due to [maxEvents].
@@ -57,10 +78,50 @@ class LevitStateSnapshot {
 
   /// Creates an empty shadow-state snapshot.
   ///
-  /// Throws a [RangeError] if [maxEvents] < 0 or [maxVariables] < 1.
-  LevitStateSnapshot({this.maxEvents = 0, this.maxVariables = 4096}) {
+  /// Throws a [RangeError] if [maxEvents] < 0 or any capacity limit < 1.
+  LevitStateSnapshot({
+    this.maxEvents = 0,
+    this.maxVariables = 4096,
+    this.maxScopes = 2048,
+    this.maxDependencies = 4096,
+    this.maxActiveIsolates = 1024,
+    this.maxVariableRefs = 512,
+  }) {
     if (maxEvents < 0) throw RangeError.value(maxEvents, 'maxEvents');
     if (maxVariables < 1) throw RangeError.value(maxVariables, 'maxVariables');
+    if (maxScopes < 1) throw RangeError.value(maxScopes, 'maxScopes');
+    if (maxDependencies < 1) {
+      throw RangeError.value(maxDependencies, 'maxDependencies');
+    }
+    if (maxActiveIsolates < 1) {
+      throw RangeError.value(maxActiveIsolates, 'maxActiveIsolates');
+    }
+    if (maxVariableRefs < 1) {
+      throw RangeError.value(maxVariableRefs, 'maxVariableRefs');
+    }
+  }
+
+  void _putScope(int id, LevitScopeModel model) {
+    if (!scopes.containsKey(id) && scopes.length >= maxScopes) {
+      scopes.remove(scopes.keys.first);
+    }
+    scopes[id] = model;
+  }
+
+  void _putDependency(String key, LevitDependencyModel model) {
+    if (!dependencies.containsKey(key) &&
+        dependencies.length >= maxDependencies) {
+      dependencies.remove(dependencies.keys.first);
+    }
+    dependencies[key] = model;
+  }
+
+  void _putActiveIsolate(String id, LevitEventEnvelope envelope) {
+    if (!activeIsolates.containsKey(id) &&
+        activeIsolates.length >= maxActiveIsolates) {
+      activeIsolates.remove(activeIsolates.keys.first);
+    }
+    activeIsolates[id] = envelope;
   }
 
   /// Serializes the current shadow state into a JSON-compatible map.
@@ -92,7 +153,11 @@ class LevitStateSnapshot {
   void applyEvent(LevitMonitorEvent event) =>
       applyEnvelope(event.freeze().envelope);
 
-  /// Redacts retained history entries for [reactiveId] after sensitivity is enabled.
+  /// Redacts retained history entries for [reactiveId] and clears its cached
+  /// `structuredValue` after sensitivity is enabled.
+  ///
+  /// Does not rewrite `model.value` or clear `model.views` (those are updated
+  /// when applying a `reactive_metadata` event).
   void scrubSensitiveReactive(String reactiveId) {
     variables[int.tryParse(reactiveId)]?.structuredValue = null;
     if (_eventCache.isEmpty) return;
@@ -106,6 +171,11 @@ class LevitStateSnapshot {
   }
 
   /// Applies a previously serialized event, also used for inspector replay.
+  ///
+  /// Throws a [FormatException] if a `snapshot` payload has a non-Map `state`
+  /// or if a `scope_progress` payload is malformed/unsupported. Note that
+  /// `scope_dispose` retains view-owned variables until their own
+  /// `reactive_dispose` arrives.
   void applyEnvelope(LevitEventEnvelope envelope) {
     final data = envelope.data;
     if (envelope.type == 'snapshot') {
@@ -119,7 +189,6 @@ class LevitStateSnapshot {
       }
       return;
     }
-    if (data['seq'] case final int seq) lastSeq = max(lastSeq, seq);
     // Only scope and dependency events carry these fields.
     late final scopeId = data['scopeId'] as int?;
     late final key = data['key'] as String?;
@@ -133,18 +202,23 @@ class LevitStateSnapshot {
         }
         final decoded = _decodeScopeProgress(data['scope']);
         final id = decoded['id'] as int;
-        final scope = scopes[id] ??= LevitScopeModel(
-          id: id,
-          name: decoded['name'] as String,
-          parentScopeId: decoded['parentScopeId'] as int?,
-        );
+        final scope = scopes[id] ??
+            LevitScopeModel(
+              id: id,
+              name: decoded['name'] as String,
+              parentScopeId: decoded['parentScopeId'] as int?,
+            );
         scope.progress = decoded;
         scope._wireProgress = data['scope'] as List;
+        _putScope(id, scope);
       case 'scope_create':
-        scopes[scopeId!] = LevitScopeModel(
-          id: scopeId,
-          name: data['scopeName'] as String,
-          parentScopeId: data['parentScopeId'] as int?,
+        _putScope(
+          scopeId!,
+          LevitScopeModel(
+            id: scopeId,
+            name: data['scopeName'] as String,
+            parentScopeId: data['parentScopeId'] as int?,
+          ),
         );
       case 'scope_dispose':
         scopes.remove(scopeId);
@@ -154,18 +228,23 @@ class LevitStateSnapshot {
         variables.removeWhere(
             (_, value) => value.scopeId == scopeId && value.ownerView == null);
       case 'di_register':
-        scopes.putIfAbsent(
-          scopeId!,
-          () => LevitScopeModel(id: scopeId, name: data['scopeName'] as String),
-        );
-        dependencies[depKey] = LevitDependencyModel(
-          scopeId: scopeId,
+        final resolvedScopeId = scopeId!;
+        final scopeName = data['scopeName'] as String;
+        final depModel = LevitDependencyModel(
+          scopeId: resolvedScopeId,
           key: key!,
           isLazy: data['isLazy'] as bool,
           isFactory: data['isFactory'] as bool,
           isAsync: data['isAsync'] as bool,
           status: LevitDependencyStatus.registered,
         );
+        if (!scopes.containsKey(resolvedScopeId)) {
+          _putScope(
+            resolvedScopeId,
+            LevitScopeModel(id: resolvedScopeId, name: scopeName),
+          );
+        }
+        _putDependency(depKey, depModel);
       case 'di_delete':
         dependencies.remove(depKey);
       case 'di_instance_create':
@@ -190,7 +269,7 @@ class LevitStateSnapshot {
             supportsIsolateActivity = true;
             final id = a['executionId'] as String;
             if (a['transition'] == 'isolateStarted') {
-              activeIsolates[id] = envelope;
+              _putActiveIsolate(id, envelope);
             } else if (a['transition'] == 'isolateFinished' ||
                 a['phase'] == 'completed' ||
                 a['phase'] == 'retryWaiting') {
@@ -213,15 +292,17 @@ class LevitStateSnapshot {
           }
         }
       case 'batch':
-        for (final item in data['entries'] as List) {
-          _applyVariable(
-            Map<String, dynamic>.from(item as Map),
-            'state_change',
-          );
+        final rawEntries = data['entries'] as List;
+        final validated = <Map<String, dynamic>>[
+          for (final item in rawEntries) Map<String, dynamic>.from(item as Map),
+        ];
+        for (final entry in validated) {
+          _applyVariable(entry, 'state_change');
         }
       default:
         if (data['reactiveId'] != null) _applyVariable(data, envelope.type);
     }
+    if (data['seq'] case final int seq) lastSeq = max(lastSeq, seq);
     retainHistory(envelope);
   }
 
@@ -376,6 +457,7 @@ class LevitStateSnapshot {
                   : null);
     } else if (type == 'graph_change') {
       model.dependencies = (data['dependencies'] as List)
+          .take(maxVariableRefs)
           .map((d) => int.parse(d['id'].toString()))
           .toList();
     } else if (type == 'listener_add') {
@@ -387,7 +469,12 @@ class LevitStateSnapshot {
           context['data']['kind'] == 'view' &&
           context['id'] is int) {
         final view = context['data'] as Map;
-        model.views[context['id'] as int] =
+        final viewId = context['id'] as int;
+        if (!model.views.containsKey(viewId) &&
+            model.views.length >= maxVariableRefs) {
+          model.views.remove(model.views.keys.first);
+        }
+        model.views[viewId] =
             (view['label'] ?? view['runtimeType'] ?? context['type'])
                 .toString();
       }
@@ -419,6 +506,9 @@ class LevitStateSnapshot {
         parentScopeId: s['parentScopeId'] as int?,
       );
       scope.progress = Map<String, dynamic>.from(s['progress'] as Map? ?? {});
+      if (!nextScopes.containsKey(scope.id) && nextScopes.length >= maxScopes) {
+        nextScopes.remove(nextScopes.keys.first);
+      }
       nextScopes[scope.id] = scope;
     }
     final nextDependencies = <String, LevitDependencyModel>{};
@@ -435,7 +525,12 @@ class LevitStateSnapshot {
         ),
         value: d['value'] as String?,
       );
-      nextDependencies['${dep.scopeId}:${dep.key}'] = dep;
+      final depKey = '${dep.scopeId}:${dep.key}';
+      if (!nextDependencies.containsKey(depKey) &&
+          nextDependencies.length >= maxDependencies) {
+        nextDependencies.remove(nextDependencies.keys.first);
+      }
+      nextDependencies[depKey] = dep;
     }
     final nextVariables = <int, LevitReactiveModel>{};
     for (final v in state['variables'] as List? ?? []) {
@@ -455,11 +550,13 @@ class LevitStateSnapshot {
       }
       model.listenerCount = v['listenerCount'] as int? ?? 0;
       if (!model.isSensitive) {
-        for (final view in v['views'] as List? ?? []) {
+        for (final view in (v['views'] as List? ?? []).take(maxVariableRefs)) {
           model.views[view['id'] as int] = view['label'] as String;
         }
       }
-      model.dependencies = List<int>.from(v['dependencies'] as List? ?? []);
+      model.dependencies = List<int>.from(
+        (v['dependencies'] as List? ?? []).take(maxVariableRefs),
+      );
       if (!nextVariables.containsKey(model.id) &&
           nextVariables.length >= maxVariables) {
         nextVariables.remove(nextVariables.keys.first);
@@ -477,7 +574,12 @@ class LevitStateSnapshot {
     final nextIsolates = <String, LevitEventEnvelope>{};
     for (final raw in rawIsolates ?? const []) {
       final start = LevitEventEnvelope(Map<String, dynamic>.from(raw as Map));
-      nextIsolates[start.data['attributes']['executionId'] as String] = start;
+      final execId = start.data['attributes']['executionId'] as String;
+      if (!nextIsolates.containsKey(execId) &&
+          nextIsolates.length >= maxActiveIsolates) {
+        nextIsolates.remove(nextIsolates.keys.first);
+      }
+      nextIsolates[execId] = start;
     }
     supportsIsolateActivity = rawIsolates != null;
     activeIsolates
@@ -741,7 +843,8 @@ class LevitReactiveModel {
     parseOwnerId();
   }
 
-  /// Parses [ownerId] into [scopeId] and [ownerKey] when possible.
+  /// Resets and parses [ownerId] into [scopeId], [ownerKey], and (for
+  /// `view:<scopeId>:<label>#<id>` paths) [ownerView].
   void parseOwnerId() {
     final current = ownerId;
     scopeId = null;

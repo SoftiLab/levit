@@ -29,8 +29,9 @@ part of 'rules.dart';
 /// }
 /// ```
 ///
-/// This local check inspects each `super` invocation site; it does not prove
-/// that every control-flow branch delegates. Suppress with
+/// **Behavior & limits:** This local check inspects each `super` invocation
+/// site (including parenthesized and conditional branches); it does not prove
+/// that every control-flow path delegates. Suppress with
 /// `// ignore: levit_lints/await_levit_lifecycle`.
 ///
 /// {@category Lifecycle Rules}
@@ -75,8 +76,14 @@ class _AwaitLifecycleVisitor extends SimpleAstVisitor<void> {
         !_isAsync(node.staticType)) {
       return;
     }
+    AstNode child = node;
     var parent = node.parent;
-    while (parent is ParenthesizedExpression) {
+    while (parent != null &&
+        (parent is ParenthesizedExpression ||
+            (parent is ConditionalExpression &&
+                (identical(parent.thenExpression, child) ||
+                    identical(parent.elseExpression, child))))) {
+      child = parent;
       parent = parent.parent;
     }
     if (parent is AwaitExpression ||
@@ -183,10 +190,10 @@ class _GlobalLookupVisitor extends SimpleAstVisitor<void> {
 /// (`discarded_levit_future`).
 ///
 /// Checks resolved calls on `Levit` (`delete`, `reset`, `runInScope`),
-/// `LevitScope`, `LevitScopeDisposable`, `LevitController`,
-/// `LevitScopeLifecycleController`, `LxReactive`, `LxBase`, `LxWorker`,
-/// `LevitAsyncMap`, `LevitLoopService`, `LevitLoopEngine`, `LevitTaskEngine`,
-/// and `LevitTaskGroup`.
+/// `LevitScope`, `LevitScopeDisposable`, `LevitDisposable`, `LevitDrainable`,
+/// `LevitController`, `LevitScopeLifecycleController`, `LxReactive`, `LxBase`,
+/// `LxVar`, `LxWorker`, `LevitAsyncMap`, `LevitLoopService`,
+/// `LevitLoopEngine`, `LevitTaskEngine`, and `LevitTaskGroup`.
 ///
 /// `super.*` lifecycle invocations are intentionally excluded here and handled
 /// by [AwaitLevitLifecycle]. Awaiting, returning, storing, or explicitly
@@ -208,7 +215,10 @@ class _GlobalLookupVisitor extends SimpleAstVisitor<void> {
 /// }
 /// ```
 ///
-/// Suppress with `// ignore: levit_lints/discarded_levit_future`.
+/// **Behavior & limits:** Resolves Levit library/type identity on direct
+/// expression statements; it does not track futures stored in variables or
+/// nested inside callbacks. Suppress with
+/// `// ignore: levit_lints/discarded_levit_future`.
 ///
 /// {@category Lifecycle Rules}
 class DiscardedLevitFuture extends AnalysisRule {
@@ -261,14 +271,17 @@ class _DiscardedFutureVisitor extends SimpleAstVisitor<void> {
         'waitForInitialization',
       },
       'LevitScopeDisposable': {'onClose'},
+      'LevitDisposable': {'dispose'},
+      'LevitDrainable': {'drain'},
       'LevitController': {'onClose', 'onBeforeClose'},
       'LevitScopeLifecycleController': {'close', 'replace', 'retry'},
       'LxReactive': {'close'},
       'LxBase': {'close'},
+      'LxVar': {'unbind', 'drain'},
       'LxWorker': {'close'},
-      'LevitLoopService': {'stop'},
-      'LevitLoopEngine': {'stopService', 'stopAllServices', 'dispose'},
-      'LevitTaskEngine': {'dispose'},
+      'LevitLoopService': {'stop', 'drain'},
+      'LevitLoopEngine': {'stopService', 'stopAllServices', 'dispose', 'drain'},
+      'LevitTaskEngine': {'dispose', 'drain'},
       'LevitTaskGroup': {'dispose', 'drain'},
       'LevitAsyncMap': {
         'fetch',
@@ -292,14 +305,16 @@ bool _isAsync(DartType? type) =>
 
 bool _isLevitMember(MethodInvocation node) {
   final uri = node.methodName.element?.library?.uri;
-  return uri?.scheme == 'package' &&
+  return uri != null &&
+      uri.scheme == 'package' &&
+      uri.pathSegments.isNotEmpty &&
       const {
         'levit_scope',
         'levit_reactive',
         'levit_dart_core',
         'levit_flutter_core',
         'levit_dart',
-      }.contains(uri!.pathSegments.first);
+      }.contains(uri.pathSegments.first);
 }
 
 Iterable<String?> _declaringLevitTypes(MethodInvocation node) sync* {
@@ -308,6 +323,7 @@ Iterable<String?> _declaringLevitTypes(MethodInvocation node) sync* {
   for (final type in [owner.thisType, ...owner.allSupertypes]) {
     final uri = type.element.library.uri;
     if (uri.scheme == 'package' &&
+        uri.pathSegments.isNotEmpty &&
         const {
           'levit_scope',
           'levit_reactive',

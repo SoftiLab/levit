@@ -391,3 +391,13 @@ Run the [complete Flutter example](../packages/kits/levit_flutter/example/lib/bo
 When a feature creates its own disposable repository, register its builder in that feature’s scope so the scope can close it. Registering a host-owned `LevitDisposable` via `scope.put` would also give that scope disposal responsibility. Use constructor injection for a borrowed service. Use `bindExisting` to give an existing local singleton registration another lookup type.
 
 For widgets that expect a Flutter `ValueListenable<T>`, use `lxValueListenable(source)` on the controller. Enable [levit_lints](../packages/tools/levit_lints) for lifecycle and widget scoping diagnostics during migration.
+
+---
+
+## Related Docs
+
+- [Getting Started](ONBOARDING.md)
+- [Advanced Recipes](ADVANCED.md)
+- [API Stability](STABILITY.md)
+- [SDK Compatibility](SDK_COMPATIBILITY.md)
+- API Reference: [`levit_flutter`](https://pub.dev/documentation/levit_flutter/latest/) · [`levit`](https://pub.dev/documentation/levit/latest/)

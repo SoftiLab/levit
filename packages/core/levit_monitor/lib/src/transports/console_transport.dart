@@ -42,19 +42,26 @@ enum LevitLogLevel {
 }
 
 /// Formats a single console log line for [LevitConsoleTransport].
+///
+/// {@category Middleware & Monitoring}
 typedef LevitLogFormatter = String Function(
     LevitLogLevel level, String message);
 
 /// Writes a formatted console log line produced by [LevitConsoleTransport].
+///
+/// {@category Middleware & Monitoring}
 typedef LevitLogOutput = void Function(String line);
 
 /// Configuration for log level overrides per event type.
 ///
 /// Allows fine-grained control over the [LevitLogLevel] assigned to each
-/// monitor event type. Only loggable levels (`trace` through `fatal`) may be
-/// assigned — using [LevitLogLevel.off] or [LevitLogLevel.all] as an event
-/// level throws an [ArgumentError]. To suppress specific event types
-/// completely, use [LevitMonitor.setFilter].
+/// monitor event type. Only loggable levels (`trace` through `fatal`) should
+/// be assigned—[LevitConsoleTransport.send] validates lazily *after* applying
+/// `minLevel` filtering and throws an [ArgumentError] if a non-filtered event
+/// resolves to [LevitLogLevel.off] or [LevitLogLevel.all] (so an `all`
+/// override under default `minLevel: trace` is silently filtered, whereas an
+/// `off` override throws even when `minLevel == LevitLogLevel.off`). To
+/// suppress specific event types completely, use [LevitMonitor.setFilter].
 ///
 /// ```dart
 /// LevitConsoleTransport(
@@ -131,7 +138,10 @@ class LevitLogLevelConfig {
 /// type. When attached through [LevitMonitor], events are frozen into
 /// [LevitEventEnvelope]s before delivery and logged as JSON strings; unfrozen
 /// typed events passed directly to [send] are formatted with human-readable
-/// summaries.
+/// summaries while still respecting `isSensitive` obfuscation and reading
+/// `LxSpi.cachedValue` for `LevitReactiveInitEvent` (never forcing lazy
+/// `LxComputed` evaluation or registering a dependency). Calling [send] after
+/// [close] is a silent no-op.
 ///
 /// ## Default Log Levels
 ///
@@ -212,6 +222,11 @@ class LevitConsoleTransport extends LevitTransport {
   })  : _formatter = formatter,
         _output = output ?? print;
 
+  /// Formats and writes [event] to the configured output sink.
+  ///
+  /// Silently no-ops after [close] or when the resolved level is below
+  /// [minLevel]. Throws [ArgumentError] if a non-filtered event resolves to
+  /// [LevitLogLevel.off] or [LevitLogLevel.all].
   @override
   void send(LevitMonitorEvent event) {
     if (_closed) return;
@@ -324,7 +339,7 @@ class LevitConsoleTransport extends LevitTransport {
       LevitReactiveBatchEvent e =>
         'BATCH: ${e.change.batchId} (${e.change.length} changes)',
       LevitReactiveInitEvent e =>
-        'INIT: ${e.reactive.name ?? '[anon]'} <${e.reactive.runtimeType}> = ${safeValue(e.reactive.value, sensitive: e.reactive.isSensitive)}',
+        'INIT: ${e.reactive.name ?? '[anon]'} <${e.reactive.runtimeType}> = ${safeValue(LxSpi.cachedValue(e.reactive), sensitive: e.reactive.isSensitive)}',
       LevitReactiveDisposeEvent e => 'DISPOSE: ${e.reactive.name ?? '[anon]'}',
       LevitReactiveGraphChangeEvent e =>
         'GRAPH: ${e.reactive.name} dependencies changed',
@@ -337,9 +352,9 @@ class LevitConsoleTransport extends LevitTransport {
       LevitDependencyInstanceCreateEvent e => 'DI CREATE: ${e.key}',
       LevitDependencyInstanceReadyEvent e => 'DI INIT: ${e.key}',
       LevitReactiveListenerAddedEvent e =>
-        'LISTENER ADD: ${e.reactive.name ?? '[anon]'} (Context: ${e.context})',
+        'LISTENER ADD: ${e.reactive.name ?? '[anon]'} (Context: ${e.reactive.isSensitive ? LevitMonitor.obfuscate(e.context) : e.context})',
       LevitReactiveListenerRemovedEvent e =>
-        'Listener removed: ${e.reactive.name} (Context: ${e.context?.type})',
+        'Listener removed: ${e.reactive.name} (Context: ${e.reactive.isSensitive ? LevitMonitor.obfuscate(e.context?.type) : e.context?.type})',
       LevitReactiveErrorEvent e =>
         'ERROR: ${e.reactive?.name ?? '[anon]'} - ${safeValue(e.error, sensitive: e.reactive?.isSensitive ?? false)}',
       LevitScopeCreateEvent e =>
@@ -349,9 +364,9 @@ class LevitConsoleTransport extends LevitTransport {
       LevitCustomMonitorEvent e =>
         'CUSTOM ${e.namespace}:${e.name} ${safeValue(e.toJson()['attributes'])}'
             '${e.error != null ? '\nError: ${safeValue(e.error, sensitive: e.sensitive)}' : ''}',
-      LevitLogEvent e => 'LOG: ${safeValue(e.data)}'
-          '${e.error != null ? '\nError: ${safeValue(e.error)}' : ''}'
-          '${e.stackTrace != null ? '\nStack: \n${e.stackTrace}' : ''}',
+      LevitLogEvent e => 'LOG: ${safeValue(e.data, sensitive: e.sensitive)}'
+          '${e.error != null ? '\nError: ${safeValue(e.error, sensitive: e.sensitive)}' : ''}'
+          '${e.stackTrace != null ? '\nStack: \n${safeValue(e.stackTrace, sensitive: e.sensitive)}' : ''}',
     };
   }
 

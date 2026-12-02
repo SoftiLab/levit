@@ -32,7 +32,7 @@ final maybeAuth = context.levit.findOrNull<AuthService>();
 ## Flutter Scope Widgets
 
 - **`LScopedView<C>.put(() => C(), builder: ...)`**: Owns a child scope and one primary controller.
-- **`LScope` / `LAsyncScope`**: Provides a scope to a subtree (`dependency` / `onConfigure`).
+- **`LScope` / `LAsyncScope`**: Provides a scope to a subtree (`configure:` / `LScope.put(...)`).
 - **`LView<T>` / `LAsyncView<T>`**: Consumes an existing dependency from the nearest scope. Pass captured inputs in `args: [id]` — a new resolver closure alone does not trigger re-resolution.
 - **`LRouteScope` / `LAsyncRouteScope`**: Binds scope lifetime to route identity (works with Navigator and GoRouter).
 - **Overlays:** Use `showLevitDialog` / `showLevitModalBottomSheet` (from `levit_flutter`) or `LScope.capture(context, child: ...)` so dialogs/sheets inherit the caller's scope.
@@ -77,18 +77,17 @@ scope.applyOverrides([
 
 ```dart
 class SearchController extends LevitController {
+  // Auto-linked by default in constructors and onInit().
   final query = ''.lx.named('query');
   late final TextEditingController textController;
 
   @override
   void onInit() {
     super.onInit();
-    own(query);
-    textController = own(
-      TextEditingController(),
-      dispose: (c) => c.dispose(),
-    );
-    own(LxWorker(query, (q) async => await runSearch(q)));
+    // Flutter ChangeNotifier subclasses dispose automatically via own(...).
+    textController = own(TextEditingController());
+    // Created in onInit(), so default auto-linking owns and closes the worker.
+    LxWorker(query, (q) async => await runSearch(q));
   }
 
   @override
@@ -103,6 +102,7 @@ class SearchController extends LevitController {
 }
 ```
 
-- `own(resource)` has built-in adapters for Levit reactives, scopes, disposables, `StreamSubscription`, `Timer`, `Sink`, and cleanup functions.
-- Unknown resource types require an explicit `dispose:` callback (`own(res, dispose: (r) => r.dispose())`).
+- Auto-linking is enabled by default for reactives and workers created in a controller constructor or `onInit()` (and inside `LevitStore` builders). Use `lx*` shorthands (`lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`, `lxAsyncMap`, `lxValueListenable`) for `late final` Levit fields.
+- `own(resource)` has built-in adapters for Levit reactives, scopes, disposables, `StreamSubscription`, `Timer`, `Sink`, cleanup functions, and (in Flutter via `levit_flutter` / `LevitFlutter.ensureInitialized()`) `ChangeNotifier` subclasses such as `TextEditingController`, `FocusNode`, and `ScrollController`.
+- Unknown third-party resource types require an explicit `dispose:` callback (`own(res, dispose: (r) => r.close())`).
 - Cleanup runs LIFO, awaited, and idempotent. Disposal failures aggregate into `LevitDisposalException`.

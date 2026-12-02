@@ -63,16 +63,18 @@ LevitMonitor.emitCustomEvent(
 ```
 
 - Pass `sensitive: true` to redact the full attribute payload and error details.
-- Primitives, lists, maps, `DateTime`, `Duration`, and `Uri` serialize directly;
-  other objects fall back to `toJson` or safe stringification, with cycle and
-  non-finite number guards.
+- Primitives, lists, maps, `DateTime`, `Duration` (as `inMicroseconds`), and
+  `Uri` serialize directly; other objects fall back to safe stringification
+  (`toString()`), with cycle, 32-level nesting depth (`'<max depth>'`), and
+  non-finite number guards. (`LevitLogEvent` data also supports `toJson()`.)
 - See [example/task_adapter.dart](https://github.com/softilab/levit/blob/main/packages/core/levit_monitor/example/task_adapter.dart)
   for bridging a `LevitTaskEngine` to `levit.tasks/tree` custom events.
 
 ## Awaited Lifecycle, Redaction & Retention
 
-- **Awaited attach/detach:** `attach`, `flush`, `detach`, `updateTransport`, and
-  transport `close` all return futures. Transport failures never corrupt
+- **Awaited attach/detach:** `LevitMonitor.attach`, `flush`, `detach`,
+  `LevitMonitorMiddleware.updateTransport` (on `package:levit_monitor/spi.dart`),
+  and transport `close` all return futures. Transport failures never corrupt
   application state and are aggregated in `LevitMonitorException` on awaited
   `flush` / `detach`.
 - **Auto-linking independence:** Attaching monitoring never alters the
@@ -106,7 +108,8 @@ LevitMonitor.emitCustomEvent(
 
 ## Wire Protocol & Snapshots
 
-`LevitMonitor.snapshot` (`LevitStateSnapshot`) maintains immutable, value-free
+`LevitMonitor.snapshot` returns an immutable `Map<String, dynamic>?` snapshot
+(backed by the SPI `LevitStateSnapshot` model) maintaining value-free
 dependency metadata and redacted reactive state reconstructed from frozen
 `LevitEventEnvelope` records (`LevitEventEnvelope.capture` /
 `LevitEventEnvelope.stateChange`). Derived `scope_progress` events (`version: 1`)

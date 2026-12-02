@@ -47,6 +47,9 @@ base class LevitTestScope {
   Future<void>? _closing;
 
   /// Creates an isolated root scope named [name] and applies [overrides].
+  ///
+  /// Throws a [StateError] if [overrides] contains duplicate overrides for the
+  /// same store and tag.
   LevitTestScope({
     String name = 'test',
     Iterable<LevitOverride> overrides = const [],
@@ -58,11 +61,13 @@ base class LevitTestScope {
   /// Runs [body] with [scope] bound as the active scope in the current [Zone].
   T run<T>(T Function() body) => scope.run(body);
 
-  /// Registers and immediately instantiates a dependency in [scope].
+  /// Registers and immediately instantiates a dependency in [scope], forwarding
+  /// optional [tag] and [permanent] flags to [LevitScope.put].
   S put<S>(S Function() builder, {Object? tag, bool permanent = false}) =>
       scope.put<S>(builder, tag: tag, permanent: permanent);
 
-  /// Registers a lazy dependency builder in [scope].
+  /// Registers a lazy dependency builder in [scope], forwarding optional [tag],
+  /// [permanent], and [isFactory] flags to [LevitScope.lazyPut].
   void lazyPut<S>(
     S Function() builder, {
     Object? tag,
@@ -76,7 +81,9 @@ base class LevitTestScope {
         isFactory: isFactory,
       );
 
-  /// Registers an asynchronous lazy dependency builder in [scope].
+  /// Registers an asynchronous lazy dependency builder in [scope], forwarding
+  /// optional [tag], [permanent], and [isFactory] flags to
+  /// [LevitScope.lazyPutAsync].
   Future<S> Function() lazyPutAsync<S>(
     Future<S> Function() builder, {
     Object? tag,
@@ -90,20 +97,25 @@ base class LevitTestScope {
         isFactory: isFactory,
       );
 
-  /// Resolves a registered dependency of type [S] from [scope].
+  /// Resolves a registered dependency of type [S] (qualified by [tag]) from
+  /// [scope].
   S find<S>({Object? tag}) => scope.find<S>(tag: tag);
 
-  /// Resolves a registered dependency of type [S] from [scope], or `null`.
+  /// Resolves a registered dependency of type [S] (qualified by [tag]) from
+  /// [scope], or `null` if missing.
   S? findOrNull<S>({Object? tag}) => scope.findOrNull<S>(tag: tag);
 
-  /// Asynchronously resolves a registered dependency of type [S] from [scope].
+  /// Asynchronously resolves a registered dependency of type [S] (qualified by
+  /// [tag]) from [scope].
   Future<S> findAsync<S>({Object? tag}) => scope.findAsync<S>(tag: tag);
 
-  /// Asynchronously resolves a registered dependency of type [S] from [scope], or `null`.
+  /// Asynchronously resolves a registered dependency of type [S] (qualified by
+  /// [tag]) from [scope], or `null` if missing.
   Future<S?> findOrNullAsync<S>({Object? tag}) =>
       scope.findOrNullAsync<S>(tag: tag);
 
-  /// Resolves a [LevitStore] recipe in [scope].
+  /// Resolves a [LevitStore] recipe in [scope], forwarding [tag] and
+  /// [localOnly].
   T findStore<T>(
     LevitStore<T> store, {
     Object? tag,
@@ -111,7 +123,8 @@ base class LevitTestScope {
   }) =>
       scope.findStore<T>(store, tag: tag, localOnly: localOnly);
 
-  /// Asynchronously resolves a [LevitAsyncStore] recipe in [scope].
+  /// Asynchronously resolves a [LevitAsyncStore] recipe in [scope], forwarding
+  /// [tag] and [localOnly].
   Future<T> findAsyncStore<T>(
     LevitAsyncStore<T> store, {
     Object? tag,
@@ -140,6 +153,10 @@ base class LevitTestScope {
   /// Waits until all [track]ed operations and pending scope initializations
   /// have completed, then throws [LevitTestException] if any errors were
   /// recorded.
+  ///
+  /// Recorded failures are retained rather than cleared when thrown, so
+  /// catching [settle] and subsequently calling [settle] or [close] will
+  /// report those failures again.
   Future<void> settle() async {
     do {
       await Future.wait(_pending.toList());
@@ -148,8 +165,10 @@ base class LevitTestScope {
     if (_errors.isNotEmpty) throw LevitTestException(_errors);
   }
 
-  /// Disposes [scope], awaits all tracked work via [settle], and throws
-  /// [LevitTestException] if any task or teardown error occurred.
+  /// Initiates [LevitScope.dispose] on [scope] first so cancellation signals
+  /// reach tracked work, awaits [settle], then awaits final scope disposal
+  /// completion and throws [LevitTestException] if any task or teardown error
+  /// occurred.
   ///
   /// Idempotent: subsequent calls return the same [Future].
   Future<void> close() => _closing ??= _close();

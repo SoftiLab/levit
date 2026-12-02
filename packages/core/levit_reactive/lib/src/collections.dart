@@ -5,6 +5,17 @@ part of 'reactive_library.dart';
 /// [LxList] implements [List] and intercepts all mutating operations
 /// (`add`, `remove`, `sort`, etc.) to trigger reactive updates.
 ///
+/// **Observation granularity:**
+/// - Fine-grained reads: `[]`, `elementAt`, [entry], `first`, `last` (observes
+///   both `length` and `length - 1`), `single`, `length`, `isEmpty`,
+///   `isNotEmpty`, and `asMap()[i]`.
+/// - Whole-list reads: `iterator`, `contains`, `forEach`, `map`, `where`,
+///   `indexOf`, and other full-collection traversals.
+///
+/// **Ownership:** [LxList] borrows its elements—removing an element does not
+/// close or dispose it. Passing `initial` to [LxList.new] wraps that list by
+/// reference; use [LxList.from] or `.lx` to copy into a fresh backing list.
+///
 /// ```dart
 /// final items = <String>[].lx;
 ///
@@ -18,7 +29,8 @@ class LxList<E> extends LxVar<List<E>>
     implements List<E> {
   /// Creates a reactive list.
   ///
-  /// Backed by [initial] if provided, otherwise an empty list.
+  /// Wraps [initial] by reference if provided (mutations reflect in [initial]),
+  /// otherwise creates an empty list. Use [LxList.from] to copy elements.
   LxList({List<E>? initial, String? name, bool isSensitive = false})
       : super(initial ?? <E>[], name: name, isSensitive: isSensitive);
 
@@ -51,6 +63,8 @@ class LxList<E> extends LxVar<List<E>>
           : (exists: false, value: null);
 
   /// Observes a position, including a position beyond the current length.
+  ///
+  /// Throws a [RangeError] if [index] is negative.
   LxListEntry<E> entry(int index) {
     RangeError.checkNotNegative(index, 'index');
     return LxListEntry._(this, index);
@@ -246,7 +260,7 @@ class LxList<E> extends LxVar<List<E>>
   @override
   E get last {
     final n = length;
-    _observe(_ReadKind.element, n - 1);
+    if (n > 0) _observe(_ReadKind.element, n - 1);
     return _value.last;
   }
 
@@ -386,6 +400,8 @@ class LxList<E> extends LxVar<List<E>>
   List<R> cast<R>() => List.castFrom<E, R>(this);
 
   /// Replaces all current elements with [elements] in a single notification.
+  ///
+  /// No-ops if [elements] is identical to `this` or the current backing list.
   void assign(Iterable<E> elements) {
     if (identical(elements, this) || identical(elements, _value)) return;
     final copy = List<E>.of(elements);
@@ -426,6 +442,17 @@ class _ListIndexMap<E> extends UnmodifiableMapBase<int, E> {
 /// [LxMap] implements [Map] and intercepts all mutating operations
 /// (`operator []=`, `remove`, `clear`, etc.) to trigger reactive updates.
 ///
+/// **Observation granularity:**
+/// - Fine-grained reads: `[]`, `containsKey`, `length`, `isEmpty`,
+///   `isNotEmpty`, `keys`, and [entry].
+/// - Whole-map reads: `values`, `entries`, `containsValue`, `forEach`, and
+///   `map`.
+///
+/// **Ownership:** [LxMap] borrows its values—removing an entry does not close
+/// or dispose it. Passing `initial` to [LxMap.new] wraps that map by reference
+/// (and uses conservative address equality checks for custom-equality backing
+/// maps); use [LxMap.from] or `.lx` to copy into a standard backing map.
+///
 /// ```dart
 /// final settings = {'theme': 'dark'}.lx;
 ///
@@ -439,7 +466,7 @@ class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
     implements Map<K, V> {
   /// Creates a reactive map.
   ///
-  /// Backed by [initial] if provided, otherwise an empty map.
+  /// Wraps [initial] by reference if provided, otherwise creates an empty map.
   LxMap({Map<K, V>? initial, String? name, bool isSensitive = false})
       : super(
           initial ?? <K, V>{},
@@ -599,6 +626,8 @@ class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
   Map<RK, RV> cast<RK, RV>() => Map.castFrom<K, V, RK, RV>(this);
 
   /// Replaces all entries as one mutation.
+  ///
+  /// No-ops if [other] is identical to `this` or the current backing map.
   void assign(Map<K, V> other) {
     if (identical(other, this) || identical(other, _value)) return;
     mutate(
@@ -611,15 +640,28 @@ class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
 
 /// A reactive set that notifies observers on modification.
 ///
-/// A reactive read of [contains] observes membership of the queried element.
-/// Iterating the set observes its contents as a whole. Lazy iterables and
-/// [cast] views follow the current backing set when [value] is replaced.
+/// **Observation granularity:** Only [contains] is fine-grained (observing
+/// membership of the queried element). Unlike [LxList] and [LxMap], reading
+/// `length`, `isEmpty`, `isNotEmpty`, `first`, `last`, `lookup`, or iterating
+/// the set observes the whole set. Lazy iterables and [cast] views follow the
+/// current backing set when [value] is replaced.
+///
+/// **Ownership:** [LxSet] borrows its elements—removing an element does not
+/// close or dispose it. Passing `initial` to [LxSet.new] wraps that set by
+/// reference; use [LxSet.from] or `.lx` to copy into a standard backing set.
+///
+/// ```dart
+/// final selected = <String>{}.lx;
+/// final hasAlpha = LxComputed(() => selected.contains('alpha'));
+/// selected.add('beta'); // hasAlpha does not recompute
+/// selected.add('alpha'); // hasAlpha recomputes to true
+/// ```
 ///
 /// {@category Reactive State}
 class LxSet<E> extends _KeyedCollection<Set<E>> implements Set<E> {
   /// Creates a reactive set.
   ///
-  /// Backed by [initial] if provided, otherwise an empty set.
+  /// Wraps [initial] by reference if provided, otherwise creates an empty set.
   LxSet({Set<E>? initial, String? name, bool isSensitive = false})
       : super(
           initial ?? <E>{},
@@ -809,6 +851,8 @@ class LxSet<E> extends _KeyedCollection<Set<E>> implements Set<E> {
       _standardAddresses ? <R>{} : _value.difference(_value).cast<R>().toSet();
 
   /// Replaces all elements with [elements] in a single notification.
+  ///
+  /// No-ops if [elements] is identical to `this` or the current backing set.
   void assign(Iterable<E> elements) {
     if (identical(elements, this) || identical(elements, _value)) return;
     final copy = List<E>.of(elements);

@@ -16,9 +16,11 @@ Cursor, Gemini CLI, etc.).
 ## Features
 
 - **Authenticated loopback relay:** Binds strictly to `127.0.0.1`, validates
-  `Host` and `Origin` headers, and requires a shared bearer/query token.
-- **Read-only inspection:** Never mutates application state and respects
-  `levit_monitor` redaction for sensitive reactives.
+  `Host` and `Origin` headers, and requires a shared token (`Authorization: Bearer <token>` takes precedence over `?token=` when both are present).
+- **App-read-only inspection:** Never mutates monitored application state and
+  respects `levit_monitor` redaction for sensitive reactives. Conditional
+  watches (`create_watch` / `remove_watch`) mutate only inspector-local state
+  inside the MCP server process.
 - **MCP tools:**
   - `list_sessions` — Active and recently disconnected app sessions.
   - `inspect_scope_tree` — Live DI scope hierarchy, registrations, and cleanup state.
@@ -93,3 +95,15 @@ For Flutter Web debug sessions, explicitly opt in to the dev-server origin:
 ```bash
 levit_mcp --port 9200 --token dev-local-token --allow-web-origin http://localhost:8080
 ```
+
+## CLI Options
+
+| Flag | Default | Description |
+| :-- | :-- | :-- |
+| `--port`, `-p` | `9200` | Loopback port on `127.0.0.1` (`0` selects an ephemeral OS port). |
+| `--token`, `-t` | `LEVIT_MCP_TOKEN` or generated | Shared authentication token required by producers (`Authorization: Bearer` overrides `?token=`). |
+| `--allow-web-origin` | *(none)* | Repeatable browser `Origin` allowlist entry (`http`/`https` origin without path/query/fragment). |
+| `--history-capacity` | `500` | Maximum recent events retained per session snapshot (`>= 0`). |
+| `--max-sessions` | `16` | Maximum sessions retained simultaneously (`>= 1`). |
+| `--max-connections` | `32` | Maximum concurrent WebSocket producer connections (`>= 1`). |
+| `--help`, `-h` | `false` | Print CLI usage and exit. |

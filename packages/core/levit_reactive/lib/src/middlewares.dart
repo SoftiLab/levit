@@ -27,7 +27,9 @@ class LevitReactiveChange<T> {
 
   /// A callback that writes a supplied `value` back to the reactive variable.
   ///
-  /// Call `restore?.call(oldValue)` to undo or `restore?.call(newValue)` to redo.
+  /// Call `restore?.call(oldValue)` to undo or `restore?.call(newValue)` to
+  /// redo. Restoring bypasses [LevitReactiveMiddleware.onSet] hooks and is a
+  /// no-op when the underlying reactive is disposed.
   final void Function(dynamic value)? restore;
 
   /// Creates a record of a state change.
@@ -67,7 +69,10 @@ class LevitReactiveChange<T> {
 ///
 /// {@category Middleware & Monitoring}
 class LevitReactiveBatch implements LevitReactiveChange<void> {
-  /// The individual (reactive, change) pairs within this batch.
+  /// The individual `(reactive, change)` pairs recorded within this batch.
+  ///
+  /// Entries are populated while `next()` runs; [LevitReactiveMiddleware.onBatch]
+  /// hooks should inspect [entries] after `next()` completes.
   final List<(LxReactive, LevitReactiveChange)> entries;
 
   /// A unique identifier for this batch execution.
@@ -148,12 +153,30 @@ class LevitReactiveBatch implements LevitReactiveChange<void> {
 /// *   Listener activity ([startedListening], [stoppedListening])
 /// *   Errors ([onReactiveError])
 ///
+/// Wrapping hooks ([onSet], [onBatch], [onDispose]) compose outermost-first in
+/// registration order; observer hooks ([onInit], [onGraphChange],
+/// [startedListening], [stoppedListening], [onReactiveError]) run in
+/// registration order.
+///
+/// ```dart
+/// class ChangeLogger extends LevitReactiveMiddleware {
+///   @override
+///   LevitReactiveOnSet get onSet => (next, reactive, change) => (value) {
+///     print('${reactive.name}: ${change.oldValue} -> ${change.newValue}');
+///     next(value);
+///   };
+/// }
+///
+/// Lx.addMiddleware(ChangeLogger(), token: #logger);
+/// ```
+///
 /// {@category Middleware & Monitoring}
 abstract class LevitReactiveMiddleware {
   /// Base constructor.
   const LevitReactiveMiddleware();
 
   static final List<LevitReactiveMiddleware> _middlewares = [];
+  static List<LevitReactiveMiddleware> _middlewareSnapshot = const [];
   static final Map<Object, LevitReactiveMiddleware> _middlewaresByToken = {};
 
   static bool _hasSetMiddlewares = false;
@@ -165,6 +188,9 @@ abstract class LevitReactiveMiddleware {
   static bool _hasErrorMiddlewares = false;
 
   static void _updateFlags() {
+    _middlewareSnapshot = List<LevitReactiveMiddleware>.unmodifiable(
+      _middlewares,
+    );
     _hasSetMiddlewares = false;
     _hasBatchMiddlewares = false;
     _hasDisposeMiddlewares = false;
@@ -244,10 +270,21 @@ abstract class LevitReactiveMiddleware {
     LevitReactiveMiddleware existingByToken,
     LevitReactiveMiddleware middleware,
   ) {
-    final index = _middlewares.indexOf(existingByToken);
-    if (index >= 0) _middlewares[index] = middleware;
-    if (index < 0) _middlewares.add(middleware);
     _middlewaresByToken[token] = middleware;
+    final existingStillTokenized = _middlewaresByToken.values.any(
+      (registered) => identical(registered, existingByToken),
+    );
+    final alreadyRegistered = _middlewares.contains(middleware);
+    final index = _middlewares.indexOf(existingByToken);
+    if (existingStillTokenized) {
+      if (!alreadyRegistered) _middlewares.add(middleware);
+    } else if (alreadyRegistered) {
+      if (index >= 0) _middlewares.removeAt(index);
+    } else if (index >= 0) {
+      _middlewares[index] = middleware;
+    } else {
+      _middlewares.add(middleware);
+    }
     _updateFlags();
     return middleware;
   }
@@ -268,7 +305,9 @@ abstract class LevitReactiveMiddleware {
   static bool removeByToken(Object token) {
     final middleware = _middlewaresByToken.remove(token);
     if (middleware == null) return false;
-
+    _middlewaresByToken.removeWhere(
+      (_, registered) => identical(registered, middleware),
+    );
     return _removeByTokenizedMiddleware(middleware);
   }
 
@@ -302,7 +341,12 @@ abstract class LevitReactiveMiddleware {
   /// Returns `true` if middlewares are currently being bypassed.
   static bool get bypassMiddleware => _bypassMiddleware;
 
-  /// Bypasses all middlewares for the duration of [action].
+  /// Synchronously bypasses [onSet] (including batch entry recording) and
+  /// [onDispose] middleware hooks for the duration of [action].
+  ///
+  /// Observer hooks ([onInit], [onBatch], [onGraphChange], [startedListening],
+  /// [stoppedListening], [onReactiveError]) and [LevitReactiveMetadataObserver]
+  /// continue to fire. Does not span `await` boundaries.
   static void runWithoutMiddleware(void Function() action) {
     final prev = _bypassMiddleware;
     _bypassMiddleware = true;
@@ -313,16 +357,22 @@ abstract class LevitReactiveMiddleware {
     }
   }
 
-  /// Intercepts value mutations.
+  /// Intercepts value mutations and [LxReactive.refresh] calls.
   ///
-  /// Return a wrapped function to modify or log the set operation.
+  /// Skipped when a write compares equal to the current value; invoked with
+  /// `oldValue == newValue` on [LxReactive.refresh]. Omitting `next(value)`
+  /// cancels the mutation.
   LevitReactiveOnSet? get onSet => null;
 
   /// Intercepts batch operations. Await completion only when
   /// [LevitReactiveBatch.isAsync] is `true`; synchronous boundaries close on return.
   LevitReactiveOnBatch? get onBatch => null;
 
-  /// Intercepts disposal.
+  /// Intercepts reactive disposal during [LxReactive.close].
+  ///
+  /// Disposal cannot be prevented: even if a middleware omits `next()` or
+  /// throws, the underlying reactive still releases its resources and any
+  /// thrown errors are aggregated into [LxCleanupException].
   LevitReactiveOnDispose? get onDispose => null;
 
   /// Observes initialization of new reactive objects.
@@ -332,15 +382,31 @@ abstract class LevitReactiveMiddleware {
   void Function(LxReactive computed, List<LxReactive> dependencies)?
       get onGraphChange => null;
 
-  /// Observes when a new listener is added.
+  /// Observes when a synchronous listener is added via
+  /// [LxReadable.addListener].
+  ///
+  /// Fires only when listener membership actually changes (never for duplicate
+  /// listeners, disposed reactives, or [LxReadable.stream] subscriptions).
+  /// `context` is `null` unless invoked inside [LxSpi.runWithContext].
   void Function(LxReactive reactive, LxListenerContext? context)?
       get startedListening => null;
 
-  /// Observes when a listener is removed.
+  /// Observes when a synchronous listener is removed via
+  /// [LxReadable.removeListener].
+  ///
+  /// Fires only when an existing listener is actually removed (never for
+  /// missing listeners, [LxReadable.stream] cancellations, or bulk listener
+  /// clearing during [LxReactive.close] / [LevitReactiveNotifier.dispose]).
+  /// `context` is `null` unless invoked inside [LxSpi.runWithContext].
   void Function(LxReactive reactive, LxListenerContext? context)?
       get stoppedListening => null;
 
-  /// Observes errors caught during notification.
+  /// Observes synchronous listener errors caught during reactive notification.
+  ///
+  /// Registering **any** middleware with a non-null [onReactiveError]
+  /// suppresses rethrowing listener errors to the state writer and routes them
+  /// here instead. Applies only to synchronous notifier listener errors (not
+  /// [LxComputed] compute errors or async [LxWorker] callback rejections).
   void Function(Object error, StackTrace? stack, LxReactive? context)?
       get onReactiveError => null;
 }
@@ -379,7 +445,7 @@ abstract class _LevitReactiveMiddlewareChain {
     if (!LevitReactiveMiddleware._hasSetMiddlewares) return next;
 
     void Function(dynamic) current = (dynamic v) => next(v as T);
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
 
     for (var i = middlewares.length - 1; i >= 0; i--) {
       final hook = middlewares[i].onSet;
@@ -402,7 +468,7 @@ abstract class _LevitReactiveMiddlewareChain {
   ) {
     if (!LevitReactiveMiddleware._hasBatchMiddlewares) return next;
     var current = next;
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = middlewares.length - 1; i >= 0; i--) {
       final hook = middlewares[i].onBatch;
       if (hook != null) {
@@ -419,7 +485,7 @@ abstract class _LevitReactiveMiddlewareChain {
   ) {
     if (!LevitReactiveMiddleware._hasDisposeMiddlewares) return next;
     var current = next;
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = middlewares.length - 1; i >= 0; i--) {
       final hook = middlewares[i].onDispose;
       if (hook != null) {
@@ -432,7 +498,7 @@ abstract class _LevitReactiveMiddlewareChain {
   /// Notifies middlewares of a reactive object initialization.
   static void applyOnInit(LxReactive reactive) {
     if (!LevitReactiveMiddleware._hasInitMiddlewares) return;
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = 0; i < middlewares.length; i++) {
       middlewares[i].onInit?.call(reactive);
     }
@@ -444,7 +510,7 @@ abstract class _LevitReactiveMiddlewareChain {
     List<LxReactive> dependencies,
   ) {
     if (!LevitReactiveMiddleware._hasGraphChangeMiddlewares) return;
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = 0; i < middlewares.length; i++) {
       middlewares[i].onGraphChange?.call(computed, dependencies);
     }
@@ -458,7 +524,7 @@ abstract class _LevitReactiveMiddlewareChain {
     if (!LevitReactiveMiddleware._hasListenerMiddlewares) {
       return;
     }
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = 0; i < middlewares.length; i++) {
       middlewares[i].startedListening?.call(reactive, context);
     }
@@ -470,7 +536,7 @@ abstract class _LevitReactiveMiddlewareChain {
     LxListenerContext? context,
   ) {
     if (!LevitReactiveMiddleware._hasListenerMiddlewares) return;
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = 0; i < middlewares.length; i++) {
       middlewares[i].stoppedListening?.call(reactive, context);
     }
@@ -483,18 +549,20 @@ abstract class _LevitReactiveMiddlewareChain {
     LxReactive? context,
   ) {
     if (!LevitReactiveMiddleware._hasErrorMiddlewares) return;
-    final middlewares = LevitReactiveMiddleware._middlewares;
+    final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = 0; i < middlewares.length; i++) {
       middlewares[i].onReactiveError?.call(error, stack, context);
     }
   }
 }
 
-/// Optional SPI observer for reactive metadata mutations (`name`, `ownerId`,
-/// `isSensitive`), independent of value notifications.
+/// Advanced optional SPI observer for reactive metadata mutations (`name`,
+/// `ownerId`, `isSensitive`), independent of value notifications
+/// (`package:levit_reactive/spi.dart`).
 ///
-/// Implement on a [LevitReactiveMiddleware] registered via `Lx.addMiddleware`
-/// (or `Levit.addStateMiddleware`).
+/// Implement on a [LevitReactiveMiddleware] registered via [Lx.addMiddleware]
+/// (or `Levit.addStateMiddleware`). Exceptions thrown by [onReactiveMetadata]
+/// are not caught or isolated by the reactive runtime.
 ///
 /// {@category SPI}
 abstract interface class LevitReactiveMetadataObserver {
