@@ -1,21 +1,14 @@
 name: release
-run-name: ${{ github.event_name == 'push' && format('Publish {0}', github.ref_name) || 'Workspace publish dry run' }}
+run-name: Publish ${{ github.ref_name }}
 
 on:
   push:
     tags: ['*-v[0-9]*']
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  dry-run:
-    if: github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/_publish.yml
-    with:
-      dry-run: true
-
   verify-ci:
     name: Verify main CI for tagged commit
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted
@@ -30,7 +23,8 @@ jobs:
         run: |
           api="repos/$GITHUB_REPOSITORY/actions"
           for attempt in {1..9}; do
-            runs=$(gh api --method GET --paginate "$api/workflows/main_push.yml/runs"               -f branch=main -f event=push -f head_sha="$GITHUB_SHA" -F per_page=100)
+            runs=$(gh api --method GET --paginate "$api/workflows/main_push.yml/runs" \
+              -f branch=main -f event=push -f head_sha="$GITHUB_SHA" -F per_page=100)
             ids=$(jq -r --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
               .workflow_runs[] | select(.head_sha == $sha and .head_repository.full_name == $repo
                 and .event == "push" and .head_branch == "main") | .id' <<< "$runs")
@@ -54,5 +48,3 @@ jobs:
       contents: read
       id-token: write
     uses: ./.github/workflows/_publish.yml
-    with:
-      dry-run: false

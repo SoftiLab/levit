@@ -140,15 +140,17 @@ This writes `coverage/packages_test_coverage.md` (git-ignored).
 
 | Entry point | Trigger | Checks |
 | --- | --- | --- |
-| `dev_push` | Push to `dev` | Formatting, static analysis, and spelling |
-| `main_pr` | Pull request targeting `main` | Checks, spelling, coverage, Pana, and a workspace publish dry run feed **Main PR gate** |
+| `dev_push` | Push to `dev` | Formatting, semantic test naming, static analysis, and spelling |
+| `main_pr` | Pull request targeting `main` or manual dispatch | Full CI and a workspace publish dry run feed **Main PR gate** on PRs or **Manual CI gate** on manual runs |
 | `main_push` | Push to `main` | The same checks feed **Main CI gate**, then the tagging job runs on that SHA |
-| `release` | Package tag push or manual dispatch | A tag verifies the main gate and publishes one package. Manual dispatch rehearses all public packages. |
+| `release` | Package tag push | Verify the main gate for the tagged SHA and publish that package. |
 
-Each scenario calls the underscore-prefixed reusable workflows directly.
+Each scenario calls its checks directly so each one appears in the run graph.
+Full CI adds minimum-SDK tests, lint-plugin compatibility, DartDoc validation,
+Dart tests, Flutter tests, browser contracts, coverage, Pana, and the workspace
+publish dry run. Both main gates require every check they call to succeed.
 Coverage runs the stable-SDK tests for public packages at a 100% threshold.
-Root, private-package, example, browser, and SDK compatibility tests run in
-the checks workflow. Four Pana groups each share a temporary workspace registry.
+Each of the four Pana groups shares a temporary workspace registry across its packages.
 
 ### One-time publishing setup
 
@@ -186,8 +188,9 @@ the checks workflow. Four Pana groups each share a temporary workspace registry.
    resolving a transient failure or publishing the sibling, rerun the failed
    job on the original tag. When a tag exists, the tagging job reports the
    original publish run. A failed run can be retried at that link. Tag identity
-   is preserved. Use manual **release** for a dry run of every public package,
-   including already-published versions. The DevTools archive check requires a
+   is preserved. Run **main_pr** manually for full CI and a dry run of every public
+   package, including already-published versions. For just the publish rehearsal
+   locally, run `melos run publish:dry-run --no-select`. The DevTools archive check requires a
    nonempty `extension/devtools/build/main.dart.js`. The live job uploads the
    archive inspected in that checkout.
 

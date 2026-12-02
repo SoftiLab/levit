@@ -12,10 +12,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
-    uses: ./.github/workflows/_checks.yml
-    with:
-      quick: true
+  format:
+    uses: ./.github/workflows/_format.yml
+
+  test-names:
+    uses: ./.github/workflows/_test_names.yml
+
+  analyze:
+    uses: ./.github/workflows/_analyze.yml
 
   spelling:
     uses: ./.github/workflows/_spelling.yml

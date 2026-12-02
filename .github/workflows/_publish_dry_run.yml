@@ -1,0 +1,26 @@
+name: Workspace publish dry run
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  publish-dry-run:
+    name: Publish Dry Run
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Levit
+        uses: ./.github/actions/setup-levit
+        with:
+          pub-cache-suffix: ${{ hashFiles('**/pubspec.yaml', 'melos.yaml') }}
+
+      - name: Build DevTools and validate packages
+        run: dart run melos run publish:dry-run --no-select

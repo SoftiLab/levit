@@ -1,0 +1,54 @@
+name: Lint plugin compatibility
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-plugin:
+    name: levit_lints (Dart ${{ matrix.sdk }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        sdk: ['3.10.0', stable]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@e51d8e571e22473a2ddebf0ef8a2123f0ab2c02c # v1.7.1
+        with:
+          sdk: ${{ matrix.sdk }}
+      - name: Install lint package dependencies
+        working-directory: packages/tools/levit_lints
+        run: dart pub get
+      - name: Analyze the rules
+        working-directory: packages/tools/levit_lints
+        run: dart analyze --fatal-infos
+      - name: Test the rules
+        working-directory: packages/tools/levit_lints
+        run: dart test
+      - name: Install consuming kit dependencies
+        working-directory: packages/kits/levit
+        run: dart pub get
+      - name: Load the plugin in a consuming package
+        run: dart run scripts/check_lint_plugin.dart
+
+  workspace-consumer:
+    name: Lint plugin with the workspace SDK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-levit
+        with:
+          bootstrap: 'false'
+          pub-cache-suffix: ${{ hashFiles('**/pubspec.yaml', 'melos.yaml') }}
+      - name: Resolve dependencies for the offline consumer check
+        run: |
+          (cd packages/tools/levit_lints && dart pub get)
+          (cd packages/kits/levit && dart pub get)
+      - name: Verify native lint plugin
+        run: dart scripts/check_lint_plugin.dart
