@@ -512,10 +512,12 @@ final class LevitAsyncMap<K, T>
   })  : _engine = engine ?? LevitTaskEngine(maxConcurrent: 8),
         _ownsEngine = engine == null,
         _now = now ?? DateTime.now {
-    if (maxInactiveEntries < 1)
+    if (maxInactiveEntries < 1) {
       throw RangeError.value(maxInactiveEntries, 'maxInactiveEntries');
-    if (gracePeriod.isNegative || staleTime.isNegative)
+    }
+    if (gracePeriod.isNegative || staleTime.isNegative) {
       throw ArgumentError('Durations must be nonnegative.');
+    }
   }
 
   /// Whether disposal of this map has started.
@@ -884,8 +886,9 @@ final class LevitAsyncMap<K, T>
         );
       }
       final pending = item._refresh;
-      if (pending != null)
+      if (pending != null) {
         await pending.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+      }
     }
     while (_retiring.isNotEmpty) {
       await Future.wait(_retiring.toList());

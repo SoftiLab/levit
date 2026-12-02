@@ -78,8 +78,9 @@ class LevitTaskEngine
 
   void _notifyTaskTree() {
     final tree = _taskTree;
-    if (tree != null && !tree.isDisposed)
+    if (tree != null && !tree.isDisposed) {
       tree.value = LevitTaskTreeSnapshot._(rootGroup);
+    }
   }
 
   LevitTaskGroup _resolveGroup(LevitTaskGroup? group) {
@@ -88,8 +89,9 @@ class LevitTaskEngine
             ? LevitTaskGroup.current
             : null) ??
         rootGroup;
-    if (!identical(resolved.engine, this))
+    if (!identical(resolved.engine, this)) {
       throw ArgumentError('Group belongs to another engine.');
+    }
     resolved._ensureAdmission();
     return resolved;
   }
@@ -163,8 +165,9 @@ class LevitTaskEngine
     if (maxConcurrent < 1) {
       throw RangeError.range(maxConcurrent, 1, null, 'maxConcurrent');
     }
-    if (maxPending != null && maxPending! < 1)
+    if (maxPending != null && maxPending! < 1) {
       throw RangeError.value(maxPending!, 'maxPending');
+    }
   }
 
   static int _nextTaskId = 0;
@@ -722,12 +725,13 @@ class LevitTaskEngine
               groupId: cacheScope,
             ));
       if (execution.config.deadline case final deadline?) {
-        if (!DateTime.now().isBefore(deadline))
+        if (!DateTime.now().isBefore(deadline)) {
           execution.cancellation.cancel(
             const LevitTaskCancellationReason(
               LevitTaskCancellationKind.deadlineExceeded,
             ),
           );
+        }
       }
       if (execution.cancellation.isCancelled) {
         _completeCancelled(
@@ -1059,7 +1063,7 @@ class LevitTaskEngine
     }
     _emitTaskEvent(event, onEvent: onEvent);
     execution.config.group._taskFinished(execution);
-    if (!execution.completer.isCompleted)
+    if (!execution.completer.isCompleted) {
       execution.completer.completeError(
         reason == LevitTaskSkipReason.superseded
             ? LevitTaskSupersededException(
@@ -1076,6 +1080,7 @@ class LevitTaskEngine
               ),
         stackTrace ?? StackTrace.current,
       );
+    }
   }
 
   LevitTaskSkipReason _cancellationReason(
@@ -1141,7 +1146,9 @@ class LevitTaskEngine
   }) {
     if (execution.config.onEvent == null &&
         onTaskEvent == null &&
-        LevitTaskMiddleware._middlewares.isEmpty) return null;
+        LevitTaskMiddleware._middlewares.isEmpty) {
+      return null;
+    }
     final startedAt = execution.startedAt;
     final end = phase == LevitTaskPhase.completed ? DateTime.now() : null;
     return LevitTaskEvent(
@@ -1319,8 +1326,9 @@ class LevitTaskEngine
     // Include runners present at admission and any started by group bodies
     // before the root sealed. A completed root cannot admit more runners.
     await Future.wait({...admitted, ..._runners});
-    if (_cleanupFailures.isNotEmpty)
+    if (_cleanupFailures.isNotEmpty) {
       throw LevitDisposalException.aggregate(_cleanupFailures);
+    }
   }
 
   /// Stops admissions, cancels work, and waits for execution cleanup.

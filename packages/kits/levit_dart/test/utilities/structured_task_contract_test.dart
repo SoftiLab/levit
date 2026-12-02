@@ -356,8 +356,10 @@ void main() {
       final engine = LevitTaskEngine(
         maxConcurrent: 1,
         onTaskEvent: (event) {
-          if (event.type == LevitTaskEventType.progress && !started.isCompleted)
+          if (event.type == LevitTaskEventType.progress &&
+              !started.isCompleted) {
             started.complete();
+          }
         },
       );
       final group = LevitTaskGroup(engine: engine);

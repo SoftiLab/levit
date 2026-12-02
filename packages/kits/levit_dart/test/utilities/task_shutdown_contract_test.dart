@@ -102,8 +102,9 @@ void main() {
         final result = engine.schedule((_) async {
           started.complete();
           await release.future;
-          if (countdown != null)
+          if (countdown != null) {
             expect(countdown.remaining.isDisposed, isFalse);
+          }
           if (service != null) expect(service.stopped, isFalse);
         });
         await started.future;

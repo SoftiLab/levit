@@ -211,7 +211,7 @@ class LevitLoopEngine
         ),
     ]);
     final errors = results.whereType<AsyncError>().toList();
-    if (errors.isNotEmpty)
+    if (errors.isNotEmpty) {
       throw LevitDisposalException([
         for (final error in errors)
           LevitDisposalFailure(
@@ -220,6 +220,7 @@ class LevitLoopEngine
             stackTrace: error.stackTrace,
           ),
       ]);
+    }
   }
 
   /// The current reactive status borrowed from the registered service for [id],

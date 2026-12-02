@@ -114,8 +114,9 @@ final class LevitRetryPolicy {
         'Retry delays must be nonnegative and capped by maxDelay.',
       );
     }
-    if (!jitter.isFinite || jitter < 0 || jitter > 1)
+    if (!jitter.isFinite || jitter < 0 || jitter > 1) {
       throw RangeError.range(jitter, 0, 1, 'jitter');
+    }
   }
 
   /// Computes the backoff delay for 1-based retry [attempt] (`initialDelay *
@@ -356,8 +357,9 @@ final class LevitTaskGroup
     final owner = parent ??
         (identical(current?.engine, engine) ? current : null) ??
         engine.rootGroup;
-    if (!identical(owner.engine, engine))
+    if (!identical(owner.engine, engine)) {
       throw ArgumentError('Parent and child must use the same engine.');
+    }
     return LevitTaskGroup._(
       engine,
       owner,
@@ -388,8 +390,9 @@ final class LevitTaskGroup
 
   void _ensureAdmission() {
     engine._ensureUsable();
-    if (_sealed || _complete || isCancelled)
+    if (_sealed || _complete || isCancelled) {
       throw StateError('Task group $name is closing.');
+    }
     if (deadline != null && !DateTime.now().isBefore(deadline!)) {
       cancel(
         const LevitTaskCancellationReason(
@@ -451,8 +454,9 @@ final class LevitTaskGroup
   /// [LevitTaskCancelledException] if cancelled.
   Future<T> run<T>(FutureOr<T> Function(LevitTaskGroup group) body) async {
     _ensureAdmission();
-    if (_root || _bodyStarted)
+    if (_root || _bodyStarted) {
       throw StateError('Run a fresh child workflow group once.');
+    }
     if (identical(_currentTaskZone?.execution?.config.group.engine, engine)) {
       throw StateError(
         'Coordinate groups outside a leaf task; submit leaves from the group body.',
@@ -480,8 +484,9 @@ final class LevitTaskGroup
     }
     await done;
     if (_failures.isNotEmpty) throw LevitTaskGroupException(_failures);
-    if (isCancelled)
+    if (isCancelled) {
       throw LevitTaskCancelledException(name, id, reason: cancellationReason!);
+    }
     return result;
   }
 
@@ -592,7 +597,9 @@ final class LevitTaskGroup
         !_sealed ||
         _bodyRunning ||
         _tasks.isNotEmpty ||
-        _children.isNotEmpty) return;
+        _children.isNotEmpty) {
+      return;
+    }
     _complete = true;
     _deadlineTimer?.cancel();
     _done.complete();
@@ -621,8 +628,9 @@ final class LevitTaskGroup
     }
     var active = current;
     while (active != null) {
-      if (identical(active, this) && active._bodyRunning)
+      if (identical(active, this) && active._bodyRunning) {
         throw StateError('A group body cannot dispose its own group.');
+      }
       active = active.parent;
     }
   }
