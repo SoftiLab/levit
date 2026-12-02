@@ -13,13 +13,13 @@ dependencies:
   flutter_test:
     sdk: flutter 
   levit_reactive:
-    path: ../packages/core/levit_reactive
+    path: ../../packages/core/levit_reactive
   levit_scope:
-    path: ../packages/core/levit_scope
+    path: ../../packages/core/levit_scope
   levit_flutter_core:
-    path: ../packages/core/levit_flutter_core
+    path: ../../packages/core/levit_flutter_core
   levit_dart_core:
-    path: ../packages/core/levit_dart_core
+    path: ../../packages/core/levit_dart_core
     
   test: ^1.24.0
   rxdart:

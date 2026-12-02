@@ -166,15 +166,21 @@ List<String> _validateDartdocCategories(
 List<String> _validateMarkdownLinks(Directory rootDir) {
   final files =
       <File>[
-          for (final name in ['README.md', 'CONTRIBUTING.md', 'AGENTS.md'])
-            File(p.join(rootDir.path, name)),
-          ..._listMarkdown(Directory(p.join(rootDir.path, 'contributing'))),
-          ..._listMarkdown(Directory(p.join(rootDir.path, 'docs'))),
-          ..._listMarkdown(Directory(p.join(rootDir.path, 'skills'))),
-          for (final pkg in _discoverDocPackages(rootDir))
-            File(p.join(pkg.path, 'README.md')),
-        ].where((f) => f.existsSync()).toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
+        for (final name in ['README.md', 'CONTRIBUTING.md', 'AGENTS.md'])
+          File(p.join(rootDir.path, name)),
+        ..._listMarkdown(Directory(p.join(rootDir.path, 'contributing'))),
+        ..._listMarkdown(Directory(p.join(rootDir.path, 'docs'))),
+        ..._listMarkdown(Directory(p.join(rootDir.path, 'skills'))),
+        File(p.join(rootDir.path, 'performance', 'benchmarks', 'README.md')),
+        File(p.join(rootDir.path, 'performance', 'stress_tests', 'README.md')),
+        ..._listMarkdown(
+          Directory(p.join(rootDir.path, 'performance', 'reports')),
+        ),
+        for (final pkg in _discoverDocPackages(rootDir))
+          File(p.join(pkg.path, 'README.md')),
+      ].where((f) => f.existsSync()).toList()..sort(
+        (a, b) => a.path.compareTo(b.path),
+      );
 
   final headingCache = <String, Set<String>>{};
   Set<String> headingsFor(File file) => headingCache.putIfAbsent(

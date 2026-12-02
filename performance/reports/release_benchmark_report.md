@@ -1,7 +1,7 @@
 # Native AOT Benchmark Results
 Generated: 2026-11-26T16:20:38.219537Z
 
-> Measured using the [release benchmark](../benchmarks/tool/targets/release_performance.dart) in native `release` AOT mode across 3 rounds per diagnostic state (separate processes). See [`benchmarks/README.md`](../benchmarks/README.md#native-release-comparison) for methodology details.
+> Measured using the [release benchmark](../benchmarks/tool/targets/release_performance.dart) in native `release` AOT mode across 3 rounds per diagnostic state (separate processes). See [`performance/benchmarks/README.md`](../benchmarks/README.md#native-release-comparison) for methodology details.
 
 ## Environment
 | Key | Value |

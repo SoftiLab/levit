@@ -116,7 +116,7 @@ melos run stress --no-select
 melos run report:benchmarks --no-select
 ```
 
-These write [`reports/stress_test_report.md`](../reports/stress_test_report.md) and [`reports/benchmark_report.md`](../reports/benchmark_report.md). See [`benchmarks/README.md`](../benchmarks/README.md) and [`stress_tests/README.md`](../stress_tests/README.md) for methodology and limits.
+These write [`performance/reports/stress_test_report.md`](../performance/reports/stress_test_report.md) and [`performance/reports/benchmark_report.md`](../performance/reports/benchmark_report.md). See [`performance/benchmarks/README.md`](../performance/benchmarks/README.md) and [`performance/stress_tests/README.md`](../performance/stress_tests/README.md) for methodology and limits.
 
 For an optional local HTML/Markdown coverage summary, run:
 
@@ -136,7 +136,7 @@ Before announcing a release, verify the published packages from outside the repo
 2. Verify `dart run scripts/check_devtools_version.dart` passes and that the DevTools extension bundle validates cleanly (`melos run build:devtools`).
 3. In a fresh Flutter app with no `dependency_overrides`, add `levit_flutter`, `levit_devtools`, and `levit_monitor` from pub.dev. Follow [Inspect a Flutter task](../packages/tools/levit_devtools/README.md#inspect-a-flutter-task) and confirm **prepare-report** appears in the rendered DevTools tab.
 4. Run the README quick starts in a fresh Flutter app and a fresh pure-Dart app.
-5. Regenerate [`reports/stress_test_report.md`](../reports/stress_test_report.md) and [`reports/benchmark_report.md`](../reports/benchmark_report.md) for the release.
+5. Regenerate [`performance/reports/stress_test_report.md`](../performance/reports/stress_test_report.md) and [`performance/reports/benchmark_report.md`](../performance/reports/benchmark_report.md) for the release.
 
 ---
 

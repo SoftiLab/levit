@@ -27,11 +27,11 @@ melos run stress --no-select
 ```
 
 This runs the `flutter test` stress suite and writes the latest summary to
-[`reports/stress_test_report.md`](../reports/stress_test_report.md).
+[`performance/reports/stress_test_report.md`](../reports/stress_test_report.md).
 
 Because these tests execute under `flutter test` (debug/JIT mode), compare each
 Levit scenario against its in-process **Baseline** row rather than reading
 absolute timings in isolation. For native AOT release timings, see
-[`reports/release_benchmark_report.md`](../reports/release_benchmark_report.md),
-[`benchmarks/README.md`](../benchmarks/README.md), and
-[Development tools and reports](../contributing/DEVELOPMENT_AND_TESTING.md#development-tools-and-reports).
+[`performance/reports/release_benchmark_report.md`](../reports/release_benchmark_report.md),
+[`performance/benchmarks/README.md`](../benchmarks/README.md), and
+[Development tools and reports](../../contributing/DEVELOPMENT_AND_TESTING.md#development-tools-and-reports).

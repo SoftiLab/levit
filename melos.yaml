@@ -2,10 +2,10 @@ name: levit
 repository: https://github.com/softilab/levit
 
 packages:
-  - benchmarks
+  - performance/benchmarks
   - examples/**
   - packages/**
-  - stress_tests
+  - performance/stress_tests
 
 command:
   bootstrap:

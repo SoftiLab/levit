@@ -99,7 +99,7 @@ String _renderReport({
     ..writeln(
       '> Measured using the [release benchmark](../benchmarks/$_releaseTarget) in native '
       '`${off['mode']}` AOT mode across 3 rounds per diagnostic state '
-      '(separate processes). See [`benchmarks/README.md`](../benchmarks/README.md#native-release-comparison) '
+      '(separate processes). See [`performance/benchmarks/README.md`](../benchmarks/README.md#native-release-comparison) '
       'for methodology details.',
     )
     ..writeln()

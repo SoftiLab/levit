@@ -325,9 +325,9 @@ flowchart LR
 - [Getting Started](docs/ONBOARDING.md) · [Advanced Recipes](docs/ADVANCED.md) · [Migrating from Other Stacks](docs/MIGRATING.md) · [API Stability](docs/STABILITY.md) · [SDK Compatibility](docs/SDK_COMPATIBILITY.md)
 
 **Benchmarks & stress tests:**
-- Comparative benchmark harness: [`benchmarks/README.md`](benchmarks/README.md) · [`reports/benchmark_report.md`](reports/benchmark_report.md) *(headless debug `flutter_test`)*
-- Native macOS AOT release timings (diagnostics off vs. on): [`reports/release_benchmark_report.md`](reports/release_benchmark_report.md)
-- Reactive, DI, and Flutter lifecycle stress tests: [`stress_tests/README.md`](stress_tests/README.md) · [`reports/stress_test_report.md`](reports/stress_test_report.md)
+- Comparative benchmark harness: [`performance/benchmarks/README.md`](performance/benchmarks/README.md) · [`performance/reports/benchmark_report.md`](performance/reports/benchmark_report.md) *(headless debug `flutter_test`)*
+- Native macOS AOT release timings (diagnostics off vs. on): [`performance/reports/release_benchmark_report.md`](performance/reports/release_benchmark_report.md)
+- Reactive, DI, and Flutter lifecycle stress tests: [`performance/stress_tests/README.md`](performance/stress_tests/README.md) · [`performance/reports/stress_test_report.md`](performance/reports/stress_test_report.md)
 
 ---
 

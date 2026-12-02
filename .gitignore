@@ -43,10 +43,10 @@ pana_report.md
 .tmp
 
 # Keep only the recurring benchmark and stress reports in Git.
-reports/*
-!reports/benchmark_report.md
-!reports/release_benchmark_report.md
-!reports/stress_test_report.md
+performance/reports/*
+!performance/reports/benchmark_report.md
+!performance/reports/release_benchmark_report.md
+!performance/reports/stress_test_report.md
 
 # FVM Version Cache
 .fvm/
