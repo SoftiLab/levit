@@ -46,6 +46,7 @@ void main() {
       'kit': ['0.1.0'],
     };
     registry.listen((request) async {
+      request.response.persistentConnection = false;
       final name = request.uri.pathSegments.last;
       onLookup?.call(name);
       final available = versions[name];
@@ -85,6 +86,115 @@ void main() {
       final next = await run(['prepare', 'kit-v0.1.1']);
       expect(next, ['name=kit', 'directory=packages/kit', 'pending=true']);
     },
+  );
+
+  test(
+    'tag retries preserve the original commit and report its publish run',
+    () async {
+      final tools = await Directory.systemTemp.createTemp(
+        'levit-tag-commands-',
+      );
+      addTearDown(() => tools.delete(recursive: true));
+      final origin = '${tools.path}/origin.git';
+      Future<String> git(List<String> args) async {
+        final result = await Process.run(
+          'git',
+          args,
+          workingDirectory: workspace.path,
+        );
+        expect(result.exitCode, 0, reason: result.stderr.toString());
+        return (result.stdout as String).trim();
+      }
+
+      await git(['init', '--bare', origin]);
+      await git(['init']);
+      await git(['remote', 'add', 'origin', origin]);
+      manifest('base', '0.1.1');
+      Future<String> commit() async {
+        await git(['add', 'packages', 'melos.yaml']);
+        await git([
+          '-c',
+          'user.name=Test',
+          '-c',
+          'user.email=test@example.org',
+          '-c',
+          'commit.gpgSign=false',
+          'commit',
+          '-m',
+          'Bump package',
+        ]);
+        return git(['rev-parse', 'HEAD']);
+      }
+
+      final original = await commit();
+      final stub = File('${tools.path}/gh');
+      await stub.writeAsString('#!/bin/sh\ncat "\$FAKE_RUNS"\n');
+      await Process.run('chmod', ['+x', stub.path]);
+      final runs = File('${tools.path}/runs.json');
+      const tag = 'base-v0.1.1';
+      const runUrl = 'https://example.org/actions/runs/1';
+      Future<ProcessResult> push(String sha, List<String> tags) => Process.run(
+        Platform.resolvedExecutable,
+        [
+          '--packages=${Directory.current.path}/.dart_tool/package_config.json',
+          '${Directory.current.path}/scripts/package_release.dart',
+          'push-tags',
+        ],
+        workingDirectory: workspace.path,
+        environment: {
+          'GITHUB_SHA': sha,
+          'GITHUB_REPOSITORY': 'org/repo',
+          'RELEASE_TAGS': jsonEncode(tags),
+          'RELEASE_TAG_TOKEN': 'local-fixture',
+          'FAKE_RUNS': runs.path,
+          'PATH': '${tools.path}:${Platform.environment['PATH']}',
+        },
+      );
+      final first = await push(original, [tag]);
+      expect(first.exitCode, 0, reason: first.stderr.toString());
+      Future<void> publishRun(String status, String? conclusion) =>
+          runs.writeAsString(
+            jsonEncode([
+              {
+                'workflow_runs': [
+                  {
+                    'display_title': 'Publish $tag',
+                    'head_sha': original,
+                    'head_repository': {'full_name': 'org/repo'},
+                    'html_url': runUrl,
+                    'status': status,
+                    'conclusion': conclusion,
+                  },
+                ],
+              },
+            ]),
+          );
+      await publishRun('in_progress', null);
+      final retry = await push(original, [tag]);
+      expect(retry.exitCode, 0, reason: retry.stderr.toString());
+      expect(retry.stdout, contains(runUrl));
+      manifest('kit', '0.1.1');
+      final next = await commit();
+      await publishRun('completed', 'failure');
+      final conflict = await push(next, [tag, 'kit-v0.1.1']);
+      expect(conflict.exitCode, isNot(0));
+      expect(
+        conflict.stderr,
+        allOf(contains(original), contains(next), contains(runUrl)),
+      );
+      expect(
+        await git(['ls-remote', 'origin', 'refs/tags/$tag']),
+        startsWith(original),
+      );
+      expect(
+        await git(['ls-remote', 'origin', 'refs/tags/kit-v0.1.1']),
+        startsWith(next),
+      );
+      versions['base']!.add('0.1.1');
+      expect((await push(next, [tag])).exitCode, 0);
+    },
+    skip: Platform.isWindows ? 'Uses a POSIX gh fixture.' : false,
+    timeout: const Timeout(Duration(minutes: 1)),
   );
 
   test(

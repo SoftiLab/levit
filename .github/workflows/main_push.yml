@@ -1,0 +1,72 @@
+name: main_push
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/_checks.yml
+
+  spelling:
+    uses: ./.github/workflows/_spelling.yml
+
+  coverage:
+    uses: ./.github/workflows/_coverage.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  pana:
+    uses: ./.github/workflows/_pana.yml
+
+  publish-dry-run:
+    uses: ./.github/workflows/_publish.yml
+    with:
+      dry-run: true
+
+  gate:
+    name: Main CI gate
+    if: always()
+    needs: [checks, spelling, coverage, pana, publish-dry-run]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every check to pass
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'length == 5 and all(.[]; . == "success")' <<< "$RESULTS"
+
+  tag:
+    name: Tag unpublished versions
+    needs: gate
+    environment: release-tags
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-levit
+        with:
+          bootstrap: 'false'
+          pub-cache-suffix: ${{ hashFiles('pubspec.yaml') }}
+
+      - run: dart pub get
+
+      - name: Determine pending package tags
+        id: pending
+        run: dart run scripts/package_release.dart pending-tags
+
+      - name: Push each missing tag at the tested commit
+        if: steps.pending.outputs.tags != '[]'
+        env:
+          RELEASE_TAG_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAGS: ${{ steps.pending.outputs.tags }}
+        run: dart run scripts/package_release.dart push-tags

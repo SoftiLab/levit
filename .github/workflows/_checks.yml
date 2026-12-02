@@ -2,13 +2,18 @@ name: Checks
 
 on:
   workflow_call:
-  workflow_dispatch:
+    inputs:
+      quick:
+        description: Run the static checks for a dev push.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   package-minimums:
+    if: ${{ !inputs.quick }}
     name: Package minimums (Flutter ${{ matrix.flutter }})
     runs-on: ubuntu-latest
     strategy:
@@ -53,6 +58,7 @@ jobs:
           test -s "$RUNNER_TEMP/levit-devtools/build/main.dart.js"
 
   lint-plugin:
+    if: ${{ !inputs.quick }}
     name: levit_lints (Dart ${{ matrix.sdk }})
     runs-on: ubuntu-latest
     strategy:
@@ -100,12 +106,14 @@ jobs:
         run: dart run scripts/check_test_names.dart
 
       - name: Verify native lint plugin
+        if: ${{ !inputs.quick }}
         run: dart run scripts/check_lint_plugin.dart
 
       - name: Analyze packages
         run: dart run melos run analyze --no-select
 
   validate-docs:
+    if: ${{ !inputs.quick }}
     name: Validate Docs
     runs-on: ubuntu-latest
     steps:
@@ -122,6 +130,7 @@ jobs:
         run: dart run scripts/check_docs.dart
 
   tests-dart:
+    if: ${{ !inputs.quick }}
     name: Tests (Dart)
     runs-on: ubuntu-latest
     steps:
@@ -137,10 +146,11 @@ jobs:
       - name: Run workspace tests
         run: dart test
 
-      - name: Run pure Dart tests
-        run: dart run melos run test --no-select
+      - name: Test private Dart packages and examples
+        run: dart run melos exec --private --dir-exists=test --no-depends-on=flutter --ignore=levit_stress_tests -c 1 -- dart test
 
   tests-flutter:
+    if: ${{ !inputs.quick }}
     name: Tests (Flutter)
     runs-on: ubuntu-latest
     steps:
@@ -153,10 +163,11 @@ jobs:
         with:
           pub-cache-suffix: ${{ hashFiles('**/pubspec.yaml', 'melos.yaml') }}
 
-      - name: Run Flutter tests
-        run: dart run melos run test:flutter --no-select
+      - name: Test private Flutter packages and examples
+        run: dart run melos exec --private --dir-exists=test --depends-on=flutter --ignore=levit_stress_tests --ignore=benchmarks -c 1 -- flutter test
 
   tests-browser:
+    if: ${{ !inputs.quick }}
     name: Tests (Browser)
     runs-on: ubuntu-latest
     steps:

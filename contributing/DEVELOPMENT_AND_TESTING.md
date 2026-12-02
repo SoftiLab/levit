@@ -136,13 +136,33 @@ This writes `coverage/packages_test_coverage.md` (git-ignored).
 
 ## Release Checks
 
+### GitHub Actions workflows
+
+| Entry point | Trigger | Checks |
+| --- | --- | --- |
+| `dev_push` | Push to `dev` | Formatting, static analysis, and spelling |
+| `main_pr` | Pull request targeting `main` | Checks, spelling, coverage, Pana, and a workspace publish dry run feed **Main PR gate** |
+| `main_push` | Push to `main` | The same checks feed **Main CI gate**, then the tagging job runs on that SHA |
+| `release` | Package tag push or manual dispatch | A tag verifies the main gate and publishes one package. Manual dispatch rehearses all public packages. |
+
+Each scenario calls the underscore-prefixed reusable workflows directly.
+Coverage runs the stable-SDK tests for public packages at a 100% threshold.
+Root, private-package, example, browser, and SDK compatibility tests run in
+the checks workflow. Four Pana groups each share a temporary workspace registry.
+
 ### One-time publishing setup
 
-1. Create the `pub-dev` environment in the GitHub settings for `SoftiLab/levit`.
-2. Create a fine-grained personal access token for that repository with
-   **Contents** read and write access. Save it as the Actions **repository
-   secret** `RELEASE_TAG_TOKEN` and rotate it before expiry. The tagging job
-   uses this token so each tag push starts its own GitHub Actions run.
+1. Require pull requests and **Main PR gate** on `main` after its first green PR run.
+   Allow self-merge with zero required approvals. Block force pushes and deletion.
+   Use a creation ruleset for tags matching `*-v*` with the one-member
+   `levit-release` team (`@atoumbre`) as its bypass actor. A second ruleset
+   blocks updates and deletion of those tags for everyone.
+2. Restrict the `release-tags` environment to the `main` branch and `pub-dev`
+   to tags matching `*-v*`. Publish automatically without deployment approvals.
+   Create a fine-grained personal access token for `SoftiLab/levit` with
+   **Contents** read and write access. Store `RELEASE_TAG_TOKEN` as an
+   **environment secret** in `release-tags` and rotate it before expiry.
+   Each push using that account's token starts a tag-triggered workflow.
 3. For each public package, open its **Admin** tab on pub.dev and enable
    publishing from GitHub Actions. Enter `SoftiLab/levit`, set the tag pattern
    to the package name followed by `-v{{version}}` (for example,
@@ -157,15 +177,19 @@ This writes `coverage/packages_test_coverage.md` (git-ignored).
    `CHANGELOG.md`. If it needs a new sibling API, raise the corresponding
    dependency constraint. For `levit_devtools`, also update
    `extension/devtools/config.yaml` in that package.
-2. Merge to `main`. Once **Main Pipeline** passes, **Release** pushes one tag
+2. Merge to `main`. Once **Main CI gate** passes, **main_push** pushes one tag
    per unpublished package version at the tested commit. For example, bumping
    only `levit_flutter` to `0.1.1` creates `levit_flutter-v0.1.1`.
-3. The tag run checks the commit's successful main CI run and publishes the
+3. The tag run checks the commit's successful **Main CI gate** and publishes the
    matching package using OIDC. If a required sibling version is pending, the
    run waits up to 15 minutes and reports the missing tags on timeout. After
    resolving a transient failure or publishing the sibling, rerun the failed
-   job on the original tag. Existing tags and published versions are skipped.
-   Use the manual **Publish** workflow for a read-only workspace dry run.
+   job on the original tag. When a tag exists, the tagging job reports the
+   original publish run. A failed run can be retried at that link. Tag identity
+   is preserved. Use manual **release** for a dry run of every public package,
+   including already-published versions. The DevTools archive check requires a
+   nonempty `extension/devtools/build/main.dart.js`. The live job uploads the
+   archive inspected in that checkout.
 
 ### Verify a release
 

@@ -74,7 +74,9 @@ scripts:
       cd packages/tools/levit_devtools/levit_devtools_extension &&
       flutter build web --release --no-tree-shake-icons --no-web-resources-cdn --output=../extension/devtools/build --no-wasm-dry-run &&
       find ../extension/devtools/build -type f \( -name '*.js.symbols' -o -name '*.js.map' -o -name 'skwasm*' -o -name 'wimp*' \) -delete &&
-      dart run devtools_extensions validate --package=..
+      validation=$(dart run devtools_extensions validate --package=.. 2>&1) &&
+      echo "$validation" &&
+      echo "$validation" | grep -Fxq 'Extension validation successful'
     description: Build and validate the DevTools web extension into the levit_devtools package
 
   coverage:
@@ -84,8 +86,8 @@ scripts:
   publish:dry-run:
     run: >-
       dart run melos run build:devtools &&
-      dart run melos publish --dry-run --yes
-    description: Validate unpublished publishable packages without publishing
+      dart run scripts/package_release.dart dry-run
+    description: Validate every public package and inspect the DevTools archive
 
   stress:
     run: dart run tool/generate_stress_report.dart

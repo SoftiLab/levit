@@ -7,12 +7,11 @@ on:
         description: Validate the workspace without uploading packages.
         type: boolean
         default: true
-  workflow_dispatch:
 
 jobs:
   publish-dry-run:
     name: Publish Dry Run
-    if: github.event_name == 'workflow_dispatch' || inputs.dry-run
+    if: inputs.dry-run
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -54,7 +53,9 @@ jobs:
 
       - name: Build and validate DevTools web extension
         if: steps.package.outputs.pending == 'true' && steps.package.outputs.name == 'levit_devtools'
-        run: dart run melos run build:devtools
+        run: |
+          dart run melos run build:devtools
+          dart run scripts/package_release.dart devtools-archive "$RUNNER_TEMP/levit_devtools.tar.gz"
 
       - name: Configure pub.dev OIDC authentication
         if: steps.package.outputs.pending == 'true'
@@ -65,4 +66,11 @@ jobs:
       - name: Publish package
         if: steps.package.outputs.pending == 'true'
         working-directory: ${{ steps.package.outputs.directory }}
-        run: '"${{ env.FLUTTER_ROOT }}/bin/dart" pub publish --force'
+        env:
+          PACKAGE_NAME: ${{ steps.package.outputs.name }}
+        run: |
+          args=(--force)
+          if [[ "$PACKAGE_NAME" == levit_devtools ]]; then
+            args+=(--from-archive="$RUNNER_TEMP/levit_devtools.tar.gz")
+          fi
+          "$FLUTTER_ROOT/bin/dart" pub publish "${args[@]}"

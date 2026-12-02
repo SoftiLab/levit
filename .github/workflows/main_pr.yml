@@ -1,0 +1,43 @@
+name: main_pr
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    uses: ./.github/workflows/_checks.yml
+
+  spelling:
+    uses: ./.github/workflows/_spelling.yml
+
+  coverage:
+    uses: ./.github/workflows/_coverage.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  pana:
+    uses: ./.github/workflows/_pana.yml
+
+  publish-dry-run:
+    uses: ./.github/workflows/_publish.yml
+    with:
+      dry-run: true
+
+  gate:
+    name: Main PR gate
+    if: always()
+    needs: [checks, spelling, coverage, pana, publish-dry-run]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every check to pass
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'length == 5 and all(.[]; . == "success")' <<< "$RESULTS"
