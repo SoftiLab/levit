@@ -47,6 +47,20 @@ melos bootstrap
 
 If you manage Flutter directly, set `MELOS_SDK_PATH` to your Flutter SDK directory and place its `bin` directory on `PATH` before bootstrapping.
 
+### Pre-push formatting
+
+Enable the repository hooks once per clone. If you already use custom hooks,
+integrate [pre-push](../.githooks/pre-push) with them before changing the hook directory.
+
+```bash
+git config --local core.hooksPath .githooks
+```
+
+The hook formats tracked Dart files in the current checkout. Commit or stash
+pending Dart edits first. If the formatter changes files, the push stops.
+Review and commit the fixes, then push again. The hook never stages or commits
+files. CI checks the pushed commit independently.
+
 ---
 
 ## Running Checks

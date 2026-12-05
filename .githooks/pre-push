@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Git runs this hook at the worktree root. A deletion pushes no source.
+format=false
+while read -r ref oid remote_ref remote_oid; do
+  if [[ "$ref" != '(delete)' ]]; then
+    format=true
+  fi
+done
+[[ "$format" == true ]] || exit 0
+
+# A retry must not push the old commit with formatting fixes still unstaged.
+if ! git diff --quiet HEAD -- '*.dart' || ! git diff --cached --quiet -- '*.dart'; then
+  echo 'Push stopped. Commit or stash your tracked Dart changes first.' >&2
+  exit 1
+fi
+
+if [[ -x .fvm/flutter_sdk/bin/dart ]]; then
+  dart=(.fvm/flutter_sdk/bin/dart)
+elif [[ -n "${MELOS_SDK_PATH:-}" && -x "$MELOS_SDK_PATH/bin/dart" ]]; then
+  dart=("$MELOS_SDK_PATH/bin/dart")
+elif command -v fvm >/dev/null 2>&1; then
+  dart=(fvm dart)
+elif command -v dart >/dev/null 2>&1; then
+  dart=(dart)
+else
+  echo 'Push stopped. Install the SDK from .fvmrc or put dart on PATH.' >&2
+  exit 1
+fi
+
+if ! git ls-files -z -- '*.dart' |
+  xargs -0 "${dart[@]}" format --set-exit-if-changed; then
+  echo 'Push stopped. Fix any formatter errors and commit the formatting changes before retrying.' >&2
+  exit 1
+fi
