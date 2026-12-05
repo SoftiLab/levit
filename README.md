@@ -344,7 +344,7 @@ Levit stands on the shoulders of ideas proven across Dart, Flutter, and other ec
 
 ## Beta Status & Contributing
 
-Levit `0.1.0` is in **public beta**. Stable APIs follow the contract in [API Stability](docs/STABILITY.md) (patch releases contain fixes and additions only).
+Levit `0.1.1` is in **public beta**. See [API Stability](docs/STABILITY.md) for the release policy and the compatibility exception for custom `LevitRef` implementations and `LevitController` overrides.
 
 If you try Levit on a feature or side project and hit a rough edge, a confusing error, or a lifecycle case we should handle better, please [open an issue](https://github.com/softilab/levit/issues/new).
 

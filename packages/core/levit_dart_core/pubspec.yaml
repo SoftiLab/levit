@@ -1,7 +1,7 @@
 name: levit_dart_core
 description: Core Dart runtime for Levit scopes, controllers, stores, and reactive ownership.
 repository: https://github.com/softilab/levit
-version: 0.1.0
+version: 0.1.1
 topics:
   - state-management
   - dependency-injection
@@ -11,8 +11,8 @@ environment:
   sdk: ^3.2.0
 
 dependencies:
-  levit_scope: ^0.1.0
-  levit_reactive: ^0.1.0
+  levit_scope: ^0.1.1
+  levit_reactive: ^0.1.1
   meta: ^1.3.0
 
 dev_dependencies:

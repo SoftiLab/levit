@@ -86,6 +86,40 @@ class CallbackOwner extends LevitController {
 }
 
 void main() {
+  test('throwing ownership diagnostics preserve registration and cleanup',
+      () async {
+    final owner = Owner();
+    final resource = 1.lx;
+    final changes = <(LevitController, LxReactive, bool)>[];
+    final previous = LevitController.onRedundantOwnership;
+    addTearDown(() => LevitController.onRedundantOwnership = previous);
+    final duplicates = <StackTrace>[];
+    LevitController.onRedundantOwnership = (site) {
+      duplicates.add(site);
+      throw StateError('diagnostic failed');
+    };
+    addTearDown(LevitAutoLinkSpi.observeCleanup((_, __, ___) {
+      throw StateError('observer failed');
+    }));
+    final stop = LevitAutoLinkSpi.observeCleanup((owner, value, added) {
+      changes.add((owner, value, added));
+    });
+    addTearDown(stop);
+
+    owner.own(resource);
+    owner.own(resource);
+    await owner.onClose();
+    expect(duplicates, hasLength(1));
+    expect(resource.isDisposed, isTrue);
+    expect(changes, [(owner, resource, true), (owner, resource, false)]);
+
+    stop();
+    stop();
+    final other = Owner()..own(2.lx);
+    await other.onClose();
+    expect(changes, hasLength(2));
+  });
+
   test(
     'expired initialization capture cannot adopt late callback state',
     () async {

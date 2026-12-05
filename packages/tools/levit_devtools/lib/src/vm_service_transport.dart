@@ -208,18 +208,10 @@ class LevitVmServiceTransport extends LevitTransport {
       );
     }
     final snapshot = active._readSnapshot();
-    final hints = <String, Map<String, int>>{};
-    for (final entry in LevitMonitorMiddleware.debugFieldOwners().entries) {
-      try {
-        final id = developer.Service.getObjectId(entry.key);
-        if (id != null) {
-          hints[id] =
-              entry.value.map((hash, id) => MapEntry(hash.toString(), id));
-        }
-      } on UnsupportedError {
-        break;
-      }
-    }
+    final hints = buildFieldHints(
+      LevitMonitorMiddleware.debugFieldOwners(),
+      developer.Service.getObjectId,
+    );
     return developer.ServiceExtensionResponse.result(
       jsonEncode({
         'attached': snapshot != null,
@@ -441,4 +433,25 @@ abstract final class LevitDevTools {
   /// Detaches [LevitMonitor] and closes all attached transports (including the
   /// active DevTools transport and any `extraTransports`).
   static Future<void> detach() => LevitMonitor.detach();
+}
+
+/// Encodes VM field hints for resolvable owners. Stops looking up objects
+/// if the runtime does not support object IDs, retaining earlier matches.
+Map<String, Map<String, int>> buildFieldHints(
+  Map<Object, Map<int, int>> owners,
+  String? Function(Object) objectId,
+) {
+  final hints = <String, Map<String, int>>{};
+  for (final entry in owners.entries) {
+    try {
+      final id = objectId(entry.key);
+      if (id != null) {
+        hints[id] =
+            entry.value.map((hash, id) => MapEntry(hash.toString(), id));
+      }
+    } on UnsupportedError {
+      break;
+    }
+  }
+  return hints;
 }

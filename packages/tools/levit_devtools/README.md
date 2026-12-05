@@ -52,9 +52,9 @@ Use a debug Flutter app with these three direct dependencies.
 dependencies:
   flutter:
     sdk: flutter
-  levit_flutter: ^0.1.0
-  levit_devtools: ^0.1.0
-  levit_monitor: ^0.1.0
+  levit_flutter: ^0.1.1
+  levit_devtools: ^0.1.1
+  levit_monitor: ^0.1.1
 ```
 
 Use this as `lib/main.dart`. The VM Service connection supplies the inspector, and the task bridge sends progress and completion events to it. Attach both before creating controllers.

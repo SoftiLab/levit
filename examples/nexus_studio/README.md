@@ -61,7 +61,7 @@ cd ../app && flutter test
 ```
 
 
-## Local commands in 0.1.0
+## Local commands in 0.1.1
 
 `NexusCommandHistory` retains at most 100 immutable domain commands. Creation,
 position and color edits have explicit inverse messages. Drag updates are previews;
@@ -75,7 +75,7 @@ Regression coverage lives in `shared/test/command_history_test.dart` and
 `server/test/two_client_undo_test.dart`, which starts a real loopback WebSocket
 server and checks both clients and the authoritative document after undo/redo.
 
-## Live MCP Inspection (0.1.0)
+## Live MCP Inspection (0.1.1)
 
 The debug app and the collaboration server each log one warning per relay outage.
 Both keep running and retry the monitoring connection in the background.

@@ -157,6 +157,11 @@ Full CI adds minimum-SDK tests, lint-plugin compatibility, DartDoc validation,
 Dart tests, Flutter tests, browser contracts, coverage, Pana, and the workspace
 publish dry run. Both main gates require every check they call to succeed.
 Coverage runs the stable-SDK tests for public packages at a 100% threshold.
+The monitor also runs its field inference tests with `LEVIT_INFER_NAMES=true`
+and merges both modes into one LCOV report. CI uploads each nonempty,
+normalized report to Codecov under the package name even if it misses the
+threshold. The threshold failure still blocks the gate. Packages that only
+re-export APIs have no executable lines to upload.
 Each of the four Pana groups shares a temporary workspace registry across its packages.
 
 ### One-time publishing setup
@@ -182,13 +187,13 @@ Each of the four Pana groups shares a temporary workspace registry across its pa
 
 ### Release a package
 
-1. Bump the package's `version` in its `pubspec.yaml` and update its
-   `CHANGELOG.md`. If it needs a new sibling API, raise the corresponding
-   dependency constraint. For `levit_devtools`, also update
-   `extension/devtools/config.yaml` in that package.
+1. For `0.1.1` and the next few releases, bump all public packages together.
+   Update their pubspec versions, changelogs, and sibling constraints, including
+   constraints in examples and benchmarks. Keep the DevTools extension pubspec,
+   `extension/devtools/config.yaml`, and the MCP handshake default in sync.
 2. Merge to `main`. Once **Main CI gate** passes, **main_push** pushes one tag
-   per unpublished package version at the tested commit. For example, bumping
-   only `levit_flutter` to `0.1.1` creates `levit_flutter-v0.1.1`.
+   per unpublished package version at the tested commit. For example, the
+   Flutter kit gets the tag `levit_flutter-v0.1.1`.
 3. The tag run checks the commit's successful **Main CI gate** and publishes the
    matching package using OIDC. If a required sibling version is pending, the
    run waits up to 15 minutes and reports the missing tags on timeout. After

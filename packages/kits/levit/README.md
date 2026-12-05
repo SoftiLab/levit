@@ -27,7 +27,7 @@ no Flutter dependency. Runtime telemetry (`levit_monitor`) stays opt-in.
 
 ```yaml
 dependencies:
-  levit: ^0.1.0
+  levit: ^0.1.1
 ```
 
 ```dart

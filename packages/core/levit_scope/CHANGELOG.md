@@ -1,4 +1,4 @@
-## Unreleased
+## 0.1.1
 
 - Notify deletion observers for aliases retired by canonical deletion, reset and disposal. Aggregate observer failures without disposing aliases.
 

@@ -1,4 +1,4 @@
-## Unreleased
+## 0.1.1
 
 - Apply names and diagnostic sensitivity before initialization in stream, future and computed constructors. Add `lxVarNullable` for nullable scalars with optional names and sensitivity.
 - Copy entries in `LxMap.from` before the first observer sees the map.

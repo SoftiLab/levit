@@ -1,3 +1,7 @@
+## 0.1.1
+
+- Require levit_dart ^0.1.1 for the updated reactive helpers and task telemetry.
+
 ## 0.1.0
 
 - **Breaking** Import `package:levit/utilities.dart` for keyed async maps, managed loops, timers, and countdowns.

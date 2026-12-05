@@ -1,4 +1,4 @@
-## Unreleased
+## 0.1.1
 
 - Show observed cleanup registrations separately from owner labels. Add a monitoring status query and opt-in native debug field-name inference.
 

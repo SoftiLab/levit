@@ -13,8 +13,14 @@ Levit packages follow [Dart's semantic versioning for 0.x releases](https://dart
   Each one is listed under **Breaking** in the package's `CHANGELOG.md` with
   migration notes.
 
-Each package is versioned and released independently. Use a caret constraint
-such as `levit_flutter: ^0.1.0` to receive compatible fixes and additions.
+Starting with `0.1.1`, all public Levit packages share a version for the next
+few releases. Each package still has its own tag and pub.dev listing. Use a
+caret constraint such as `levit_flutter: ^0.1.1`.
+
+**Compatibility exception in 0.1.1** — Custom implementations of `LevitRef`
+and overrides of the affected `LevitController` helpers must accept the new
+optional `isSensitive` parameter. See the
+[migration notes](../packages/core/levit_dart_core/CHANGELOG.md#011).
 
 ## Stable APIs
 

@@ -1,4 +1,4 @@
-## Unreleased
+## 0.1.1
 
 - Sanitize sensitive task identifiers before invoking telemetry emitters. The bridge uses `package:crypto` for keyed tokens that rotate on attachment.
 

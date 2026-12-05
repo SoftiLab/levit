@@ -1,9 +1,9 @@
 ---
 name: levit
-description: Build, refactor, debug, test, and migrate Dart and Flutter applications using the Levit 0.1.0 reactive state, scoped dependency injection, structured tasks, lints, and levit_mcp runtime inspection framework. Use whenever the project depends on levit, levit_flutter, levit_dart, levit_scope, levit_reactive, or levit_monitor.
+description: Build, refactor, debug, test, and migrate Dart and Flutter applications using the Levit 0.1.1 reactive state, scoped dependency injection, structured tasks, lints, and levit_mcp runtime inspection framework. Use whenever the project depends on levit, levit_flutter, levit_dart, levit_scope, levit_reactive, or levit_monitor.
 ---
 
-# Levit 0.1.0 Development Guide
+# Levit 0.1.1 Development Guide
 
 Levit is an ownership-first reactive and dependency-injection runtime for Dart 3.2+ and Flutter 3.16+. For new projects using all Levit tools, use Dart 3.10.0+ or Flutter 3.38.1+.
 

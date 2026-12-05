@@ -56,15 +56,27 @@ jobs:
         run: flutter pub get
 
       - name: Run tests with coverage
+        id: collect
+        shell: bash
         env:
           PACKAGE_NAME: ${{ matrix.package.name }}
           PACKAGE_PATH: ${{ matrix.package.path }}
-        run: dart scripts/check_coverage.dart --quiet --fail-under=100 --timeout=600 --only="$PACKAGE_NAME" "$PACKAGE_PATH"
+        run: |
+          status=0
+          dart scripts/check_coverage.dart --quiet --fail-under=100 --timeout=600 --only="$PACKAGE_NAME" "$PACKAGE_PATH" || status=$?
+          report="$PACKAGE_PATH/coverage/lcov.info"
+          if [[ -s "$report" ]] && grep -Fq "SF:$PACKAGE_PATH/lib/" "$report" && grep -q '^DA:' "$report"; then
+            echo "report=$report" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
 
       - name: Upload to Codecov
+        # A threshold failure must fail the job without hiding the package flag.
+        if: ${{ !cancelled() && steps.collect.outputs.report != '' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          files: ${{ matrix.package.path }}/coverage/lcov.info
+          files: ${{ steps.collect.outputs.report }}
+          disable_search: true
           flags: ${{ matrix.package.name }}
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false

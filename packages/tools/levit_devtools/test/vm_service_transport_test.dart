@@ -3,10 +3,36 @@ import 'dart:developer' as developer;
 
 import 'package:levit/levit.dart';
 import 'package:levit_devtools/levit_devtools.dart';
+import 'package:levit_devtools/src/vm_service_transport.dart'
+    show buildFieldHints;
 import 'package:levit_monitor/levit_monitor.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('field hints skip unresolved owners and stop when IDs are unsupported',
+      () {
+    final resolved = Object();
+    final missing = Object();
+    final unsupported = Object();
+    final unvisited = Object();
+    final lookups = <Object>[];
+    final hints = buildFieldHints({
+      missing: {1: 11},
+      resolved: {2: 22, 3: 33},
+      unsupported: {4: 44},
+      unvisited: {5: 55},
+    }, (owner) {
+      lookups.add(owner);
+      if (owner == missing) return null;
+      if (owner == unsupported) throw UnsupportedError('object IDs');
+      return 'objects/42';
+    });
+    expect(lookups, [missing, resolved, unsupported]);
+    expect(hints, {
+      'objects/42': {'2': 22, '3': 33},
+    });
+  });
+
   tearDown(() async {
     await LevitDevTools.detach();
     await Levit.reset(force: true);

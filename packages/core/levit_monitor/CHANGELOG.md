@@ -1,4 +1,4 @@
-## Unreleased
+## 0.1.1
 
 - Preserve task sensitivity and observed cleanup registrations in live and retained data. Expose local attachment and built-in WebSocket readiness.
 
