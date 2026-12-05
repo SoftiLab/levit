@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter_core/levit_flutter_core.dart';
 
@@ -68,12 +68,16 @@ void main() {
       final timing = await timePaired(
         cycles: cycles,
         levit: () async {
-          await tester.pumpWidget(const MaterialApp(home: _TestView()));
-          await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+          await tester.pumpWidget(const Directionality(
+              textDirection: TextDirection.ltr, child: _TestView()));
+          await tester.pumpWidget(const Directionality(
+              textDirection: TextDirection.ltr, child: SizedBox.shrink()));
         },
         baseline: () async {
-          await tester.pumpWidget(const MaterialApp(home: _OwningState()));
-          await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+          await tester.pumpWidget(const Directionality(
+              textDirection: TextDirection.ltr, child: _OwningState()));
+          await tester.pumpWidget(const Directionality(
+              textDirection: TextDirection.ltr, child: SizedBox.shrink()));
         },
       );
 
@@ -96,8 +100,9 @@ void main() {
       Levit.put<_TestController>(() => _TestController(), tag: 'ctrl');
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Builder(
             builder: (context) {
               final sw = Stopwatch()..start();
               for (var i = 0; i < 10000; i++) {

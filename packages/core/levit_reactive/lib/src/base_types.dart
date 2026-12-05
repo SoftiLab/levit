@@ -114,8 +114,7 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
     if (subscription == null) return;
     final cancellations = _bindingCancellations ??= {};
     late final Future<void> cancelled;
-    cancelled = Future<void>.sync(subscription.cancel)
-        .catchError((Object error, StackTrace stack) {
+    cancelled = Future<void>.sync(subscription.cancel).catchError((Object error, StackTrace stack) {
       (_bindingFailures ??= []).add(AsyncError(error, stack));
     }).whenComplete(() => cancellations.remove(cancelled));
     cancellations.add(cancelled);
@@ -140,8 +139,7 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
   bool get _isDrainedSync {
     final cancellations = _bindingCancellations;
     final failures = _bindingFailures;
-    return (cancellations == null || cancellations.isEmpty) &&
-        (failures == null || failures.isEmpty);
+    return (cancellations == null || cancellations.isEmpty) && (failures == null || failures.isEmpty);
   }
 
   @override
@@ -321,9 +319,19 @@ extension LxExtension<T> on T {
   ///
   /// Pass `isSensitive: true` here rather than mutating later so initial
   /// monitor creation events are redacted immediately.
-  LxVar<T> lxVar({String? name, bool isSensitive = false}) =>
-      LxVar<T>(this, name: name, isSensitive: isSensitive);
+  LxVar<T> lxVar({String? name, bool isSensitive = false}) => LxVar<T>(this, name: name, isSensitive: isSensitive);
 
   /// Wraps this value in a nullable reactive [LxVar].
   LxVar<T?> get lxNullable => LxVar<T?>(this);
+
+  /// Like [lxVar], but allows assigning `null` even when the seed is non-null.
+  /// Defaults to unnamed and visible. Both options apply before initialization
+  /// observers run. [isSensitive] masks diagnostic values, while [name] stays
+  /// visible.
+  ///
+  /// ```dart
+  /// final token = 'initial'.lxVarNullable(name: 'token', isSensitive: true);
+  /// token.value = null;
+  /// ```
+  LxVar<T?> lxVarNullable({String? name, bool isSensitive = false}) => LxVar<T?>(this, name: name, isSensitive: isSensitive);
 }

@@ -120,6 +120,19 @@ abstract class LevitController extends LevitScopeDisposable
   Iterable<Object> get ownedResources =>
       _ownedResourcesStorage ?? const Iterable<Object>.empty();
 
+  /// Optional debug diagnostic for a repeated plain [own] on this owner.
+  /// Runs only with assertions enabled. Receives the call stack without
+  /// resource values. Callback failures are isolated. Null disables it.
+  static void Function(StackTrace callSite)? onRedundantOwnership;
+
+  // Capture and shorthand adoption are framework work, not explicit calls.
+  T _ownShorthand<T extends LxReactive>(T value) {
+    if (!isClosed && (_ownedResourcesStorage?.contains(value) ?? false)) {
+      return value;
+    }
+    return own(value);
+  }
+
   /// Registers [resource] for deterministic LIFO cleanup when this controller
   /// closes and returns it.
   ///
@@ -159,7 +172,19 @@ abstract class LevitController extends LevitScopeDisposable
       );
     }
     final owned = _ownedResourcesStorage ??= LinkedHashSet<Object>.identity();
-    owned.add(object);
+    final added = owned.add(object);
+    assert(() {
+      if (!added &&
+          dispose == null &&
+          !(object is LxReactive && object.ownerId == null)) {
+        try {
+          onRedundantOwnership?.call(StackTrace.current);
+        } catch (_) {
+          // Debug diagnostics must not change ownership.
+        }
+      }
+      return true;
+    }());
     if (dispose != null) {
       (_disposers ??= Map.identity()).putIfAbsent(
         object,
@@ -170,6 +195,9 @@ abstract class LevitController extends LevitScopeDisposable
     if (object is LxReactive && object.ownerId == null) {
       object.ownerId = ownerPath;
     }
+    if (added && object is LxReactive) {
+      LevitAutoLinkSpi._report(this, object, true);
+    }
     return resource;
   }
 
@@ -179,20 +207,25 @@ abstract class LevitController extends LevitScopeDisposable
   /// ```dart
   /// late final fullName = lxComputed(() => '${firstName()} ${lastName()}');
   /// ```
+  ///
+  /// [name] and [isSensitive] apply before initialization observers run.
+  /// Defaults to unnamed and visible.
   LxComputed<T> lxComputed<T>(
     T Function() compute, {
     bool Function(T previous, T current)? equals,
     bool staticDeps = false,
     bool eager = false,
     String? name,
+    bool isSensitive = false,
   }) =>
-      own(
+      _ownShorthand(
         LxComputed<T>(
           compute,
           equals: equals,
           staticDeps: staticDeps,
           eager: eager,
           name: name,
+          isSensitive: isSensitive,
         ),
       );
 
@@ -202,6 +235,9 @@ abstract class LevitController extends LevitScopeDisposable
   /// ```dart
   /// late final results = lxAsyncComputed(() => api.search(query()));
   /// ```
+  ///
+  /// [name] and [isSensitive] apply before initialization observers run.
+  /// Defaults to unnamed and visible.
   LxAsyncComputed<T> lxAsyncComputed<T>(
     Future<T> Function() compute, {
     bool Function(T previous, T current)? equals,
@@ -209,9 +245,10 @@ abstract class LevitController extends LevitScopeDisposable
     bool staticDeps = false,
     T? initial,
     String? name,
+    bool isSensitive = false,
     LxAsyncConcurrency concurrency = LxAsyncConcurrency.latest,
   }) =>
-      own(
+      _ownShorthand(
         LxAsyncComputed<T>(
           compute,
           equals: equals,
@@ -219,6 +256,7 @@ abstract class LevitController extends LevitScopeDisposable
           staticDeps: staticDeps,
           initial: initial,
           name: name,
+          isSensitive: isSensitive,
           concurrency: concurrency,
         ),
       );
@@ -230,18 +268,24 @@ abstract class LevitController extends LevitScopeDisposable
   /// ```dart
   /// late final orders = lxStream(() => repo.watchOrders(), name: 'orders');
   /// ```
+  ///
+  /// [name] and [isSensitive] apply before initialization observers run.
+  /// Defaults to unnamed and visible.
   LxStream<T> lxStream<T>(
     Stream<T> Function() factory, {
     T? initial,
     LxStreamCompletionPolicy completionPolicy = LxStreamCompletionPolicy.close,
     String? name,
+    bool isSensitive = false,
   }) =>
-      own(
+      _ownShorthand(
         LxStream<T>.defer(
           factory,
           initial: initial,
           completionPolicy: completionPolicy,
-        )..name = name,
+          name: name,
+          isSensitive: isSensitive,
+        ),
       );
 
   /// Creates an [LxFuture] and registers it with [own].
@@ -251,12 +295,17 @@ abstract class LevitController extends LevitScopeDisposable
   /// ```dart
   /// late final profile = lxFuture(repo.loadProfile(userId), name: 'profile');
   /// ```
+  ///
+  /// [name] and [isSensitive] apply before initialization observers run.
+  /// Defaults to unnamed and visible.
   LxFuture<T> lxFuture<T>(
     Future<T> future, {
     T? initial,
     String? name,
+    bool isSensitive = false,
   }) =>
-      own(LxFuture<T>(future, initial: initial)..name = name);
+      _ownShorthand(LxFuture<T>(future,
+          initial: initial, name: name, isSensitive: isSensitive));
 
   R _runInitialization<R>(R Function() initialize) {
     final execution = _OwnerInitialization(this);
@@ -301,6 +350,7 @@ abstract class LevitController extends LevitScopeDisposable
     final owned = _ownedResourcesStorage ??= LinkedHashSet<Object>.identity();
     if (owned.add(resource)) {
       resource.ownerId ??= ownerPath;
+      LevitAutoLinkSpi._report(this, resource, true);
     }
   }
 
@@ -328,8 +378,9 @@ abstract class LevitController extends LevitScopeDisposable
     final owned = _ownedResourcesStorage;
     if (owned == null) return;
     for (final resource in owned) {
-      if (resource is LxReactive && resource.ownerId != ownerPath) {
-        resource.ownerId = ownerPath;
+      if (resource is LxReactive) {
+        if (resource.ownerId != ownerPath) resource.ownerId = ownerPath;
+        LevitAutoLinkSpi._report(this, resource, true);
       }
     }
   }
@@ -613,6 +664,10 @@ abstract class LevitController extends LevitScopeDisposable
                 stackTrace: stackTrace,
               ),
             );
+          }
+        } finally {
+          if (resource is LxReactive) {
+            LevitAutoLinkSpi._report(this, resource, false);
           }
         }
       }

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter_core/levit_flutter_core.dart';
 
@@ -43,7 +43,8 @@ void main() {
 
       Levit.put<_TestController>(() => _TestController(42), tag: 'root');
 
-      await tester.pumpWidget(MaterialApp(home: buildNested(0)));
+      await tester.pumpWidget(Directionality(
+          textDirection: TextDirection.ltr, child: buildNested(0)));
 
       expect(find.text('ID: 42'), findsOneWidget);
     });
@@ -60,18 +61,22 @@ void main() {
         levit: () async {
           final next = id++;
           await tester.pumpWidget(
-            MaterialApp(
-              home: LScope(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: LScope(
                 configure: (scope) => scope.put(() => _TestController(next)),
                 child: const Text('Scoped'),
               ),
             ),
           );
-          await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+          await tester.pumpWidget(const Directionality(
+              textDirection: TextDirection.ltr, child: SizedBox.shrink()));
         },
         baseline: () async {
-          await tester.pumpWidget(const MaterialApp(home: _OwningState()));
-          await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+          await tester.pumpWidget(const Directionality(
+              textDirection: TextDirection.ltr, child: _OwningState()));
+          await tester.pumpWidget(const Directionality(
+              textDirection: TextDirection.ltr, child: SizedBox.shrink()));
         },
       );
 

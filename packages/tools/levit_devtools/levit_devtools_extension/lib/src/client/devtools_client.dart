@@ -9,6 +9,9 @@ final class LevitRemoteSnapshotResult {
   /// Raw redacted snapshot map matching [LevitStateSnapshot.toJson], if attached.
   final Map<String, dynamic>? snapshot;
 
+  /// Best-effort, display-only labels for this snapshot.
+  final Map<int, String> inferredNames;
+
   /// Recent redacted error summaries captured by the target transport.
   final List<Map<String, dynamic>> recentErrors;
 
@@ -18,6 +21,7 @@ final class LevitRemoteSnapshotResult {
   const LevitRemoteSnapshotResult({
     required this.attached,
     this.snapshot,
+    this.inferredNames = const {},
     this.recentErrors = const [],
     this.droppedEvents = 0,
   });
@@ -26,6 +30,7 @@ final class LevitRemoteSnapshotResult {
   const LevitRemoteSnapshotResult.unattached()
       : attached = false,
         snapshot = null,
+        inferredNames = const {},
         recentErrors = const [],
         droppedEvents = 0;
 }

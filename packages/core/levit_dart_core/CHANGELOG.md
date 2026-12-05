@@ -1,3 +1,7 @@
+## Unreleased
+
+- Forward constructor sensitivity from controller and store shorthands. Custom store implementations must accept the optional `isSensitive` parameter. Expose cleanup registration to inspectors and add opt-in duplicate ownership diagnostics.
+
 ## 0.1.0
 
 - **Breaking:** Requires Dart 3.2+.

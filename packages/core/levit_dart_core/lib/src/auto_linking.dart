@@ -188,7 +188,7 @@ class _AutoLinkScope {
   static void _processInstance(dynamic instance, List<LxReactive> captured) {
     if (instance is LevitController) {
       for (final reactive in captured) {
-        instance.own(reactive);
+        instance._ownShorthand(reactive);
       }
     }
   }
@@ -354,6 +354,31 @@ class _LiveCaptureList extends ListBase<LxReactive> {
 ///
 /// {@category SPI}
 abstract final class LevitAutoLinkSpi {
+  static final _cleanupObservers =
+      <void Function(LevitController, LxReactive, bool)>{};
+
+  /// Internal, unstable. Observe direct registration, path reconciliation
+  /// and removal synchronously. No replay. Returns an idempotent unsubscribe.
+  static void Function() observeCleanup(
+    void Function(LevitController owner, LxReactive resource, bool registered)
+        listener,
+  ) {
+    _cleanupObservers.add(listener);
+    return () => _cleanupObservers.remove(listener);
+  }
+
+  static void _report(
+      LevitController owner, LxReactive resource, bool registered) {
+    if (_cleanupObservers.isEmpty) return;
+    for (final listener in _cleanupObservers.toList(growable: false)) {
+      try {
+        listener(owner, resource, registered);
+      } catch (_) {
+        // Instrumentation cannot interrupt adoption or disposal.
+      }
+    }
+  }
+
   /// Whether [instance] holds a scoped sync or async store registration.
   static bool isStoreInstance(Object? instance) =>
       instance is _LevitStoreInstance;

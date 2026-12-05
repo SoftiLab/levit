@@ -549,7 +549,9 @@ Future<void> main() async {
 
 - **Redact secrets from the start:** Mark sensitive values at construction
   (`LxVar(token, isSensitive: true)`) so even the initial creation event is
-  redacted before logging or buffering.
+  redacted before logging or buffering. Stream, future, and computed
+  constructors and their owned shorthands accept the same option. A chained
+  metadata update happens after synchronous initialization observers run.
 - **Lightweight snapshots without `levit_monitor`:** Call `scope.describe()`
   anywhere to get a read-only snapshot of scope ancestry, registrations, and
   cleanup progress without exposing values.
@@ -560,7 +562,10 @@ Future<void> main() async {
 - **Task telemetry in DevTools / MCP:** Because `levit_monitor` stays decoupled
   from `levit_dart`, bridge task transitions into the monitor in debug startup
   with `LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);` (from
-  `tasks.dart`).
+  `tasks.dart`). Mark private submissions with
+  `LevitTaskMetadata(sensitive: true)`. Reattach the bridge after a user
+  change to rotate its opaque task IDs. In inspectors, `cleanupOwnerId`
+  records direct registration separately from `ownerId` attribution.
 - **Web vs. IO imports:** `package:levit_monitor/levit_monitor.dart` works on
   all platforms including Web; import `package:levit_monitor/levit_monitor_io.dart`
   for `LevitFileTransport`.

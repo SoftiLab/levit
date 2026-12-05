@@ -475,15 +475,18 @@ class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
           isSensitive: isSensitive,
         );
 
-  /// Creates an [LxMap] from an existing [Map].
-  factory LxMap.from(
+  /// Copies entries before initialization observers run. Keys and values
+  /// are borrowed. Defaults to unnamed and visible.
+  LxMap.from(
     Map<K, V> other, {
     String? name,
     bool isSensitive = false,
-  }) {
-    return LxMap<K, V>(name: name, isSensitive: isSensitive)
-      .._value.addAll(other);
-  }
+  }) : super(
+          Map<K, V>.of(other),
+          defaultBacking: true,
+          name: name,
+          isSensitive: isSensitive,
+        );
 
   @override
   int get _count => _value.length;

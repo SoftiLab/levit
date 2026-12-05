@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter_core/levit_flutter_core.dart';
 
@@ -23,8 +23,9 @@ void main() {
         chunks: 4,
         warmup: 5,
         beforeLevit: () => tester.pumpWidget(
-          MaterialApp(
-            home: LWatch(() {
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: LWatch(() {
               var sum = 0;
               for (final s in sources) {
                 sum += s.value;
@@ -38,8 +39,9 @@ void main() {
           return tester.pump();
         },
         beforeBaseline: () => tester.pumpWidget(
-          MaterialApp(
-            home: ListenableBuilder(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: ListenableBuilder(
               listenable: Listenable.merge(notifiers),
               builder: (context, _) {
                 var sum = 0;
@@ -90,8 +92,9 @@ void main() {
       final timing = await timePaired(
         cycles: frames,
         beforeLevit: () => tester.pumpWidget(
-          MaterialApp(
-            home: LWatch(() {
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: LWatch(() {
               levitBuilds++;
               return Text('Value: ${source.value}');
             }),
@@ -102,8 +105,9 @@ void main() {
           return tester.pump(frameDuration);
         },
         beforeBaseline: () => tester.pumpWidget(
-          MaterialApp(
-            home: ValueListenableBuilder<int>(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: ValueListenableBuilder<int>(
               valueListenable: notifier,
               builder: (context, value, _) {
                 baselineBuilds++;
@@ -144,20 +148,25 @@ void main() {
         cycles: cycles,
         levit: () async {
           await tester.pumpWidget(
-            MaterialApp(home: LWatch(() => Text('Value: ${source.value}'))),
+            Directionality(
+                textDirection: TextDirection.ltr,
+                child: LWatch(() => Text('Value: ${source.value}'))),
           );
-          await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+          await tester.pumpWidget(const Directionality(
+              textDirection: TextDirection.ltr, child: SizedBox.shrink()));
         },
         baseline: () async {
           await tester.pumpWidget(
-            MaterialApp(
-              home: ValueListenableBuilder<int>(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: ValueListenableBuilder<int>(
                 valueListenable: notifier,
                 builder: (context, value, _) => Text('Value: $value'),
               ),
             ),
           );
-          await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+          await tester.pumpWidget(const Directionality(
+              textDirection: TextDirection.ltr, child: SizedBox.shrink()));
         },
       );
 

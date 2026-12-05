@@ -240,3 +240,16 @@ its ten matched-frame warmups. Both revisions use this sustained warmup to avoid
 treating a millisecond-long cold burst as steady-state throughput. Body timings
 include microtasks that run before the operation's future resumes, so use the
 complete-delivery totals when comparing diagnostics pipelines.
+
+## Route row comparison
+
+Run `bash tool/compare_route_rows.sh` from this package with the published
+0.0.11 and 0.1.0 dependencies cached. The script pins the six runtime
+packages, alternates version order across three pairs and uses identical data
+and widgets with monitoring off. Each launch warms up once and measures three
+navigation cycles of 48 updates. The test also checks for rebuilds after pop.
+
+The local macOS widget test recorded 144 measured row rebuilds per launch
+for both versions and zero after pop. Wall time includes the test harness and
+varied widely. These timings do not measure raster cost, device frame budgets
+or missed refreshes.

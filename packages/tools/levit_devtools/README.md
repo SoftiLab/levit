@@ -115,3 +115,30 @@ await LevitDevTools.attach(
 ```
 
 Or wire `LevitVmServiceTransport` directly into `LevitMonitor.attach(...)`.
+
+## Monitoring status and field labels
+
+Use `await LevitDevTools.status()` to check local monitoring, DevTools
+transport attachment, native VM service availability and built-in WebSocket
+readiness. An empty list means no built-in socket is configured. A false
+entry means its handshake is pending or it is disconnected. Custom
+transports are opaque. No addresses, credentials or business data are returned.
+
+The native release example in `example/release_status.dart` keeps monitoring
+off by default. An internal build can opt in with
+`--define=INTERNAL_MONITORING=true` for Dart or
+`--dart-define=INTERNAL_MONITORING=true` for Flutter. A native Flutter
+release has no DevTools VM service. Local snapshots and explicitly configured
+transports can still work. Never distribute an embedded MCP token.
+
+For experimental field labels, launch a native debug build with
+`--dart-define=LEVIT_INFER_NAMES=true` (Dart uses
+`-DLEVIT_INFER_NAMES=true`) and refresh the inspector. This permits the VM
+debugger to inspect stored controller fields, which can contain private data.
+Use only on a trusted debugger. It never invokes getters or lazy initializers.
+The inspector matches identity hashes within each observed owner, skips
+known collisions and sensitive targets, and prefers explicit names.
+Hashes can collide and references can expire. Inspection is bounded to
+64 owners and 500 ms per refresh. Inferred names are local display hints,
+never identifiers, privacy policy or exported telemetry. Web and unsupported
+runtimes can fall back to the owner, reactive kind and ID.

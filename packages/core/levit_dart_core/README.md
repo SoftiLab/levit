@@ -139,3 +139,17 @@ failures fail the test.
 Runtime inspectors can use `LevitAutoLinkSpi.isStoreInstance` from
 `package:levit_dart_core/spi.dart` to recognize the holder registered by
 `LevitStore` and `LevitAsyncStore` before classifying controllers.
+
+## Ownership diagnostics
+
+Controller and store `lxComputed`, `lxAsyncComputed`, `lxStream` and
+`lxFuture` accept `name` and `isSensitive` before the first initialization
+event. Custom implementations of the store interface must accept the new
+optional parameter. Use a single owned registry for children created after
+initialization that need early eviction.
+
+With assertions enabled, set `LevitController.onRedundantOwnership` to a
+callback that records a stack trace to investigate repeated plain `own()`
+calls. Set it back to null to disable it. The diagnostic skips custom
+disposers and internal capture. It cannot determine whether a call preceding
+auto-link capture is safe to remove or how removal would affect cleanup order.

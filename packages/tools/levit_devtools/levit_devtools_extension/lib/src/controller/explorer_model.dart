@@ -135,7 +135,7 @@ final class ExplorerModel {
         objects[owner] = ExplorerObject(owner, view.label, 'view',
             parent: 'scope:${r.scopeId}');
       }
-      final node = ExplorerObject(id, r.name, 'reactive',
+      final node = ExplorerObject(id, r.displayName, 'reactive',
           reactive: r,
           parent: objects.containsKey(owner) ? owner : 'scope:${r.scopeId}');
       objects[id] = node;

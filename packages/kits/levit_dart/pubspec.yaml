@@ -11,6 +11,7 @@ environment:
   sdk: ^3.2.0
 
 dependencies:
+  crypto: ^3.0.3
   levit_dart_core: ^0.1.0
 
 dev_dependencies:

@@ -95,18 +95,25 @@ abstract class LevitRef {
   /// Creates a synchronous [LxComputed] and registers it with [own].
   ///
   /// Forwards [equals], [staticDeps], [eager], and [name] to [LxComputed.new].
+  ///
+  /// [name] and [isSensitive] apply before initialization observers run.
+  /// Defaults to unnamed and visible.
   LxComputed<T> lxComputed<T>(
     T Function() compute, {
     bool Function(T previous, T current)? equals,
     bool staticDeps = false,
     bool eager = false,
     String? name,
+    bool isSensitive = false,
   });
 
   /// Creates an asynchronous [LxAsyncComputed] and registers it with [own].
   ///
   /// Forwards [equals], [showWaiting], [staticDeps], [initial], [name], and
   /// [concurrency] to [LxAsyncComputed.new].
+  ///
+  /// [name] and [isSensitive] apply before initialization observers run.
+  /// Defaults to unnamed and visible.
   LxAsyncComputed<T> lxAsyncComputed<T>(
     Future<T> Function() compute, {
     bool Function(T previous, T current)? equals,
@@ -114,6 +121,7 @@ abstract class LevitRef {
     bool staticDeps = false,
     T? initial,
     String? name,
+    bool isSensitive = false,
     LxAsyncConcurrency concurrency = LxAsyncConcurrency.latest,
   });
 
@@ -121,20 +129,28 @@ abstract class LevitRef {
   ///
   /// Forwards [initial] and [completionPolicy] to [LxStream.defer] and assigns
   /// optional [name].
+  ///
+  /// [name] and [isSensitive] apply before initialization observers run.
+  /// Defaults to unnamed and visible.
   LxStream<T> lxStream<T>(
     Stream<T> Function() factory, {
     T? initial,
     LxStreamCompletionPolicy completionPolicy = LxStreamCompletionPolicy.close,
     String? name,
+    bool isSensitive = false,
   });
 
   /// Creates an [LxFuture] and registers it with [own].
   ///
   /// Forwards [initial] to [LxFuture.new] and assigns optional [name].
+  ///
+  /// [name] and [isSensitive] apply before initialization observers run.
+  /// Defaults to unnamed and visible.
   LxFuture<T> lxFuture<T>(
     Future<T> future, {
     T? initial,
     String? name,
+    bool isSensitive = false,
   });
 }
 

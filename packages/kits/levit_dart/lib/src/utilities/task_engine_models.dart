@@ -567,6 +567,8 @@ class LevitTaskEvent {
   /// Outcome of this offload, independently of the parent task's outcome.
   final LevitTaskOutcome? isolateOutcome;
 
+  bool _engineGeneratedIds = false;
+
   /// Creates a structured [LevitTaskEvent].
   ///
   /// When omitted, [executionId] defaults to [taskId], [phase] is inferred
@@ -701,9 +703,25 @@ final class LevitTaskTelemetry extends LevitTaskMiddleware {
       {required String namespace,
       required String name,
       required Map<String, Object?> attributes}) _emit;
-  const LevitTaskTelemetry._(this._emit);
+  LevitTaskTelemetry._(this._emit);
 
-  /// Installs one bridge. Reattaching replaces its destination.
+  // A fresh secret per attachment avoids retaining a lookup table of keys.
+  late final crypto.Hmac _mac = _createMac();
+
+  static crypto.Hmac _createMac() {
+    final random = math.Random.secure();
+    return crypto.Hmac(
+        crypto.sha256, List.generate(32, (_) => random.nextInt(256)));
+  }
+
+  String _opaque(String domain, String key) =>
+      '$domain-${_mac.convert(utf8.encode(jsonEncode([domain, key])))}';
+
+  /// Installs one bridge. Reattaching replaces its destination and rotates
+  /// the secret used for sensitive identifiers. Reconnects keep correlation.
+  /// Sensitive transitions expose opaque task and owner IDs, engine-generated
+  /// execution/group IDs, timing, progress and lifecycle enums. Caller-supplied
+  /// correlation IDs are opaque. The emitter receives only the sanitized map.
   static void attach(
       {required void Function(
               {required String namespace,
@@ -719,7 +737,14 @@ final class LevitTaskTelemetry extends LevitTaskMiddleware {
 
   @override
   void onTaskEvent(LevitTaskEvent event) {
+    final private = event.metadata.sensitive;
+    String correlation(String kind, String id) =>
+        private && (!event._engineGeneratedIds || id == event.taskId)
+            ? _opaque(kind, id)
+            : id;
+
     _emit(namespace: 'levit.tasks', name: 'transition', attributes: {
+      if (private) 'taskSensitive': true,
       'transition': event.type.name,
       'isolateActivityVersion': 1,
       if (event.isolateStep != null) 'isolateStep': event.isolateStep,
@@ -727,11 +752,14 @@ final class LevitTaskTelemetry extends LevitTaskMiddleware {
         'isolateDurationUs': event.isolateDuration!.inMicroseconds,
       if (event.isolateOutcome != null)
         'isolateOutcome': event.isolateOutcome!.name,
-      'taskId': event.taskId,
-      'executionId': event.executionId,
-      'ownerPath': event.ownerPath,
-      if (event.groupId != null) 'groupId': event.groupId,
-      if (event.parentGroupId != null) 'parentGroupId': event.parentGroupId,
+      'taskId': private ? _opaque('task', event.taskId) : event.taskId,
+      'executionId': correlation('execution', event.executionId),
+      'ownerPath':
+          private ? _opaque('owner', event.ownerPath) : event.ownerPath,
+      if (event.groupId != null)
+        'groupId': correlation('group', event.groupId!),
+      if (event.parentGroupId != null)
+        'parentGroupId': correlation('group', event.parentGroupId!),
       'phase': event.phase.name,
       'attempt': event.attempt,
       'maxRetries': event.maxRetries,

@@ -53,7 +53,7 @@ Fast orientation for routine edits and reviews. For full detail on scopes, store
 ## Reactive State & Controllers
 
 - `0.lx` — reactive value; `call()` reads only; write via `count.value`.
-- `.named('label')` for diagnostics; set `isSensitive: true` at construction (`LxVar(val, isSensitive: true)`).
+- Use `val.lxVar(name: 'label', isSensitive: true)` to set metadata before synchronous observers run. Use `.lxVarNullable(...)` for nullable state. Owned shorthands accept the same options. Names remain visible.
 - `LxList` / `LxMap` / `LxSet` or `<T>[].lx` — collections (borrow contents).
 - `LxComputed(() => ...)` / `LxComputed.async(() async => ...)` — prefer `late final x = lxComputed(...)` / `lxAsyncComputed(...)` on controllers and stores; `await computed.wait` for the next settled async value or error.
 - `LxAsyncConcurrency.exhaustLatest` — one running execution plus one coalesced trailing run.
