@@ -65,8 +65,8 @@ scripts:
     description: Test monitor behavior in Chrome and compile the web examples and runtime contracts
 
   test:lints:
-    run: dart run scripts/check_lint_plugin.dart
-    description: Verify native analyzer plugin in a real local consumer
+    run: dart run scripts/check_lint_plugin.dart && dart run scripts/check_lint_workspace.dart
+    description: Verify native analyzer plugin in Dart and Flutter consumers
 
   build:devtools:
     run: >-

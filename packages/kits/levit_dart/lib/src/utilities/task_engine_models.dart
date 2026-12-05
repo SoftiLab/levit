@@ -302,9 +302,18 @@ class LevitTaskContext {
   LevitTaskCancellationReason? get cancellationReason => _cancellation.reason;
 
   /// Completes when cooperative cancellation is requested.
+  ///
+  /// The runner may still be awaiting external I/O. Forward this signal to
+  /// the transport if it supports abort. Racing a read against this future
+  /// leaves the underlying read and any detached continuations running.
   Future<void> get cancelled => _cancellation.cancelled;
 
   /// Throws [LevitTaskCancelledException] when cancellation was requested.
+  ///
+  /// Check after I/O and before publishing side effects. If a transport
+  /// exception arrives after cancellation, checking inside its handler
+  /// converts it to cancellation. Other errors escaping a cancelled runner
+  /// can be reported as cleanup failures when the engine drains.
   void throwIfCancelled() {
     if (isCancelled) {
       throw LevitTaskCancelledException(

@@ -539,7 +539,7 @@ extension AppContextDeps on LevitContext {
   switching, aliases, `lxValueListenable` interop, and diagnostics.
 - **[Runnable Examples](../examples):** Complete reference apps
   (`field_desk`, `nexus_studio`, `task_board`, `async_catalog`, `route_scopes`,
-  `scope_playground`).
+  `scope_playground`). Try [GoRouter deep links](../examples/route_scopes/lib/academic_deep_link.dart) and [A → B → A cancellation](../examples/scope_playground/lib/session_requests.dart).
 - **Optional Diagnostics & Developer Tooling:**
   - [levit_monitor](../packages/core/levit_monitor) — opt-in runtime telemetry and redaction.
   - [levit_devtools](../packages/tools/levit_devtools) — read-only Flutter DevTools extension (Scopes, Reactives, Tasks, Timeline, Diagnostics) over Dart VM Service.

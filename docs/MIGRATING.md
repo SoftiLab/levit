@@ -401,3 +401,7 @@ For widgets that expect a Flutter `ValueListenable<T>`, use `lxValueListenable(s
 - [API Stability](STABILITY.md)
 - [SDK Compatibility](SDK_COMPATIBILITY.md)
 - API Reference: [`levit_flutter`](https://pub.dev/documentation/levit_flutter/latest/) · [`levit`](https://pub.dev/documentation/levit/latest/)
+
+For session-based Flutter apps, [verify lint activation in CI](../packages/tools/levit_lints/README.md#verify-activation-in-flutter-ci),
+[guard late I/O across visits](ADVANCED.md#returning-to-the-same-child-during-external-io),
+and [apply deep links below the authenticated scope](ADVANCED.md#gorouter-deep-links-through-sign-in).

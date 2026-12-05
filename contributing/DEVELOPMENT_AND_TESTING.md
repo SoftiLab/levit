@@ -51,6 +51,13 @@ If you manage Flutter directly, set `MELOS_SDK_PATH` to your Flutter SDK directo
 
 ## Running Checks
 
+`melos run test:lints` checks the standalone Dart consumer and a temporary
+three-member Flutter workspace. The Flutter check runs `flutter pub get`
+with workspace analyzer 10.2.0 and loads the local plugin separately.
+See the [consumer CI procedure](../packages/tools/levit_lints/README.md#verify-activation-in-flutter-ci).
+
+`melos run test:flutter --no-select` includes [GoRouter deep links](../examples/route_scopes/lib/academic_deep_link.dart) and [A → B → A cancellation](../examples/scope_playground/lib/session_requests.dart).
+
 Run the narrowest relevant check while iterating, then broaden before opening a PR.
 
 ### Full Workspace Checks

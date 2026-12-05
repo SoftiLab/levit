@@ -146,6 +146,9 @@ ValueListenableBuilder<int>(
 
 Start with [Getting Started](https://github.com/softilab/levit/blob/main/docs/ONBOARDING.md)
 and [Advanced Recipes](https://github.com/softilab/levit/blob/main/docs/ADVANCED.md).
+
+For session-based apps, try the [GoRouter deep link through sign-in](https://github.com/softilab/levit/blob/main/examples/route_scopes/lib/academic_deep_link.dart)
+and the [A → B → A request example](https://github.com/softilab/levit/blob/main/examples/scope_playground/lib/session_requests.dart).
 The runtime requires Flutter 3.16.0+ (Dart 3.2.0+). We recommend Flutter 3.38.1+ for new apps using all Levit tools.
 
 ## Diagnostic privacy

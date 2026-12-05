@@ -124,6 +124,34 @@ Future<void> processPhoto(String id, Uint8List rawBytes) => runTask<void>(
   and [examples/field_desk/lib/photos/queue.dart](../examples/field_desk/lib/photos/queue.dart)
   for complete working workflows.
 
+### Returning to the same child during external I/O
+
+A child ID identifies a child. A revision identifies one visit. In
+[the session request example](../examples/scope_playground/lib/session_requests.dart),
+a controller survives A → B → A. It increments the revision before each
+switch and uses the same `runLatestOrNull` key across children. A response
+from visit 1 is stale on visit 3 even though both requested A.
+
+Cancellation signals the running task. If its runner directly awaits an HTTP
+future, the runner and its caller can remain pending until that future settles.
+A wrapper that races cancellation or times out can finish earlier while the
+underlying request continues. Scope shutdown drains tracked runners. It cannot
+join detached continuations, abort arbitrary HTTP requests, or undo remote
+writes. Connect cancellation to the transport when it supports abort.
+
+The example checks `task.throwIfCancelled()` after the read and in the
+transport exception handler. An ordinary exception escaping an already
+cancelled runner can surface as a cleanup failure when the owner drains.
+Keep this handler narrow and let genuine cleanup failures propagate.
+The caller checks the captured revision and `!isClosed` before publishing
+data or an error and again before clearing loading in `finally`. Guard any
+side effects inside a detached continuation where they actually occur.
+Invalidate the revision on logout too if the controller survives logout.
+
+[The tests](../examples/scope_playground/test/session_requests_test.dart)
+hold the second A open while the first A succeeds or fails, then deliver B
+after the new A. They also check that a current failure is visible.
+
 ---
 
 ## 2. Caching Queries, Refreshing Data, and Reconnecting Streams
@@ -276,6 +304,22 @@ class _SessionHostState extends State<SessionHost> {
   `LRouteScope.visibilityOf(context)` (for example, pausing video playback or
   refreshing data on return).
 - See [examples/scope_playground/lib/session_replacement.dart](../examples/scope_playground/lib/session_replacement.dart).
+
+### GoRouter deep links through sign-in
+
+In [the academic period example](../examples/route_scopes/lib/academic_deep_link.dart),
+the app scope owns the session and one `own(signedIn.asValueListenable())`
+adapter. A long-lived router uses it as `refreshListenable`. The redirect
+reads only session state because the workspace scope may not exist yet.
+It carries the period as an encoded query parameter through the local sign-in
+route and back to the workspace.
+
+The destination creates an `LScope` for the workspace. A page below it
+resolves `context.levit.find<Workspace>()` in `didChangeDependencies`.
+Keying the page by period and remembering the controller prevents router
+refreshes from overwriting later local selections. Changing the period reuses
+the workspace. Signing out removes that scope. Validate requested periods
+against the authenticated user's permissions before fetching real data.
 
 ---
 

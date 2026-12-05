@@ -52,3 +52,5 @@ jobs:
           (cd packages/kits/levit && dart pub get)
       - name: Verify native lint plugin
         run: dart scripts/check_lint_plugin.dart
+      - name: Verify Levit diagnostics in every Flutter workspace member
+        run: dart scripts/check_lint_workspace.dart

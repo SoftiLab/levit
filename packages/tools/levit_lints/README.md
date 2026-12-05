@@ -6,8 +6,11 @@
 [![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=O8WLU54V7O&flags=levit_lints)](https://codecov.io/gh/softilab/levit)
 
 Native Dart analyzer rules for Levit lifecycle, reactive-state, and widget
-scoping usage, with no Levit runtime dependency. Run the plugin with Dart 3.10+
-and analyzer 12.1 through 14.x. Applications can target an older Dart SDK.
+scoping usage, with no Levit runtime dependency. Analysis requires Dart 3.10+.
+The analysis server resolves the plugin and its dependencies
+separately from the application. The plugin requires analyzer 12.1 through
+14.x. An application can keep its own analyzer constraint and target an older
+Dart SDK. Levit CI exercises a Flutter workspace pinned to analyzer 10.2.0.
 
 ## Enable
 
@@ -37,6 +40,34 @@ No runtime dependency or `custom_lint` runner is needed. Restart the analysis
 server after changing plugin configuration; run `dart analyze --fatal-infos` or
 `flutter analyze` in CI. This uses the
 [supported native analyzer plugin configuration](https://dart.dev/tools/analyzer-plugins).
+
+## Verify activation in Flutter CI
+
+A clean analysis cannot prove the plugin ran. Enable
+`must_call_super_levit_lifecycle` above. Copy the standalone
+[Flutter CI check](https://github.com/softilab/levit/blob/main/scripts/check_flutter_lints.dart)
+to `tool/check_flutter_lints.dart`. Run it with Flutter's bundled Dart from
+the workspace root. List every member that imports `levit_flutter` and has a
+`lib/` directory. For a single package, pass `.`.
+
+```bash
+flutter pub get
+dart tool/check_flutter_lints.dart apps/guardian apps/teacher packages/shared
+```
+
+The check creates a temporary controller overriding `onInit()` without
+`super.onInit()` under each member's `lib/`. It runs
+`dart analyze --fatal-infos --format=machine .` and requires the exact
+`MUST_CALL_SUPER_LEVIT_LIFECYCLE` code **at each probe path**. Dart's own
+`MUST_CALL_SUPER` warning can produce the same exit code with the plugin off.
+
+A missing diagnostic fails CI even if the explicit-file retry reports it.
+Check the root options, enabled rule, analysis exclusions, SDK version, and
+plugin resolution logs. Save the directory and file output for a reproducer.
+The check removes its probes in `finally` and, after successful detection,
+requires clean analysis of the same directory. Run it separately from other
+analysis jobs that share the checkout. It verifies this rule and invocation
+only. Keep additional analysis commands your project requires.
 
 ## Rules and limits
 

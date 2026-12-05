@@ -21,7 +21,7 @@ Fast orientation for routine edits and reviews. For full detail on scopes, store
 - Kits hide low-level `Lx` and `Ls` facades; use `Levit` (`Levit.currentScope`, `Levit.untracked`, `Levit.batch`, `Levit.batchAsync`, `Levit.isBatching`, `Levit.put`/`find`).
 - Use core packages only when kits are insufficient; internal cross-package hooks live in `package:<pkg>/spi.dart` (never import `spi.dart` in application code).
 - **Layering:** `levit_flutter -> levit_flutter_core + levit_dart -> levit_dart_core -> levit_scope + levit_reactive`. Add `levit_monitor` separately only when diagnostics are needed (browser-safe default; `levit_monitor_io.dart` for `LevitFileTransport`).
-- **Canonical examples:** `field_desk`, `task_board`, `route_scopes`, `scope_playground`, `async_catalog`, `nexus_studio`.
+- **Canonical examples:** `field_desk`, `task_board`, `route_scopes`, `scope_playground`, `async_catalog`, `nexus_studio`. See [GoRouter deep links](../examples/route_scopes/lib/academic_deep_link.dart) and [A → B → A cancellation](../examples/scope_playground/lib/session_requests.dart).
 
 ---
 

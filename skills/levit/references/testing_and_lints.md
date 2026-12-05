@@ -110,6 +110,8 @@ plugins:
       avoid_unscoped_overlay: true
 ```
 
+In Flutter CI, use the [workspace activation check](../../../packages/tools/levit_lints/README.md#verify-activation-in-flutter-ci) to require the Levit lifecycle code at every probe path. An analyzer exit code alone cannot prove activation.
+
 All 10 diagnostics enforced by `levit_lints`:
 - `must_call_super_levit_lifecycle` — Missing `super.onInit()` / `super.onBeforeClose()` / `super.onClose()` calls in `LevitController` subclasses.
 - `await_levit_lifecycle` — Unawaited async `super.onInit()` / `super.onBeforeClose()` / `super.onClose()` calls.
