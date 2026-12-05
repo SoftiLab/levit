@@ -13,9 +13,8 @@ Levit packages follow [Dart's semantic versioning for 0.x releases](https://dart
   Each one is listed under **Breaking** in the package's `CHANGELOG.md` with
   migration notes.
 
-The packages are released together, with matching versions. Use a caret
-constraint such as `levit_flutter: ^0.1.0` to receive fixes without breaking
-changes.
+Each package is versioned and released independently. Use a caret constraint
+such as `levit_flutter: ^0.1.0` to receive compatible fixes and additions.
 
 ## Stable APIs
 
@@ -25,7 +24,7 @@ These APIs keep their names, signatures and behavior throughout `0.1.x`.
 | --- | --- |
 | Scopes and dependency injection | `LevitScope`, `Levit.put`, `lazyPut`, `lazyPutAsync`, `find`, `findOrNull`, `findAsync`, `delete`, `reset`, `createScope`, `runInScope`, `bindExisting` |
 | Owners and cleanup | `LevitController` and its lifecycle (`onInit`, `onBeforeClose`, `onClose`, `own`, `lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`), `LevitDisposable`, `LevitStore`, `LevitAsyncStore`, `Levit.isAutoLinkingEnabled`, `Levit.disableAutoLinking`, `Levit.enableAutoLinking` |
-| Reactive state | `LxVar` (`.lx`), `LxComputed`, `LxAsyncComputed`, `LxFuture`, `LxStream`, `LxList`, `LxMap`, `LxSet`, `LxWorker`, `LxStatus`, `LxReadable`, `Levit.batch`, `Levit.batchAsync`, `Levit.untracked` |
+| Reactive state | `LxVar` (`.lx`, `.lxVar(...)`, `.lxNullable`, `.lxVarNullable(...)`), `LxComputed`, `LxAsyncComputed`, `LxFuture`, `LxStream`, `LxList`, `LxMap`, `LxSet`, `LxWorker`, `LxStatus`, `LxReadable`, `Levit.batch`, `Levit.batchAsync`, `Levit.untracked` |
 | Flutter widgets | `LScope`, `LAsyncScope`, `LevitScopeLifecycleController`, `LScopedView`, `LView`, `LAsyncView`, `LRouteScope`, `LAsyncRouteScope`, `LWatch`, `LBuilder`, `LSelectorBuilder`, `LStatusBuilder`, `context.levit`, `showLevitDialog`, `showLevitModalBottomSheet`, `lxValueListenable`, `asValueListenable` (`LevitValueListenable`) |
 | Controller tasks | `LevitTasksMixin` and `LevitReactiveTasksMixin` shared methods (`runTask`, `runLatest`, `runLatestOrNull`, `runDrop`, `runQueued`, `runJoin`, `runCoalesceLatest`), `LevitReactiveTasksMixin` task controls (`cancelTask`, `cancelAllTasks`, `tasks`, `isBusy`, `totalProgress`, `hasBlockingTasks`), `LevitTaskContext`, `LevitTaskConflictPolicy`, `LevitRetryPolicy` |
 | Testing | `LevitTestScope` from each kit's `levit_testing.dart` |

@@ -219,6 +219,7 @@ class LevitTaskEngine
     void Function(LevitTaskEvent)? onEvent,
   }) {
     if (event == null) return;
+    event._engineGeneratedIds = true;
     try {
       final callback =
           onEvent ?? _executions[event.executionId]?.config.onEvent;

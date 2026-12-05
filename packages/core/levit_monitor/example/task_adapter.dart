@@ -7,13 +7,20 @@ import 'package:levit/tasks.dart';
 class TaskMonitorAdapter implements LevitDisposable {
   final LevitTaskEngine engine;
   final String ownerPath;
-  TaskMonitorAdapter(this.engine, {required this.ownerPath}) {
+  static int _nextTree = 0;
+  final bool publishLabels;
+
+  /// Tree labels may contain application data even before a task is scheduled.
+  /// Opt in only for known public labels. Engine correlation IDs stay visible.
+  TaskMonitorAdapter(this.engine,
+      {required String ownerPath, this.publishLabels = false})
+      : ownerPath = publishLabels ? ownerPath : 'tree-${_nextTree++}' {
     engine.taskTree.addListener(_publish);
     _publish();
   }
   Map<String, Object?> _tree(LevitTaskTreeSnapshot group) => {
         'id': group.id,
-        'name': group.name,
+        'name': publishLabels ? group.name : group.id,
         'parentId': group.parentId,
         'isClosing': group.isClosing,
         'isComplete': group.isComplete,

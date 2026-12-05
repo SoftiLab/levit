@@ -1,0 +1,24 @@
+name: Flutter tests
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  tests-flutter:
+    name: Tests (Flutter)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Levit
+        uses: ./.github/actions/setup-levit
+        with:
+          pub-cache-suffix: ${{ hashFiles('**/pubspec.yaml', 'melos.yaml') }}
+
+      - name: Test private Flutter packages and examples
+        run: dart run melos exec --private --dir-exists=test --depends-on=flutter --ignore=levit_stress_tests --ignore=benchmarks -c 1 -- flutter test

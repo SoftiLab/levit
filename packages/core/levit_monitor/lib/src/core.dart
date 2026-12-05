@@ -330,6 +330,27 @@ class LevitMonitor {
         await _middleware?.flush();
       });
 
+  /// Whether the isolate has an active in-process monitor.
+  static bool get isAttached => _middleware?._enabled ?? false;
+
+  /// Current readiness of built-in WebSocket destinations, in transport
+  /// order. Empty when none are configured. Custom transports are opaque.
+  /// Never includes addresses, credentials, or application data.
+  static List<bool> get webSocketConnections {
+    final ready = <bool>[];
+    void visit(LevitTransport transport) {
+      if (transport is LevitMultiTransport) {
+        transport.transports.forEach(visit);
+      } else if (transport is LevitWebSocketTransport) {
+        ready.add(transport._ready && !transport._closing);
+      }
+    }
+
+    final middleware = _middleware;
+    if (middleware != null) visit(middleware.transport);
+    return List.unmodifiable(ready);
+  }
+
   /// Total events dropped by the monitor buffer and active transport (`0` when
   /// detached).
   static int get droppedEvents => _middleware?.droppedEvents ?? 0;

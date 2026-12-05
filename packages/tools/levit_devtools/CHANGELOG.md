@@ -1,3 +1,7 @@
+## Unreleased
+
+- Show observed cleanup registrations separately from owner labels. Add a monitoring status query and opt-in native debug field-name inference.
+
 ## 0.1.0
 
 - Initial release of `levit_devtools`:

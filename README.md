@@ -319,7 +319,7 @@ flowchart LR
 - **[Nexus Studio](examples/nexus_studio)** — Shared pure-Dart domain logic running across a Flutter client and Dart server.
 - **[Task Board](examples/task_board)** — Cancellable multi-step save/upload workflows and teardown draining.
 - **[Async Catalog](examples/async_catalog)** — Keyed query caching (`lxAsyncMap`), pagination, and optimistic rollback.
-- **[Route Scopes](examples/route_scopes)** & **[Scope Playground](examples/scope_playground)** — Route-bound scopes, route visibility, and serialized session replacement.
+- **[Route Scopes](examples/route_scopes)** & **[Scope Playground](examples/scope_playground)** — Route-bound scopes, route visibility, serialized session replacement, [authenticated GoRouter deep links](examples/route_scopes/lib/academic_deep_link.dart), and [late responses across child switches](examples/scope_playground/lib/session_requests.dart).
 
 **Documentation:**
 - [Getting Started](docs/ONBOARDING.md) · [Advanced Recipes](docs/ADVANCED.md) · [Migrating from Other Stacks](docs/MIGRATING.md) · [API Stability](docs/STABILITY.md) · [SDK Compatibility](docs/SDK_COMPATIBILITY.md)

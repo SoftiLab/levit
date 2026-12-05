@@ -1981,9 +1981,21 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
 
     final aliases = _aliasesByCanonical?.remove(key);
     if (aliases != null) {
-      for (final alias in aliases.toList(growable: false)) {
+      final retired = aliases.toList(growable: false);
+      for (final alias in retired) {
         _aliasStorage?.remove(alias);
         _invalidateLookupCaches(alias);
+      }
+      // Commit all removals before calling observers. Only the canonical
+      // registration participates in disposal and aggregates observer errors.
+      if (removed != null) {
+        for (final alias in retired) {
+          final failures =
+              _notifyDelete(alias.debugString, removed, 'deleteAlias');
+          if (failures != null) {
+            removed._mutableInitializationFailures.addAll(failures);
+          }
+        }
       }
     }
   }

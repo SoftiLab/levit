@@ -33,3 +33,11 @@ Switch sessions repeatedly while cleanup is running. The old connection closes b
 flutter run -d chrome -t lib/session_replacement.dart
 flutter test
 ```
+
+## Late responses across child switches
+
+Run `flutter run -d chrome -t lib/session_requests.dart`. Tap A, B, then A before
+the first request completes. Each visit advances a revision. The slow first
+response cannot replace the last report or clear its loading indicator.
+Run `flutter test test/session_requests_test.dart` for controlled success
+and failure cases without network access.

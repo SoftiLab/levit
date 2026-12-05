@@ -208,12 +208,25 @@ class LevitVmServiceTransport extends LevitTransport {
       );
     }
     final snapshot = active._readSnapshot();
+    final hints = <String, Map<String, int>>{};
+    for (final entry in LevitMonitorMiddleware.debugFieldOwners().entries) {
+      try {
+        final id = developer.Service.getObjectId(entry.key);
+        if (id != null) {
+          hints[id] =
+              entry.value.map((hash, id) => MapEntry(hash.toString(), id));
+        }
+      } on UnsupportedError {
+        break;
+      }
+    }
     return developer.ServiceExtensionResponse.result(
       jsonEncode({
         'attached': snapshot != null,
         'protocolVersion': LevitDevToolsProtocol.protocolVersion,
         'droppedEvents': active._readDroppedEvents(),
         'snapshot': snapshot,
+        if (hints.isNotEmpty) 'fieldHints': hints,
         'recentErrors': active.recentErrors,
       }),
     );
@@ -346,6 +359,35 @@ abstract final class LevitDevTools {
   static bool get isAttached =>
       LevitVmServiceTransport._activeTransport != null &&
       !LevitVmServiceTransport._activeTransport!._closed;
+
+  /// Samples local attachment, native VM service availability and built-in
+  /// WebSocket readiness independently. Does not enable monitoring or expose
+  /// connection details. A web debug proxy is not a native VM service.
+  static Future<
+      ({
+        bool monitoring,
+        bool devToolsAttached,
+        bool vmServiceAvailable,
+        List<bool> webSocketConnections
+      })> status() async {
+    var available = false;
+    if (!const bool.fromEnvironment('dart.vm.product')) {
+      try {
+        available = (await developer.Service.getInfo()
+                    .timeout(const Duration(seconds: 1)))
+                .serverUri !=
+            null;
+      } catch (_) {
+        // Runtimes without a service cannot supply an endpoint.
+      }
+    }
+    return (
+      monitoring: LevitMonitor.isAttached,
+      devToolsAttached: isAttached,
+      vmServiceAvailable: available,
+      webSocketConnections: LevitMonitor.webSocketConnections
+    );
+  }
 
   /// Attaches [LevitMonitor] with a [LevitVmServiceTransport] (plus optional
   /// [extraTransports]) so Flutter DevTools can inspect live runtime state.

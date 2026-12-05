@@ -1,0 +1,79 @@
+name: main_pr
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-pr-${{ github.event.pull_request.number || github.run_id }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    uses: ./.github/workflows/_format.yml
+
+  test-names:
+    uses: ./.github/workflows/_test_names.yml
+
+  analyze:
+    uses: ./.github/workflows/_analyze.yml
+
+  package-minimums:
+    uses: ./.github/workflows/_package_minimums.yml
+
+  lint-plugin:
+    uses: ./.github/workflows/_lint_plugin.yml
+
+  docs:
+    uses: ./.github/workflows/_docs.yml
+
+  test-dart:
+    uses: ./.github/workflows/_test_dart.yml
+
+  test-flutter:
+    uses: ./.github/workflows/_test_flutter.yml
+
+  test-browser:
+    uses: ./.github/workflows/_test_browser.yml
+
+  spelling:
+    uses: ./.github/workflows/_spelling.yml
+
+  coverage:
+    uses: ./.github/workflows/_coverage.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  pana:
+    uses: ./.github/workflows/_pana.yml
+
+  publish-dry-run:
+    uses: ./.github/workflows/_publish_dry_run.yml
+
+  gate:
+    name: ${{ github.event_name == 'pull_request' && 'Main PR gate' || 'Manual CI gate' }}
+    if: always()
+    needs:
+      - format
+      - test-names
+      - analyze
+      - package-minimums
+      - lint-plugin
+      - docs
+      - test-dart
+      - test-flutter
+      - test-browser
+      - spelling
+      - coverage
+      - pana
+      - publish-dry-run
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every check to pass
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'length > 0 and all(.[]; . == "success")' <<< "$RESULTS"

@@ -707,6 +707,8 @@ class _ReactiveValue extends StatelessWidget {
         const SizedBox(height: 10),
         FactList({
           'Value type': r.valueType,
+          'Assigned owner': r.ownerId ?? 'Unknown',
+          'Cleanup registration': r.cleanupOwnerId ?? 'Unverified',
           'Active listeners': r.listenerCount,
         }),
       ],

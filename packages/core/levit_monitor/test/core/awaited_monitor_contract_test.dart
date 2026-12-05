@@ -181,7 +181,8 @@ void main() {
       final value = 1.lx;
       value.value = 2;
       final engine = LevitTaskEngine(maxConcurrent: 1);
-      final adapter = TaskMonitorAdapter(engine, ownerPath: '1:Uploads');
+      final adapter = TaskMonitorAdapter(engine,
+          ownerPath: '1:Uploads', publishLabels: true);
       final started = Completer<void>();
       final release = Completer<void>();
       final task = engine.schedule((_) async {

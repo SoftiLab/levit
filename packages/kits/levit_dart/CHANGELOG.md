@@ -1,3 +1,7 @@
+## Unreleased
+
+- Sanitize sensitive task identifiers before invoking telemetry emitters. The bridge uses `package:crypto` for keyed tokens that rotate on attachment.
+
 ## 0.1.0
 
 - **Breaking:** Remove `LevitTaskEvent.runsInIsolate`. Track native work with `isolateStarted` and `isolateFinished`. All three isolate scheduling helpers now delegate to `ctx.offload`.

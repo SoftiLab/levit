@@ -35,6 +35,8 @@ Future<void> main() async {
 ```
 
 - Monitoring never alters the auto-linking setting (if you explicitly opted out via `Levit.disableAutoLinking()`, monitoring preserves that choice).
+- Use `value.lxVar(name: 'label', isSensitive: true)` to mask values from initialization. Stream, future and computed constructors and owned shorthands accept the same options. Names remain visible.
+- Mark private task keys with `LevitTaskMetadata(sensitive: true)`. Reattach telemetry for each new user session. An assigned `ownerId` alone does not verify a cleanup registration.
 - Construct secret reactives with `LxVar(val, isSensitive: true)` (prefer construction-time `isSensitive: true` over calling `.sensitive()` afterward so the initial value is never emitted unredacted; or configure `LevitMonitor.setObfuscator(...)`).
 - Always `await LevitMonitor.detach()` on graceful shutdown when flushing buffered telemetry.
 

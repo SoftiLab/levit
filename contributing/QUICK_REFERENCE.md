@@ -21,7 +21,7 @@ Fast orientation for routine edits and reviews. For full detail on scopes, store
 - Kits hide low-level `Lx` and `Ls` facades; use `Levit` (`Levit.currentScope`, `Levit.untracked`, `Levit.batch`, `Levit.batchAsync`, `Levit.isBatching`, `Levit.put`/`find`).
 - Use core packages only when kits are insufficient; internal cross-package hooks live in `package:<pkg>/spi.dart` (never import `spi.dart` in application code).
 - **Layering:** `levit_flutter -> levit_flutter_core + levit_dart -> levit_dart_core -> levit_scope + levit_reactive`. Add `levit_monitor` separately only when diagnostics are needed (browser-safe default; `levit_monitor_io.dart` for `LevitFileTransport`).
-- **Canonical examples:** `field_desk`, `task_board`, `route_scopes`, `scope_playground`, `async_catalog`, `nexus_studio`.
+- **Canonical examples:** `field_desk`, `task_board`, `route_scopes`, `scope_playground`, `async_catalog`, `nexus_studio`. See [GoRouter deep links](../examples/route_scopes/lib/academic_deep_link.dart) and [A → B → A cancellation](../examples/scope_playground/lib/session_requests.dart).
 
 ---
 
@@ -53,7 +53,7 @@ Fast orientation for routine edits and reviews. For full detail on scopes, store
 ## Reactive State & Controllers
 
 - `0.lx` — reactive value; `call()` reads only; write via `count.value`.
-- `.named('label')` for diagnostics; set `isSensitive: true` at construction (`LxVar(val, isSensitive: true)`).
+- Use `val.lxVar(name: 'label', isSensitive: true)` to set metadata before synchronous observers run. Use `.lxVarNullable(...)` for nullable state. Owned shorthands accept the same options. Names remain visible.
 - `LxList` / `LxMap` / `LxSet` or `<T>[].lx` — collections (borrow contents).
 - `LxComputed(() => ...)` / `LxComputed.async(() async => ...)` — prefer `late final x = lxComputed(...)` / `lxAsyncComputed(...)` on controllers and stores; `await computed.wait` for the next settled async value or error.
 - `LxAsyncConcurrency.exhaustLatest` — one running execution plus one coalesced trailing run.

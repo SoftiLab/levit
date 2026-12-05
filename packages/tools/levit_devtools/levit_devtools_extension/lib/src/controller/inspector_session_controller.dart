@@ -214,6 +214,12 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
               'state': result.snapshot,
             }),
           );
+          for (final label in result.inferredNames.entries) {
+            final model = nextSnapshot.variables[label.key];
+            if (model != null && model.name == '?' && !model.isSensitive) {
+              model.inferredName = label.value;
+            }
+          }
           final history = await _client.fetchHistory(
             limit: maxTimelineEvents,
           );

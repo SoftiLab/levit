@@ -1,3 +1,7 @@
+## Unreleased
+
+- Preserve task sensitivity and observed cleanup registrations in live and retained data. Expose local attachment and built-in WebSocket readiness.
+
 ## 0.1.0
 
 - **Breaking:** Requires Dart 3.4+.

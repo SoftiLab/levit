@@ -423,10 +423,16 @@ class LevitStateSnapshot {
     if (data.containsKey('ownerId')) {
       final nextOwnerId = data['ownerId'] as String?;
       if (nextOwnerId != model.ownerId) {
+        model.inferredName = null;
         model.ownerId = nextOwnerId;
         model.parseOwnerId();
       }
     }
+    if (data.containsKey('cleanupOwnerId')) {
+      model.cleanupOwnerId = data['cleanupOwnerId'] as String?;
+      model.inferredName = null;
+    }
+    if (data['isSensitive'] == true) model.inferredName = null;
     model.isSensitive = data['isSensitive'] as bool? ?? model.isSensitive;
     model.reactiveKind = data['reactiveKind'] as String? ?? model.reactiveKind;
     model.workerSourceId =
@@ -540,6 +546,7 @@ class LevitStateSnapshot {
         ownerId: v['ownerId'] as String?,
         isSensitive: v['isSensitive'] as bool? ?? false,
       );
+      model.cleanupOwnerId = v['cleanupOwnerId'] as String?;
       model.value = v['value'];
       model.valueType = v['valueType'] as String?;
       model.reactiveKind = v['reactiveKind'] as String?;
@@ -771,6 +778,21 @@ class LevitReactiveModel {
   /// The owner identifier associated with the reactive, if any.
   String? ownerId;
 
+  /// Last observed direct cleanup registration. Null means unverified.
+  /// Independent of assigned owner metadata and of successful disposal.
+  String? cleanupOwnerId;
+  WeakReference<LevitController>? _cleanupOwner;
+  int? _fieldHash;
+
+  /// Optional inspector-local field label. Never exported in snapshots.
+  String? inferredName;
+
+  /// Explicit metadata takes precedence over VM inference and a stable ID.
+  String get displayName => name != '?'
+      ? name
+      : inferredName ??
+          '${ownerKey ?? "anonymous"} · ${reactiveKind ?? "reactive"} #$id';
+
   /// Whether the value should be treated as sensitive for display/export.
   bool isSensitive;
 
@@ -874,6 +896,7 @@ class LevitReactiveModel {
         'id': id,
         'name': name,
         'ownerId': ownerId,
+        if (cleanupOwnerId != null) 'cleanupOwnerId': cleanupOwnerId,
         'isSensitive': isSensitive,
         'value': value,
         'valueType': valueType,

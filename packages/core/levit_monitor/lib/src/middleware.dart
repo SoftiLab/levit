@@ -97,6 +97,63 @@ class LevitMonitorMiddleware
     this.sessionId = sessionId ?? _generateSessionId();
   }
 
+  void Function()? _stopObservingCleanup;
+
+  void _onCleanup(LevitController owner, LxReactive resource, bool registered) {
+    final model = _stateSnapshot.variables[resource.id];
+    // Never resurrect a disposed, filtered or evicted variable.
+    if (model == null) return;
+    if (!registered && !identical(model._cleanupOwner?.target, owner)) return;
+    final path = registered ? owner.ownerPath : null;
+    if (registered &&
+        identical(model._cleanupOwner?.target, owner) &&
+        path == model.cleanupOwnerId) {
+      return;
+    }
+    final event = _addToBuffer(LevitReactiveMetadataEvent._cleanup(
+      sessionId: sessionId,
+      reactive: resource,
+      cleanupOwnerId: path,
+    ));
+    if (event != null) {
+      model._cleanupOwner = registered ? WeakReference(owner) : null;
+      if (_inferNames) {
+        model._fieldHash = registered ? identityHashCode(resource) : null;
+      }
+    }
+  }
+
+  static const _inferNames = bool.fromEnvironment('LEVIT_INFER_NAMES') &&
+      !bool.fromEnvironment('dart.vm.product') &&
+      !bool.fromEnvironment('dart.vm.profile');
+
+  /// Internal, unstable VM-only inspection hints, never included in telemetry.
+  /// Opt in at compile time with LEVIT_INFER_NAMES. Hashes are only hints,
+  /// scoped to an owner. Ambiguous matches must be discarded by the client.
+  static Map<Object, Map<int, int>> debugFieldOwners() {
+    final owners = Map<Object, Map<int, int>>.identity();
+    final state = LevitMonitor._middleware?._stateSnapshot;
+    if (!_inferNames || state == null) return owners;
+    for (final model in state.variables.values) {
+      final owner = model._cleanupOwner?.target;
+      final hash = model._fieldHash;
+      if (hash == null || owner == null || owner.isClosed) continue;
+      if (owners.length >= 64 && !owners.containsKey(owner)) continue;
+      final fields = owners.putIfAbsent(owner, () => {});
+      fields[hash] = fields.containsKey(hash) ||
+              model.name != '?' ||
+              model.isSensitive ||
+              model.ownerId != model.cleanupOwnerId
+          ? -1
+          : model.id;
+    }
+    for (final fields in owners.values) {
+      fields.removeWhere((_, id) => id < 0);
+    }
+    owners.removeWhere((_, fields) => fields.isEmpty);
+    return owners;
+  }
+
   /// Registers this middleware on `Levit` state and DI channels and subscribes
   /// to [LevitTransport.onConnect].
   ///
@@ -106,6 +163,7 @@ class LevitMonitorMiddleware
     if (_enabled) return;
     Levit.addStateMiddleware(this);
     Levit.addDependencyMiddleware(this);
+    _stopObservingCleanup = LevitAutoLinkSpi.observeCleanup(_onCleanup);
     _enabled = true;
     _listenForConnect();
   }
@@ -140,6 +198,8 @@ class LevitMonitorMiddleware
   /// `onConnect` subscription without closing [transport].
   void disable() {
     if (!_enabled) return;
+    _stopObservingCleanup?.call();
+    _stopObservingCleanup = null;
     _enabled = false;
     Levit.removeStateMiddleware(this);
     Levit.removeDependencyMiddleware(this);

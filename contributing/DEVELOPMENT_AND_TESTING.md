@@ -51,6 +51,13 @@ If you manage Flutter directly, set `MELOS_SDK_PATH` to your Flutter SDK directo
 
 ## Running Checks
 
+`melos run test:lints` checks the standalone Dart consumer and a temporary
+three-member Flutter workspace. The Flutter check runs `flutter pub get`
+with workspace analyzer 10.2.0 and loads the local plugin separately.
+See the [consumer CI procedure](../packages/tools/levit_lints/README.md#verify-activation-in-flutter-ci).
+
+`melos run test:flutter --no-select` includes [GoRouter deep links](../examples/route_scopes/lib/academic_deep_link.dart) and [A → B → A cancellation](../examples/scope_playground/lib/session_requests.dart).
+
 Run the narrowest relevant check while iterating, then broaden before opening a PR.
 
 ### Full Workspace Checks
@@ -109,6 +116,12 @@ Because missing types can occasionally cause misleading lints, confirmed false p
 
 Keep `scripts/` limited to maintained development, CI, build, and release checks. Use Dart for reusable tooling and Melos directly when no script is needed. Keep temporary investigations outside the repository.
 
+To reproduce a package's CI score locally, activate Pana with
+`dart pub global activate pana 0.23.17` and run
+`dart run scripts/check_pana.dart packages/core/levit_scope` from the
+workspace root. The command serves workspace packages from a temporary local
+registry and reports any sections that put the score below 160.
+
 Regenerate the retained performance reports from the repository root on an idle machine:
 
 ```bash
@@ -129,6 +142,66 @@ This writes `coverage/packages_test_coverage.md` (git-ignored).
 ---
 
 ## Release Checks
+
+### GitHub Actions workflows
+
+| Entry point | Trigger | Checks |
+| --- | --- | --- |
+| `dev_push` | Push to `dev` | Formatting, semantic test naming, static analysis, and spelling |
+| `main_pr` | Pull request targeting `main` or manual dispatch | Full CI and a workspace publish dry run feed **Main PR gate** on PRs or **Manual CI gate** on manual runs |
+| `main_push` | Push to `main` | The same checks feed **Main CI gate**, then the tagging job runs on that SHA |
+| `release` | Package tag push | Verify the main gate for the tagged SHA and publish that package. |
+
+Each scenario calls its checks directly so each one appears in the run graph.
+Full CI adds minimum-SDK tests, lint-plugin compatibility, DartDoc validation,
+Dart tests, Flutter tests, browser contracts, coverage, Pana, and the workspace
+publish dry run. Both main gates require every check they call to succeed.
+Coverage runs the stable-SDK tests for public packages at a 100% threshold.
+Each of the four Pana groups shares a temporary workspace registry across its packages.
+
+### One-time publishing setup
+
+1. Require pull requests and **Main PR gate** on `main` after its first green PR run.
+   Allow self-merge with zero required approvals. Block force pushes and deletion.
+   Use a creation ruleset for tags matching `*-v*` with the one-member
+   `levit-release` team (`@atoumbre`) as its bypass actor. A second ruleset
+   blocks updates and deletion of those tags for everyone.
+2. Restrict the `release-tags` environment to the `main` branch and `pub-dev`
+   to tags matching `*-v*`. Publish automatically without deployment approvals.
+   Create a fine-grained personal access token for `SoftiLab/levit` with
+   **Contents** read and write access. Store `RELEASE_TAG_TOKEN` as an
+   **environment secret** in `release-tags` and rotate it before expiry.
+   Each push using that account's token starts a tag-triggered workflow.
+3. For each public package, open its **Admin** tab on pub.dev and enable
+   publishing from GitHub Actions. Enter `SoftiLab/levit`, set the tag pattern
+   to the package name followed by `-v{{version}}` (for example,
+   `levit_flutter-v{{version}}`), and require the GitHub environment `pub-dev`.
+   Run `dart run melos list --no-private` to list the packages. Pub.dev requires
+   an uploader or publisher admin for this setup and a manual first release for
+   newly created packages. See the [Dart automated publishing guide](https://dart.dev/tools/pub/automated-publishing).
+
+### Release a package
+
+1. Bump the package's `version` in its `pubspec.yaml` and update its
+   `CHANGELOG.md`. If it needs a new sibling API, raise the corresponding
+   dependency constraint. For `levit_devtools`, also update
+   `extension/devtools/config.yaml` in that package.
+2. Merge to `main`. Once **Main CI gate** passes, **main_push** pushes one tag
+   per unpublished package version at the tested commit. For example, bumping
+   only `levit_flutter` to `0.1.1` creates `levit_flutter-v0.1.1`.
+3. The tag run checks the commit's successful **Main CI gate** and publishes the
+   matching package using OIDC. If a required sibling version is pending, the
+   run waits up to 15 minutes and reports the missing tags on timeout. After
+   resolving a transient failure or publishing the sibling, rerun the failed
+   job on the original tag. When a tag exists, the tagging job reports the
+   original publish run. A failed run can be retried at that link. Tag identity
+   is preserved. Run **main_pr** manually for full CI and a dry run of every public
+   package, including already-published versions. For just the publish rehearsal
+   locally, run `melos run publish:dry-run --no-select`. The DevTools archive check requires a
+   nonempty `extension/devtools/build/main.dart.js`. The live job uploads the
+   archive inspected in that checkout.
+
+### Verify a release
 
 Before announcing a release, verify the published packages from outside the repository:
 

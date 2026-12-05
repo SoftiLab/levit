@@ -172,3 +172,28 @@ void teardown() {
 Runtime tooling can read the cached slot of a built-in reactive with
 `LxSpi.cachedValue` from `package:levit_reactive/spi.dart`. Reading this slot
 leaves dependency tracking, subscription counts and deferred sources alone.
+
+## Metadata on the first event
+
+Use `.lxVar()` to create a scalar or `.lxVarNullable()` when you also
+need to assign `null`. Both accept `name` and `isSensitive`. The defaults
+are unnamed and visible. Labels stay visible even when values are masked.
+Collections, streams, futures and computed values accept these options
+through their constructors.
+
+```dart
+final count = 0.lxVar(name: 'count');
+final token = 'initial'.lxVarNullable(name: 'token', isSensitive: true);
+token.value = null;
+final balance = LxStream<int>.defer(
+  watchBalance,
+  initial: 0,
+  name: 'balance',
+  isSensitive: true,
+);
+```
+
+Constructor metadata precedes synchronous initialization observers.
+`.named()` and `.sensitive()` still update metadata, but cannot undo an
+observation made during construction. Sensitivity controls serialization.
+Application code and local observers still have access to the underlying object.

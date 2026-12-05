@@ -1,15 +1,14 @@
-name: Publish Dry Run
+name: Static analysis
 
 on:
   workflow_call:
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  publish-dry-run:
-    name: Publish Dry Run
+  analyze:
+    name: Static analysis
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -21,8 +20,5 @@ jobs:
         with:
           pub-cache-suffix: ${{ hashFiles('**/pubspec.yaml', 'melos.yaml') }}
 
-      - name: Build and validate DevTools web extension
-        run: dart run melos run build:devtools
-
-      - name: Publish dry-run
-        run: dart run melos publish --dry-run --yes
+      - name: Analyze packages
+        run: dart run melos run analyze --no-select
