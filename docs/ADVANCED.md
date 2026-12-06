@@ -308,7 +308,7 @@ class _SessionHostState extends State<SessionHost> {
 ### GoRouter deep links through sign-in
 
 In [the academic period example](../examples/route_scopes/lib/academic_deep_link.dart),
-the app scope owns the session and one `own(signedIn.asValueListenable())`
+the app scope owns the session and one `lxValueListenable(signedIn)`
 adapter. A long-lived router uses it as `refreshListenable`. The redirect
 reads only session state because the workspace scope may not exist yet.
 It carries the period as an encoded query parameter through the local sign-in

@@ -7,7 +7,7 @@ void main() => runApp(const AcademicApp());
 
 class Session extends LevitController {
   final signedIn = false.lx;
-  late final refresh = own(signedIn.asValueListenable());
+  late final refresh = lxValueListenable(signedIn);
 
   void signIn() => signedIn.value = true;
   void signOut() => signedIn.value = false;

@@ -11,20 +11,22 @@ Future<Map<int, String>> inferFieldNames(
   if (hints is! Map) return names;
   final elapsed = Stopwatch()..start();
   const budget = Duration(milliseconds: 500);
+  final seen = <int>{};
   for (final entry in hints.entries.take(64)) {
-    if (elapsed.elapsed >= budget) break;
+    final remaining = budget - elapsed.elapsed;
+    if (remaining <= Duration.zero) break;
     final targets = entry.value;
     if (entry.key is! String || targets is! Map) continue;
     try {
-      final owner =
-          await inspect(entry.key as String).timeout(budget - elapsed.elapsed);
+      final owner = await inspect(entry.key as String).timeout(remaining);
       if (owner is! vm.Instance || owner.classRef?.name == null) continue;
-      final seen = <int>{};
       for (final field in owner.fields ?? <vm.BoundField>[]) {
         final ref = field.value;
         final name = field.name ?? field.decl?.name;
         if (ref is! vm.InstanceRef || name is! String) continue;
-        final id = targets[ref.identityHashCode.toString()];
+        final hash = ref.identityHashCode;
+        if (hash == null) continue;
+        final id = targets[hash.toString()];
         if (id is! int || id < 0) continue;
         if (!seen.add(id)) {
           names.remove(id);

@@ -210,7 +210,7 @@ Each of the four Pana groups shares a temporary workspace registry across its pa
    Flutter kit gets the tag `levit_flutter-v0.1.1`.
 3. The tag run checks the commit's successful **Main CI gate** and publishes the
    matching package using OIDC. If a required sibling version is pending, the
-   run waits up to 15 minutes and reports the missing tags on timeout. After
+   run waits up to 25 minutes and reports the missing tags on timeout. After
    resolving a transient failure or publishing the sibling, rerun the failed
    job on the original tag. When a tag exists, the tagging job reports the
    original publish run. A failed run can be retried at that link. Tag identity

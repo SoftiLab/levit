@@ -8,16 +8,42 @@ void main() {
       () async {
     final names = await inferFieldNames({
       'expired': {'3': 4},
-      'owner': {'11': 1, '22': 2, '33': 3}
+      'owner': {'11': 1, '22': 2, '33': 3, '44': 5, 'null': 6},
+      'other': {'55': 5},
     }, (id) async {
       if (id == 'expired') throw StateError('expired');
+      if (id == 'other') {
+        return vm.Instance.parse({
+              'type': 'Instance',
+              'id': id,
+              'kind': 'PlainInstance',
+              'class': {'type': '@Class', 'name': 'Other', 'id': 'other'},
+              'fields': [
+                {
+                  'name': 'duplicate',
+                  'value': {
+                    'type': '@Instance',
+                    'kind': 'PlainInstance',
+                    'id': 'objects/duplicate',
+                    'identityHashCode': 55
+                  }
+                }
+              ],
+            }) ??
+            (throw StateError('Invalid VM fixture'));
+      }
       return vm.Instance.parse({
             'type': 'Instance',
             'id': id,
             'kind': 'PlainInstance',
             'class': {'type': '@Class', 'name': 'Cart', 'id': 'cart'},
             'fields': [
-              for (final f in {'count': 11, 'alias': 22, 'aliased': 22}.entries)
+              for (final f in {
+                'count': 11,
+                'alias': 22,
+                'aliased': 22,
+                'shared': 44,
+              }.entries)
                 {
                   'name': f.key,
                   'value': {
@@ -27,6 +53,14 @@ void main() {
                     'identityHashCode': f.value
                   }
                 },
+              {
+                'name': 'missingHash',
+                'value': {
+                  'type': '@Instance',
+                  'kind': 'PlainInstance',
+                  'id': 'objects/missingHash',
+                }
+              },
               {
                 'name': 'lazy',
                 'value': {'type': 'Sentinel', 'kind': 'NotInitialized'}

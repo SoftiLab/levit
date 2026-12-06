@@ -47,7 +47,7 @@ Future<void> main(List<String> args) async {
   if (output == null) return;
   final outputs = args.first == 'pending-tags'
       ? ['tags=${jsonEncode(lines)}']
-      : [...lines, 'dart-version=${Platform.version.split(' ').first}'];
+      : lines;
   File(
     output,
   ).writeAsStringSync('${outputs.join('\n')}\n', mode: FileMode.append);
@@ -189,38 +189,49 @@ Future<void> _checkExistingRelease(
       'repos/$repository/actions/workflows/release.yml/runs?event=push&head_sha=$target&per_page=100';
   final timer = Stopwatch()..start();
   String? url;
+  Object? lastApiError;
   while (true) {
     if (await _isPublished(package)) {
       stdout.writeln('$tag at $target is published.');
       return;
     }
-    final pages =
-        jsonDecode(
-              await _output('gh', ['api', '--paginate', '--slurp', endpoint]),
-            )
-            as List;
-    final runs = pages.expand((page) => page['workflow_runs'] as List);
-    final run = runs
-        .where(
-          (r) =>
-              r['display_title'] == 'Publish $tag' &&
-              r['head_sha'] == target &&
-              r['head_repository']?['full_name'] == repository,
-        )
-        .firstOrNull;
-    if (run != null) {
-      url = run['html_url'] as String;
-      if (run['status'] != 'completed') {
-        stdout.writeln(
-          '$tag at $target already has a ${run['status']} release: $url (main $sha)',
-        );
-        return;
+    try {
+      final pages =
+          jsonDecode(
+                await _output('gh', ['api', '--paginate', '--slurp', endpoint]),
+              )
+              as List;
+      lastApiError = null;
+      final runs = pages.expand((page) => page['workflow_runs'] as List);
+      final run = runs
+          .where(
+            (r) =>
+                r['display_title'] == 'Publish $tag' &&
+                r['head_sha'] == target &&
+                r['head_repository']?['full_name'] == repository,
+          )
+          .firstOrNull;
+      if (run != null) {
+        url = run['html_url'] as String;
+        if (run['status'] != 'completed') {
+          stdout.writeln(
+            '$tag at $target already has a ${run['status']} release: $url (main $sha)',
+          );
+          return;
+        }
+        if (run['conclusion'] != 'success') {
+          throw StateError('Original release ${run['conclusion']}. Retry $url');
+        }
       }
-      if (run['conclusion'] != 'success') {
-        throw StateError('Original release ${run['conclusion']}. Retry $url');
-      }
+    } on ProcessException catch (error) {
+      lastApiError = error;
     }
     if (timer.elapsed >= const Duration(minutes: 2)) {
+      if (lastApiError != null) {
+        throw StateError(
+          'Failed to query release runs for $tag: $lastApiError',
+        );
+      }
       throw StateError(
         url == null
             ? 'No tag run appeared for $tag.'
@@ -235,7 +246,7 @@ Future<void> _checkExistingRelease(
 Future<List<String>> releaseOutputs(
   Directory root,
   List<String> args, {
-  Duration dependencyTimeout = const Duration(minutes: 15),
+  Duration dependencyTimeout = const Duration(minutes: 25),
   Duration pollInterval = const Duration(seconds: 15),
 }) async {
   final packages = await _packages(root);

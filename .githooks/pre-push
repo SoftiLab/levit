@@ -29,6 +29,7 @@ else
   exit 1
 fi
 
+[[ -n "$(git ls-files -- '*.dart')" ]] || exit 0
 if ! git ls-files -z -- '*.dart' |
   xargs -0 "${dart[@]}" format --set-exit-if-changed; then
   echo 'Push stopped. Fix any formatter errors and commit the formatting changes before retrying.' >&2

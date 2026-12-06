@@ -794,6 +794,10 @@ class LevitCustomMonitorEvent extends LevitMonitorEvent {
   final Map<String, Object?> attributes;
 
   /// Whether all attributes and error details must be redacted.
+  ///
+  /// Sanitized `levit.tasks` `transition` events (with `taskSensitive: true`)
+  /// keep this `false` so tokenized correlation fields stay readable while
+  /// [toJson] still sets `isSensitive: true`.
   final bool sensitive;
 
   /// Optional error associated with the event.

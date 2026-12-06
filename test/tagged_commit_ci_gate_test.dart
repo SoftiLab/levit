@@ -26,6 +26,10 @@ void main() {
 
         // The gate can be in an earlier attempt when only tagging was retried.
         await stub('gh', r'''
+if [ -n "$FAIL_ONCE" ] && [ ! -f "$FAIL_ONCE" ]; then
+  touch "$FAIL_ONCE"
+  exit 1
+fi
 case "$*" in
   *"/workflows/main_push.yml/runs"*"branch=main"*"event=push"*"head_sha=$GITHUB_SHA"*) echo "$RUNS" ;;
   *"/runs/42/jobs?filter=all&per_page=100"*) echo "$JOBS" ;;
@@ -44,7 +48,9 @@ exit "$API_STATUS"
         String conclusion = 'success',
         String status = 'completed',
         int apiStatus = 0,
+        bool transientApiError = false,
       }) async {
+        final marker = '${commands.path}/failed_once';
         final result = await Process.run(
           'bash',
           ['-eo', 'pipefail', '-c', verify],
@@ -53,6 +59,7 @@ exit "$API_STATUS"
             'GITHUB_REPOSITORY': 'org/repo',
             'GITHUB_SHA': 'tested',
             'API_STATUS': '$apiStatus',
+            if (transientApiError) 'FAIL_ONCE': marker,
             'RUNS': jsonEncode({
               'workflow_runs': [
                 {
@@ -86,6 +93,10 @@ exit "$API_STATUS"
           expect(await verifyCommit(), 0);
         },
       );
+
+      test('a transient GitHub API error retries before failing', () async {
+        expect(await verifyCommit(transientApiError: true), 0);
+      });
 
       test(
         'only a successful main gate for the matching repository and commit qualifies',
