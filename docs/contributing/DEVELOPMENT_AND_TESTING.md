@@ -22,7 +22,7 @@ Use FVM to select the repository's Flutter version from `.fvmrc` and Melos `6.3.
 
 ### Standalone Workspace Projects
 
-For library and tool requirements, see [minimums by package](../docs/SDK_COMPATIBILITY.md#minimums-by-package).
+For library and tool requirements, see [minimums by package](../using/SDK_COMPATIBILITY.md#minimums-by-package).
 
 | Standalone workspace project | Minimum Dart | Minimum Flutter | Reason |
 | :--- | :--- | :--- | :--- |
@@ -50,7 +50,7 @@ If you manage Flutter directly, set `MELOS_SDK_PATH` to your Flutter SDK directo
 ### Pre-push formatting
 
 Enable the repository hooks once per clone. If you already use custom hooks,
-integrate [pre-push](../.githooks/pre-push) with them before changing the hook directory.
+integrate [pre-push](../../.githooks/pre-push) with them before changing the hook directory.
 
 ```bash
 git config --local core.hooksPath .githooks
@@ -68,9 +68,9 @@ files. CI checks the pushed commit independently.
 `melos run test:lints` checks the standalone Dart consumer and a temporary
 three-member Flutter workspace. The Flutter check runs `flutter pub get`
 with workspace analyzer 10.2.0 and loads the local plugin separately.
-See the [consumer CI procedure](../packages/tools/levit_lints/README.md#verify-activation-in-flutter-ci).
+See the [consumer CI procedure](../../packages/tools/levit_lints/README.md#verify-activation-in-flutter-ci).
 
-`melos run test:flutter --no-select` includes [GoRouter deep links](../examples/route_scopes/lib/academic_deep_link.dart) and [A → B → A cancellation](../examples/scope_playground/lib/session_requests.dart).
+`melos run test:flutter --no-select` includes [GoRouter deep links](../../examples/route_scopes/lib/academic_deep_link.dart) and [A → B → A cancellation](../../examples/scope_playground/lib/session_requests.dart).
 
 Run the narrowest relevant check while iterating, then broaden before opening a PR.
 
@@ -107,7 +107,7 @@ dart run scripts/check_source_lints.dart packages/core/levit_reactive
 
 In VS Code, save the file and choose **Tasks: Run Task -> Check source-only Dart lints in current file**.
 
-Because missing types can occasionally cause misleading lints, confirmed false positives can be recorded in `scripts/reviewed_source_lints.txt` by file, rule, and source line (once per occurrence). A full scan fails if any reviewed entry becomes obsolete. Change lint policy in [`analysis_options.yaml`](../analysis_options.yaml); keep resolution-dependent doc checks in `scripts/check_docs.dart` (see [Documentation Standards](DOCUMENTATION_STANDARDS.md#automated-enforcement--codefactor-compatibility)).
+Because missing types can occasionally cause misleading lints, confirmed false positives can be recorded in `scripts/reviewed_source_lints.txt` by file, rule, and source line (once per occurrence). A full scan fails if any reviewed entry becomes obsolete. Change lint policy in [`analysis_options.yaml`](../../analysis_options.yaml); keep resolution-dependent doc checks in `scripts/check_docs.dart` (see [Documentation Standards](DOCUMENTATION_STANDARDS.md#automated-enforcement--codefactor-compatibility)).
 
 ---
 
@@ -143,7 +143,7 @@ melos run stress --no-select
 melos run report:benchmarks --no-select
 ```
 
-These write [`performance/reports/stress_test_report.md`](../performance/reports/stress_test_report.md) and [`performance/reports/benchmark_report.md`](../performance/reports/benchmark_report.md). See [`performance/benchmarks/README.md`](../performance/benchmarks/README.md) and [`performance/stress_tests/README.md`](../performance/stress_tests/README.md) for methodology and limits.
+These write [`performance/reports/stress_test_report.md`](../../performance/reports/stress_test_report.md) and [`performance/reports/benchmark_report.md`](../../performance/reports/benchmark_report.md). See [`performance/benchmarks/README.md`](../../performance/benchmarks/README.md) and [`performance/stress_tests/README.md`](../../performance/stress_tests/README.md) for methodology and limits.
 
 For an optional local HTML/Markdown coverage summary, run:
 
@@ -226,9 +226,9 @@ Before announcing a release, verify the published packages from outside the repo
 
 1. Run `melos run publish:dry-run --no-select` and check each package's Pana report in CI. Confirm that `levit` and `levit_flutter` list the web platform.
 2. Verify `dart run scripts/check_devtools_version.dart` passes and that the DevTools extension bundle validates cleanly (`melos run build:devtools`).
-3. In a fresh Flutter app with no `dependency_overrides`, add `levit_flutter`, `levit_devtools`, and `levit_monitor` from pub.dev. Follow [Inspect a Flutter task](../packages/tools/levit_devtools/README.md#inspect-a-flutter-task) and confirm **prepare-report** appears in the rendered DevTools tab.
+3. In a fresh Flutter app with no `dependency_overrides`, add `levit_flutter`, `levit_devtools`, and `levit_monitor` from pub.dev. Follow [Inspect a Flutter task](../../packages/tools/levit_devtools/README.md#inspect-a-flutter-task) and confirm **prepare-report** appears in the rendered DevTools tab.
 4. Run the README quick starts in a fresh Flutter app and a fresh pure-Dart app.
-5. Regenerate [`performance/reports/stress_test_report.md`](../performance/reports/stress_test_report.md) and [`performance/reports/benchmark_report.md`](../performance/reports/benchmark_report.md) for the release.
+5. Regenerate [`performance/reports/stress_test_report.md`](../../performance/reports/stress_test_report.md) and [`performance/reports/benchmark_report.md`](../../performance/reports/benchmark_report.md) for the release.
 
 ---
 
@@ -246,4 +246,4 @@ Before announcing a release, verify the published packages from outside the repo
 - [Quick Reference](QUICK_REFERENCE.md)
 - [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md)
 - [Documentation Standards](DOCUMENTATION_STANDARDS.md)
-- [SDK Compatibility](../docs/SDK_COMPATIBILITY.md)
+- [SDK Compatibility](../using/SDK_COMPATIBILITY.md)

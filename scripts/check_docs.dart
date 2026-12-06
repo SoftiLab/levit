@@ -168,7 +168,6 @@ List<String> _validateMarkdownLinks(Directory rootDir) {
       <File>[
         for (final name in ['README.md', 'CONTRIBUTING.md', 'AGENTS.md'])
           File(p.join(rootDir.path, name)),
-        ..._listMarkdown(Directory(p.join(rootDir.path, 'contributing'))),
         ..._listMarkdown(Directory(p.join(rootDir.path, 'docs'))),
         ..._listMarkdown(Directory(p.join(rootDir.path, 'skills'))),
         File(p.join(rootDir.path, 'performance', 'benchmarks', 'README.md')),

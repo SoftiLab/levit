@@ -1,21 +1,21 @@
 # Agent instructions
 
 When building, refactoring, reviewing, documenting, or explaining Levit code in
-this repository, follow the guides in [`contributing/`](./contributing/README.md)
+this repository, follow the guides in [`docs/contributing/`](./docs/contributing/README.md)
 before improvising patterns.
 
 ## Which doc to read
 
 | Situation | Document |
 | :-- | :-- |
-| Routine edits, quick orientation | [`contributing/QUICK_REFERENCE.md`](./contributing/QUICK_REFERENCE.md) |
-| Scopes, stores, async DI, middleware, unfamiliar APIs | [`contributing/ARCHITECTURE_AND_PATTERNS.md`](./contributing/ARCHITECTURE_AND_PATTERNS.md) |
-| SDK/Melos setup, CI checks, testing & naming rules, release checks | [`contributing/DEVELOPMENT_AND_TESTING.md`](./contributing/DEVELOPMENT_AND_TESTING.md) |
-| Public API DartDoc, READMEs, guides, and change propagation | [`contributing/DOCUMENTATION_STANDARDS.md`](./contributing/DOCUMENTATION_STANDARDS.md) |
+| Routine edits, quick orientation | [`docs/contributing/QUICK_REFERENCE.md`](./docs/contributing/QUICK_REFERENCE.md) |
+| Scopes, stores, async DI, middleware, unfamiliar APIs | [`docs/contributing/ARCHITECTURE_AND_PATTERNS.md`](./docs/contributing/ARCHITECTURE_AND_PATTERNS.md) |
+| SDK/Melos setup, CI checks, testing & naming rules, release checks | [`docs/contributing/DEVELOPMENT_AND_TESTING.md`](./docs/contributing/DEVELOPMENT_AND_TESTING.md) |
+| Public API DartDoc, READMEs, guides, and change propagation | [`docs/contributing/DOCUMENTATION_STANDARDS.md`](./docs/contributing/DOCUMENTATION_STANDARDS.md) |
 | Runnable reference patterns | [`examples/`](./examples) |
 | Public API details | Inline DartDoc + package READMEs |
 
-Start with [`contributing/QUICK_REFERENCE.md`](./contributing/QUICK_REFERENCE.md). Open the deeper guides in `contributing/` when the quick reference is not enough.
+Start with [`docs/contributing/QUICK_REFERENCE.md`](./docs/contributing/QUICK_REFERENCE.md). Open the deeper guides in `docs/contributing/` when the quick reference is not enough.
 
 ## Core rules (always)
 
@@ -38,7 +38,7 @@ verify (for example `middleware_token_removal_test.dart` and
 `removing middleware clears its tokens`). Do not use `coverage` (any case),
 generic labels such as `Final Gaps`, or source-line numbers. CI enforces this
 with `dart run scripts/check_test_names.dart`. See
-[`contributing/DEVELOPMENT_AND_TESTING.md`](./contributing/DEVELOPMENT_AND_TESTING.md#testing--semantic-naming-rules).
+[`docs/contributing/DEVELOPMENT_AND_TESTING.md`](./docs/contributing/DEVELOPMENT_AND_TESTING.md#testing--semantic-naming-rules).
 
 ## Documentation
 
@@ -58,9 +58,9 @@ with `dart run scripts/check_test_names.dart`. See
    `public_member_api_docs`) to `analysis_options.yaml` — they break
    unresolved-import source-only analysis (`scripts/check_source_lints.dart` and
    CodeFactor) and are enforced instead by `scripts/check_docs.dart`.
-6. Follow the [Change-Propagation Matrix](./contributing/DOCUMENTATION_STANDARDS.md#change-propagation-matrix)
-   so package READMEs, runnable examples, `docs/`, `skills/levit/`, and
-   `contributing/` stay in sync with API and tooling changes.
+6. Follow the [Change-Propagation Matrix](./docs/contributing/DOCUMENTATION_STANDARDS.md#change-propagation-matrix)
+   so package READMEs, runnable examples, `docs/using/`, `skills/levit/`, and
+   `docs/contributing/` stay in sync with API and tooling changes.
 
 ## Repo checks
 
@@ -73,6 +73,6 @@ melos run doc:check
 melos run ci --no-select
 ```
 
-See [`contributing/DOCUMENTATION_STANDARDS.md`](./contributing/DOCUMENTATION_STANDARDS.md)
-and [`contributing/DEVELOPMENT_AND_TESTING.md`](./contributing/DEVELOPMENT_AND_TESTING.md)
+See [`docs/contributing/DOCUMENTATION_STANDARDS.md`](./docs/contributing/DOCUMENTATION_STANDARDS.md)
+and [`docs/contributing/DEVELOPMENT_AND_TESTING.md`](./docs/contributing/DEVELOPMENT_AND_TESTING.md)
 for full checklists.

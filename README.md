@@ -47,7 +47,7 @@ flutter pub add levit_flutter
 dart pub add levit
 ```
 
-Runtime kits support **Flutter 3.16+ / Dart 3.2+**. To use all optional tools (including the native analyzer plugin), target **Flutter 3.38.1+ / Dart 3.10+**. See [SDK compatibility](docs/SDK_COMPATIBILITY.md).
+Runtime kits support **Flutter 3.16+ / Dart 3.2+**. To use all optional tools (including the native analyzer plugin), target **Flutter 3.38.1+ / Dart 3.10+**. See [SDK compatibility](docs/using/SDK_COMPATIBILITY.md).
 
 ---
 
@@ -187,7 +187,7 @@ Future<void> main() async {
 }
 ```
 
-Ready to build a full feature? Follow the step-by-step [Getting Started guide](docs/ONBOARDING.md) or browse [Advanced Recipes](docs/ADVANCED.md) (structured task groups, keyed query caching with `lxAsyncMap`, session switching, and isolate offloading).
+Ready to build a full feature? Follow the step-by-step [Getting Started guide](docs/using/ONBOARDING.md) or browse [Advanced Recipes](docs/using/ADVANCED.md) (structured task groups, keyed query caching with `lxAsyncMap`, session switching, and isolate offloading).
 
 ---
 
@@ -197,10 +197,10 @@ In **[Field Desk](examples/field_desk/README.md)**—an offline-first macOS & We
 
 | Inspection screen (route scope) | Work orders list (workspace scope) |
 | --- | --- |
-| ![Inspection FD-1042 with the entered result “Checked by field inspector” highlighted](docs/images/inspection-draft.png) | ![Field Desk’s work-order list with “2 preparing” highlighted on FD-1042](docs/images/work-order-photos.png) |
+| ![Inspection FD-1042 with the entered result “Checked by field inspector” highlighted](docs/using/images/inspection-draft.png) | ![Field Desk’s work-order list with “2 preparing” highlighted on FD-1042](docs/using/images/work-order-photos.png) |
 | Leaving flushes the draft and disposes route-local state. | Back on the list, both workspace-owned photo jobs keep running. |
 
-![Levit DevTools Tasks with the photo queue’s group and a running photo execution highlighted](docs/images/photo-task.png)
+![Levit DevTools Tasks with the photo queue’s group and a running photo execution highlighted](docs/using/images/photo-task.png)
 
 *Levit DevTools showing the live photo task group, progress, and native resize isolate running inside that execution. [Run the Field Desk walkthrough →](examples/field_desk/README.md)*
 
@@ -231,7 +231,7 @@ final harness = LevitTestScope(
 addTearDown(harness.close);
 ```
 
-- **AI coding assistant support ([`levit_mcp`](packages/tools/levit_mcp/README.md) & [`skills/levit`](skills/levit/SKILL.md)):** An app-read-only loopback MCP server so AI coding agents can inspect live scopes, reactive graphs, task trees, and inspector-local watches in running apps, paired with a portable Agent Skill and contributor references ([`contributing/QUICK_REFERENCE.md`](contributing/QUICK_REFERENCE.md), [`contributing/ARCHITECTURE_AND_PATTERNS.md`](contributing/ARCHITECTURE_AND_PATTERNS.md)).
+- **AI coding assistant support ([`levit_mcp`](packages/tools/levit_mcp/README.md) & [`skills/levit`](skills/levit/SKILL.md)):** An app-read-only loopback MCP server so AI coding agents can inspect live scopes, reactive graphs, task trees, and inspector-local watches in running apps, paired with a portable Agent Skill and contributor references ([`docs/contributing/QUICK_REFERENCE.md`](docs/contributing/QUICK_REFERENCE.md), [`docs/contributing/ARCHITECTURE_AND_PATTERNS.md`](docs/contributing/ARCHITECTURE_AND_PATTERNS.md)).
 
 ---
 
@@ -322,7 +322,7 @@ flowchart LR
 - **[Route Scopes](examples/route_scopes)** & **[Scope Playground](examples/scope_playground)** — Route-bound scopes, route visibility, serialized session replacement, [authenticated GoRouter deep links](examples/route_scopes/lib/academic_deep_link.dart), and [late responses across child switches](examples/scope_playground/lib/session_requests.dart).
 
 **Documentation:**
-- [Getting Started](docs/ONBOARDING.md) · [Advanced Recipes](docs/ADVANCED.md) · [Migrating from Other Stacks](docs/MIGRATING.md) · [API Stability](docs/STABILITY.md) · [SDK Compatibility](docs/SDK_COMPATIBILITY.md)
+- [Getting Started](docs/using/ONBOARDING.md) · [Advanced Recipes](docs/using/ADVANCED.md) · [Migrating from Other Stacks](docs/using/MIGRATING.md) · [API Stability](docs/using/STABILITY.md) · [SDK Compatibility](docs/using/SDK_COMPATIBILITY.md)
 
 **Benchmarks & stress tests:**
 - Comparative benchmark harness: [`performance/benchmarks/README.md`](performance/benchmarks/README.md) · [`performance/reports/benchmark_report.md`](performance/reports/benchmark_report.md) *(headless debug `flutter_test`)*
@@ -344,7 +344,7 @@ Levit stands on the shoulders of ideas proven across Dart, Flutter, and other ec
 
 ## Beta Status & Contributing
 
-Levit `0.1.1` is in **public beta**. See [API Stability](docs/STABILITY.md) for the release policy and the compatibility exception for custom `LevitRef` implementations and `LevitController` overrides.
+Levit `0.1.1` is in **public beta**. See [API Stability](docs/using/STABILITY.md) for the release policy and the compatibility exception for custom `LevitRef` implementations and `LevitController` overrides.
 
 If you try Levit on a feature or side project and hit a rough edge, a confusing error, or a lifecycle case we should handle better, please [open an issue](https://github.com/softilab/levit/issues/new).
 
@@ -353,4 +353,4 @@ melos bootstrap
 melos run ci --no-select
 ```
 
-See the [`contributing/` hub](contributing/README.md) (or [`CONTRIBUTING.md`](CONTRIBUTING.md)) for contributor workflow, testing, and documentation standards.
+See the [`docs/contributing/` hub](docs/contributing/README.md) (or [`CONTRIBUTING.md`](CONTRIBUTING.md)) for contributor workflow, testing, and documentation standards.

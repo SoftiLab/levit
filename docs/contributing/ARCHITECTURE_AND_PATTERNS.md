@@ -19,19 +19,19 @@ packages/core/       levit_scope, levit_reactive, levit_dart_core,
 packages/kits/       levit, levit_dart, levit_flutter
 packages/tools/      levit_devtools, levit_lints, levit_mcp
 examples/            runnable reference apps
-contributing/        contributor and agent guides
-docs/                user-facing onboarding, recipes, stability, and SDK docs
+docs/contributing/   contributor and agent guides
+docs/using/          user-facing onboarding, recipes, stability, and SDK docs
 skills/levit/        portable Agent Skill
 ```
 
 ### Canonical Examples
 
-- [`examples/field_desk`](../examples/field_desk) — offline-first macOS & Web app (Sembast persistence, isolate photo queue, DevTools/MCP walkthrough)
-- [`examples/task_board`](../examples/task_board) — controllers, reactive collections, cancellable save/upload workflows
-- [`examples/route_scopes`](../examples/route_scopes) — `LRouteScope`, `LAsyncRouteScope`, `LScope.put`
-- [`examples/scope_playground`](../examples/scope_playground) — scope boundaries, DI exploration, serialized session replacement, [late responses across visits](../examples/scope_playground/lib/session_requests.dart)
-- [`examples/async_catalog`](../examples/async_catalog) — keyed queries (`lxAsyncMap`), pagination, optimistic updates, `LAsyncView`
-- [`examples/nexus_studio`](../examples/nexus_studio) — full multi-package app (Flutter client + Dart server + shared pure-Dart domain)
+- [`examples/field_desk`](../../examples/field_desk) — offline-first macOS & Web app (Sembast persistence, isolate photo queue, DevTools/MCP walkthrough)
+- [`examples/task_board`](../../examples/task_board) — controllers, reactive collections, cancellable save/upload workflows
+- [`examples/route_scopes`](../../examples/route_scopes) — `LRouteScope`, `LAsyncRouteScope`, `LScope.put`
+- [`examples/scope_playground`](../../examples/scope_playground) — scope boundaries, DI exploration, serialized session replacement, [late responses across visits](../../examples/scope_playground/lib/session_requests.dart)
+- [`examples/async_catalog`](../../examples/async_catalog) — keyed queries (`lxAsyncMap`), pagination, optimistic updates, `LAsyncView`
+- [`examples/nexus_studio`](../../examples/nexus_studio) — full multi-package app (Flutter client + Dart server + shared pure-Dart domain)
 
 ---
 
@@ -225,8 +225,8 @@ return LScopedView<CounterController>.put(
 
 - With `autoWatch: true` (default on `LView` / `LScopedView`), read reactives directly in `buildView`/`builder`; do not wrap the entire return in `LWatch`. Set `autoWatch: false` and wrap narrower subtrees in `LWatch` on larger screens.
 - Both **page-scoped** (`LScopedView` per route/sheet) and **root-permanent** (`permanent: true` on the root scope, consumed with `LView`) lifetime styles are supported.
-- See the [cold-start GoRouter example](../examples/route_scopes/lib/academic_deep_link.dart) for an app-owned refresh adapter and destination-scoped lookup.
-- **GoRouter:** Shell route + shell `LScopedView`/`LView` + nested page scopes is supported; `LRouteScope`/`LAsyncRouteScope` bind lifetime to route identity (see [`examples/route_scopes`](../examples/route_scopes)).
+- See the [cold-start GoRouter example](../../examples/route_scopes/lib/academic_deep_link.dart) for an app-owned refresh adapter and destination-scoped lookup.
+- **GoRouter:** Shell route + shell `LScopedView`/`LView` + nested page scopes is supported; `LRouteScope`/`LAsyncRouteScope` bind lifetime to route identity (see [`examples/route_scopes`](../../examples/route_scopes)).
 - **Overlays:** Use `showLevitDialog` / `showLevitModalBottomSheet` (or `LScope.capture`) so dialogs/sheets keep access to page-local scopes.
 - **Scope replacement & testing:** Consuming `LView`/`LAsyncView` have no `.put` constructor and resolve on mount, scope change, or explicit `args` change. Scope replacement on `LScope`/`LAsyncScope` is serialized and coalesces rapid argument changes. Attach a stable `LevitScopeLifecycleController` to inspect state, call `retry()`, and await terminal cleanup with `close()` (or `closeScopeLifecycleInTest` in `testWidgets` when owned broadcast `StreamSubscription`s close inside `FakeAsync`).
 
@@ -308,9 +308,9 @@ Optional tooling in `packages/tools/`:
 
 ## Runtime Boundary & Related Guides
 
-The core runtime stays storage-agnostic: persistence interfaces, codecs, storage adapters, and persistent task caches stay outside core runtime dependencies (see [`examples/field_desk`](../examples/field_desk) for an offline-first Sembast pattern).
+The core runtime stays storage-agnostic: persistence interfaces, codecs, storage adapters, and persistent task caches stay outside core runtime dependencies (see [`examples/field_desk`](../../examples/field_desk) for an offline-first Sembast pattern).
 
 - [Quick Reference](QUICK_REFERENCE.md)
 - [Development & Testing](DEVELOPMENT_AND_TESTING.md) (setup, CI checks, semantic test naming, release checklist)
 - [Documentation Standards](DOCUMENTATION_STANDARDS.md) (DartDoc rules, change-propagation matrix, `check_docs.dart`)
-- User docs: [Getting Started](../docs/ONBOARDING.md) · [Migrating](../docs/MIGRATING.md) · [Advanced Recipes](../docs/ADVANCED.md) · [API Stability](../docs/STABILITY.md) · [SDK Compatibility](../docs/SDK_COMPATIBILITY.md)
+- User docs: [Getting Started](../using/ONBOARDING.md) · [Migrating](../using/MIGRATING.md) · [Advanced Recipes](../using/ADVANCED.md) · [API Stability](../using/STABILITY.md) · [SDK Compatibility](../using/SDK_COMPATIBILITY.md)

@@ -20,7 +20,7 @@ caret constraint such as `levit_flutter: ^0.1.1`.
 **Compatibility exception in 0.1.1** — Custom implementations of `LevitRef`
 and overrides of the affected `LevitController` helpers must accept the new
 optional `isSensitive` parameter. See the
-[migration notes](../packages/core/levit_dart_core/CHANGELOG.md#011).
+[migration notes](../../packages/core/levit_dart_core/CHANGELOG.md#011).
 
 ## Stable APIs
 

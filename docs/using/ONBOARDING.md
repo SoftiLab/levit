@@ -285,7 +285,7 @@ LWatch(
 
 Need keyed caching, pagination, or cooperative cancellation? See
 `LevitAsyncMap` from your kit’s `utilities.dart` in [Advanced Recipes](ADVANCED.md#2-caching-queries-refreshing-data-and-reconnecting-streams)
-and [examples/async_catalog](../examples/async_catalog).
+and [examples/async_catalog](../../examples/async_catalog).
 
 ---
 
@@ -537,14 +537,14 @@ extension AppContextDeps on LevitContext {
   clients), multi-step cancellable workflows (`LevitTaskGroup`), isolate
   offloading (`ctx.offload`), keyed caching (`lxAsyncMap`), session/route scope
   switching, aliases, `lxValueListenable` interop, and diagnostics.
-- **[Runnable Examples](../examples):** Complete reference apps
+- **[Runnable Examples](../../examples):** Complete reference apps
   (`field_desk`, `nexus_studio`, `task_board`, `async_catalog`, `route_scopes`,
-  `scope_playground`). Try [GoRouter deep links](../examples/route_scopes/lib/academic_deep_link.dart) and [A → B → A cancellation](../examples/scope_playground/lib/session_requests.dart).
+  `scope_playground`). Try [GoRouter deep links](../../examples/route_scopes/lib/academic_deep_link.dart) and [A → B → A cancellation](../../examples/scope_playground/lib/session_requests.dart).
 - **Optional Diagnostics & Developer Tooling:**
-  - [levit_monitor](../packages/core/levit_monitor) — opt-in runtime telemetry and redaction.
-  - [levit_devtools](../packages/tools/levit_devtools) — read-only Flutter DevTools extension (Scopes, Reactives, Tasks, Timeline, Diagnostics) over Dart VM Service.
-  - [levit_lints](../packages/tools/levit_lints) — native Dart analyzer plugin (Dart 3.10+, 10 rules) catching lifecycle, ownership, lazy `LxWorker`, redundant `LWatch`, and unscoped overlay mistakes in your IDE and CI.
-  - [levit_mcp](../packages/tools/levit_mcp) — app-read-only MCP server (plus inspector-local conditional watches) for live runtime inspection by AI coding agents (Dart 3.7+).
+  - [levit_monitor](../../packages/core/levit_monitor) — opt-in runtime telemetry and redaction.
+  - [levit_devtools](../../packages/tools/levit_devtools) — read-only Flutter DevTools extension (Scopes, Reactives, Tasks, Timeline, Diagnostics) over Dart VM Service.
+  - [levit_lints](../../packages/tools/levit_lints) — native Dart analyzer plugin (Dart 3.10+, 10 rules) catching lifecycle, ownership, lazy `LxWorker`, redundant `LWatch`, and unscoped overlay mistakes in your IDE and CI.
+  - [levit_mcp](../../packages/tools/levit_mcp) — app-read-only MCP server (plus inspector-local conditional watches) for live runtime inspection by AI coding agents (Dart 3.7+).
 - **Reference & Compatibility:**
   - [API Stability](STABILITY.md) · [SDK Compatibility](SDK_COMPATIBILITY.md)
   - API Reference on pub.dev: [`levit_flutter`](https://pub.dev/documentation/levit_flutter/latest/) · [`levit`](https://pub.dev/documentation/levit/latest/)

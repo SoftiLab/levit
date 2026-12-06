@@ -34,4 +34,4 @@ Levit scenario against its in-process **Baseline** row rather than reading
 absolute timings in isolation. For native AOT release timings, see
 [`performance/reports/release_benchmark_report.md`](../reports/release_benchmark_report.md),
 [`performance/benchmarks/README.md`](../benchmarks/README.md), and
-[Development tools and reports](../../contributing/DEVELOPMENT_AND_TESTING.md#development-tools-and-reports).
+[Development tools and reports](../../docs/contributing/DEVELOPMENT_AND_TESTING.md#development-tools-and-reports).

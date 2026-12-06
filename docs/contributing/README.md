@@ -10,10 +10,10 @@ Welcome to Levit! This directory is the single source of truth for **both human 
 | Full monorepo architecture, scopes, stores, reactivity, Flutter, tasks, middleware, and tooling | [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
 | SDK/FVM/Melos setup, CI & local checks, test naming rules, reports, and release checklist | [Development & Testing](DEVELOPMENT_AND_TESTING.md) |
 | DartDoc contracts, `{@category ...}`, SPI/kit boundaries, change-propagation matrix, and doc checks | [Documentation Standards](DOCUMENTATION_STANDARDS.md) |
-| Runnable reference applications | [`examples/`](../examples) |
-| User-facing onboarding, recipes, migration, stability, and SDK compatibility | [`docs/`](../docs/ONBOARDING.md) |
+| Runnable reference applications | [`examples/`](../../examples) |
+| User-facing onboarding, recipes, migration, stability, and SDK compatibility | [`docs/using/`](../using/ONBOARDING.md) |
 
-> **AI coding agents:** Start with [AGENTS.md](../AGENTS.md) and [Quick Reference](QUICK_REFERENCE.md). Open [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md), [Development & Testing](DEVELOPMENT_AND_TESTING.md), or [Documentation Standards](DOCUMENTATION_STANDARDS.md) as needed for the task.
+> **AI coding agents:** Start with [AGENTS.md](../../AGENTS.md) and [Quick Reference](QUICK_REFERENCE.md). Open [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md), [Development & Testing](DEVELOPMENT_AND_TESTING.md), or [Documentation Standards](DOCUMENTATION_STANDARDS.md) as needed for the task.
 
 ---
 
@@ -44,4 +44,4 @@ By participating in this project, you are expected to uphold our Code of Conduct
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the repository's [MIT License](../LICENSE).
+By contributing, you agree that your contributions will be licensed under the repository's [MIT License](../../LICENSE).

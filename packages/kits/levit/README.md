@@ -72,8 +72,8 @@ custom clients.
 - **Pure Dart boundary:** no Flutter dependency.
 - **Production default:** built for shared domain logic, CLIs, and backend services.
 
-Continue with [Getting Started](https://github.com/softilab/levit/blob/main/docs/ONBOARDING.md) and
-[Advanced Recipes](https://github.com/softilab/levit/blob/main/docs/ADVANCED.md). The runtime requires Dart 3.2.0+. We recommend Dart 3.10.0+ for new apps using all Levit tools.
+Continue with [Getting Started](https://github.com/softilab/levit/blob/main/docs/using/ONBOARDING.md) and
+[Advanced Recipes](https://github.com/softilab/levit/blob/main/docs/using/ADVANCED.md). The runtime requires Dart 3.2.0+. We recommend Dart 3.10.0+ for new apps using all Levit tools.
 
 ## Diagnostic privacy
 

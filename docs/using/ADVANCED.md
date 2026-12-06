@@ -120,14 +120,14 @@ Future<void> processPhoto(String id, Uint8List rawBytes) => runTask<void>(
   *(For standalone isolate jobs outside a multi-step task, you can also import
   `tasks.dart` and use `scheduleIsolate`, `submitIsolate`, or `runIsolateTask`,
   which each wrap a single `ctx.offload` step.)*
-- See [examples/task_board/lib/save_upload.dart](../examples/task_board/lib/save_upload.dart)
-  and [examples/field_desk/lib/photos/queue.dart](../examples/field_desk/lib/photos/queue.dart)
+- See [examples/task_board/lib/save_upload.dart](../../examples/task_board/lib/save_upload.dart)
+  and [examples/field_desk/lib/photos/queue.dart](../../examples/field_desk/lib/photos/queue.dart)
   for complete working workflows.
 
 ### Returning to the same child during external I/O
 
 A child ID identifies a child. A revision identifies one visit. In
-[the session request example](../examples/scope_playground/lib/session_requests.dart),
+[the session request example](../../examples/scope_playground/lib/session_requests.dart),
 a controller survives A → B → A. It increments the revision before each
 switch and uses the same `runLatestOrNull` key across children. A response
 from visit 1 is stale on visit 3 even though both requested A.
@@ -148,7 +148,7 @@ data or an error and again before clearing loading in `finally`. Guard any
 side effects inside a detached continuation where they actually occur.
 Invalidate the revision on logout too if the controller survives logout.
 
-[The tests](../examples/scope_playground/test/session_requests_test.dart)
+[The tests](../../examples/scope_playground/test/session_requests_test.dart)
 hold the second A open while the first A succeeds or fails, then deliver B
 after the new A. They also check that a current failure is visible.
 
@@ -303,11 +303,11 @@ class _SessionHostState extends State<SessionHost> {
   react when another screen covers or uncovers this route via
   `LRouteScope.visibilityOf(context)` (for example, pausing video playback or
   refreshing data on return).
-- See [examples/scope_playground/lib/session_replacement.dart](../examples/scope_playground/lib/session_replacement.dart).
+- See [examples/scope_playground/lib/session_replacement.dart](../../examples/scope_playground/lib/session_replacement.dart).
 
 ### GoRouter deep links through sign-in
 
-In [the academic period example](../examples/route_scopes/lib/academic_deep_link.dart),
+In [the academic period example](../../examples/route_scopes/lib/academic_deep_link.dart),
 the app scope owns the session and one `lxValueListenable(signedIn)`
 adapter. A long-lived router uses it as `refreshListenable`. The redirect
 reads only session state because the workspace scope may not exist yet.
@@ -531,7 +531,7 @@ class QuizController extends LevitController with LevitTimeMixin {
 Control the countdown with `timer.pause()`, `resume()`, `stop()`, and `start()`.
 Countdown and timer callbacks are synchronous; launch async work through
 `LevitTasksMixin`. See
-[countdown semantics](../packages/kits/levit_dart/README.md#elapsed-time-countdowns).
+[countdown semantics](../../packages/kits/levit_dart/README.md#elapsed-time-countdowns).
 
 ### Selection state & managed background loops
 
@@ -614,19 +614,19 @@ Future<void> main() async {
   all platforms including Web; import `package:levit_monitor/levit_monitor_io.dart`
   for `LevitFileTransport`.
 - **Optional developer tooling:**
-  - [levit_devtools](../packages/tools/levit_devtools) — read-only Flutter DevTools extension
+  - [levit_devtools](../../packages/tools/levit_devtools) — read-only Flutter DevTools extension
     streaming redacted scopes, reactives, tasks, timeline, and diagnostics over
     Dart VM Service (`await LevitDevTools.attach()`).
-  - [levit_lints](../packages/tools/levit_lints) — native Dart analyzer plugin (Dart 3.10+, 10 rules) that
+  - [levit_lints](../../packages/tools/levit_lints) — native Dart analyzer plugin (Dart 3.10+, 10 rules) that
     flags missing `super` lifecycle calls, unowned resources, lazy `late`
     `LxWorker` fields, discarded Levit futures, global `Levit.find` inside
     widgets, redundant outer `LWatch`, and unscoped raw overlays.
-  - [levit_mcp](../packages/tools/levit_mcp) — app-read-only MCP server over
+  - [levit_mcp](../../packages/tools/levit_mcp) — app-read-only MCP server over
     authenticated loopback WebSockets for live runtime inspection (and
     inspector-local conditional watches) by AI agents.
 - **Storage boundary:** Persistence codecs, storage adapters, and persistent
   task caches are intentionally kept outside core runtime dependencies. See
-  [examples/field_desk](../examples/field_desk) for a complete offline-first
+  [examples/field_desk](../../examples/field_desk) for a complete offline-first
   Sembast persistence pattern.
 
 ---

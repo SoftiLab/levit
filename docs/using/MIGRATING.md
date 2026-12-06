@@ -386,11 +386,11 @@ class OrdersFeature extends StatelessWidget {
 
 </details>
 
-Run the [complete Flutter example](../packages/kits/levit_flutter/example/lib/borrowed_repository.dart) from `packages/kits/levit_flutter/example` with `flutter run -d chrome -t lib/borrowed_repository.dart`. Tap **Open orders**, go back, and open it again. The host can use the same repository across both route lifetimes. The [widget test](../packages/kits/levit_flutter/example/test/borrowed_repository_lifetime_test.dart) checks that the repository is still usable after the controller closes and is disposed exactly once when the host closes.
+Run the [complete Flutter example](../../packages/kits/levit_flutter/example/lib/borrowed_repository.dart) from `packages/kits/levit_flutter/example` with `flutter run -d chrome -t lib/borrowed_repository.dart`. Tap **Open orders**, go back, and open it again. The host can use the same repository across both route lifetimes. The [widget test](../../packages/kits/levit_flutter/example/test/borrowed_repository_lifetime_test.dart) checks that the repository is still usable after the controller closes and is disposed exactly once when the host closes.
 
 When a feature creates its own disposable repository, register its builder in that feature’s scope so the scope can close it. Registering a host-owned `LevitDisposable` via `scope.put` would also give that scope disposal responsibility. Use constructor injection for a borrowed service. Use `bindExisting` to give an existing local singleton registration another lookup type.
 
-For widgets that expect a Flutter `ValueListenable<T>`, use `lxValueListenable(source)` on the controller. Enable [levit_lints](../packages/tools/levit_lints) for lifecycle and widget scoping diagnostics during migration.
+For widgets that expect a Flutter `ValueListenable<T>`, use `lxValueListenable(source)` on the controller. Enable [levit_lints](../../packages/tools/levit_lints) for lifecycle and widget scoping diagnostics during migration.
 
 ---
 
@@ -402,6 +402,6 @@ For widgets that expect a Flutter `ValueListenable<T>`, use `lxValueListenable(s
 - [SDK Compatibility](SDK_COMPATIBILITY.md)
 - API Reference: [`levit_flutter`](https://pub.dev/documentation/levit_flutter/latest/) · [`levit`](https://pub.dev/documentation/levit/latest/)
 
-For session-based Flutter apps, [verify lint activation in CI](../packages/tools/levit_lints/README.md#verify-activation-in-flutter-ci),
+For session-based Flutter apps, [verify lint activation in CI](../../packages/tools/levit_lints/README.md#verify-activation-in-flutter-ci),
 [guard late I/O across visits](ADVANCED.md#returning-to-the-same-child-during-external-io),
 and [apply deep links below the authenticated scope](ADVANCED.md#gorouter-deep-links-through-sign-in).

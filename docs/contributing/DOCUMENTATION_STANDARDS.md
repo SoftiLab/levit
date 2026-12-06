@@ -73,13 +73,13 @@ When making any change below, update **all** listed documentation surfaces in th
 
 | Change Made | Required Documentation Updates |
 | :--- | :--- |
-| Add or modify a public API or its behavior | Inline DartDoc (`{@category ...}`, contracts, links), package `README.md`, package `example/` if affected, [`docs/STABILITY.md`](../docs/STABILITY.md) if stable/experimental surface changes |
-| Add or modify a kit barrel or sub-barrel (`utilities.dart`, `tasks.dart`, `levit_testing.dart`) | Barrel library DartDoc, kit `README.md`, [`docs/ONBOARDING.md`](../docs/ONBOARDING.md), [`skills/levit/SKILL.md`](../skills/levit/SKILL.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
-| Add or modify a `levit_lints` rule | Rule DartDoc (Bad/Good + Behavior & limits), [`packages/tools/levit_lints/README.md`](../packages/tools/levit_lints/README.md), `packages/tools/levit_lints/example/example.dart`, [`skills/levit/references/testing_and_lints.md`](../skills/levit/references/testing_and_lints.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
-| Add or modify a `levit_mcp` CLI flag, tool, or resource | Inline DartDoc (`config.dart` / `mcp_tools.dart`), [`packages/tools/levit_mcp/README.md`](../packages/tools/levit_mcp/README.md), [`skills/levit/references/monitoring_and_mcp.md`](../skills/levit/references/monitoring_and_mcp.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
-| Add or modify a `levit_devtools` option or protocol constant | Inline DartDoc (`levit_devtools.dart` / `vm_service_transport.dart`), [`packages/tools/levit_devtools/README.md`](../packages/tools/levit_devtools/README.md), [`skills/levit/references/monitoring_and_mcp.md`](../skills/levit/references/monitoring_and_mcp.md) |
-| Change SDK / Flutter version minimums or `.fvmrc` | [`docs/SDK_COMPATIBILITY.md`](../docs/SDK_COMPATIBILITY.md), [Development & Testing](DEVELOPMENT_AND_TESTING.md), affected package `README.md`, root [`README.md`](../README.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
-| Add or rename a runnable example in `examples/` | Root [`README.md`](../README.md), [Development & Testing](DEVELOPMENT_AND_TESTING.md), [`docs/ONBOARDING.md`](../docs/ONBOARDING.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
+| Add or modify a public API or its behavior | Inline DartDoc (`{@category ...}`, contracts, links), package `README.md`, package `example/` if affected, [`docs/using/STABILITY.md`](../using/STABILITY.md) if stable/experimental surface changes |
+| Add or modify a kit barrel or sub-barrel (`utilities.dart`, `tasks.dart`, `levit_testing.dart`) | Barrel library DartDoc, kit `README.md`, [`docs/using/ONBOARDING.md`](../using/ONBOARDING.md), [`skills/levit/SKILL.md`](../../skills/levit/SKILL.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
+| Add or modify a `levit_lints` rule | Rule DartDoc (Bad/Good + Behavior & limits), [`packages/tools/levit_lints/README.md`](../../packages/tools/levit_lints/README.md), `packages/tools/levit_lints/example/example.dart`, [`skills/levit/references/testing_and_lints.md`](../../skills/levit/references/testing_and_lints.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
+| Add or modify a `levit_mcp` CLI flag, tool, or resource | Inline DartDoc (`config.dart` / `mcp_tools.dart`), [`packages/tools/levit_mcp/README.md`](../../packages/tools/levit_mcp/README.md), [`skills/levit/references/monitoring_and_mcp.md`](../../skills/levit/references/monitoring_and_mcp.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
+| Add or modify a `levit_devtools` option or protocol constant | Inline DartDoc (`levit_devtools.dart` / `vm_service_transport.dart`), [`packages/tools/levit_devtools/README.md`](../../packages/tools/levit_devtools/README.md), [`skills/levit/references/monitoring_and_mcp.md`](../../skills/levit/references/monitoring_and_mcp.md) |
+| Change SDK / Flutter version minimums or `.fvmrc` | [`docs/using/SDK_COMPATIBILITY.md`](../using/SDK_COMPATIBILITY.md), [Development & Testing](DEVELOPMENT_AND_TESTING.md), affected package `README.md`, root [`README.md`](../../README.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
+| Add or rename a runnable example in `examples/` | Root [`README.md`](../../README.md), [Development & Testing](DEVELOPMENT_AND_TESTING.md), [`docs/using/ONBOARDING.md`](../using/ONBOARDING.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
 | Introduce new domain terminology in docs | Verify against `cspell.jsonc` (CI runs CSpell in strict mode) and add approved domain terms if needed |
 
 ---
@@ -97,16 +97,16 @@ When making any change below, update **all** listed documentation surfaces in th
 
 Documentation quality is enforced through **two complementary layers** so both full CI and CodeFactor stay clean:
 
-1. **Syntactic doc lints in [`analysis_options.yaml`](../analysis_options.yaml):**
+1. **Syntactic doc lints in [`analysis_options.yaml`](../../analysis_options.yaml):**
    - `dangling_library_doc_comments: true`
    - `missing_code_block_language_in_doc_comment: true`
    - `unintended_html_in_doc_comment: true`
-   - **Do not** add resolution-dependent doc lints (`comment_references`, `public_member_api_docs`) to `analysis_options.yaml`: [`scripts/check_source_lints.dart`](../scripts/check_source_lints.dart) and CodeFactor run `dart analyze` with application imports unresolved, where those two rules emit hundreds of false positives on cross-package doc links and `@override` members.
-2. **Resolved DartDoc & Markdown validation in [`scripts/check_docs.dart`](../scripts/check_docs.dart) (`melos run doc:check`):**
+   - **Do not** add resolution-dependent doc lints (`comment_references`, `public_member_api_docs`) to `analysis_options.yaml`: [`scripts/check_source_lints.dart`](../../scripts/check_source_lints.dart) and CodeFactor run `dart analyze` with application imports unresolved, where those two rules emit hundreds of false positives on cross-package doc links and `@override` members.
+2. **Resolved DartDoc & Markdown validation in [`scripts/check_docs.dart`](../../scripts/check_docs.dart) (`melos run doc:check`):**
    - Runs `dart doc --validate-links` with strict `errors:` (`broken-link`, `unresolved-doc-reference`, `ambiguous-reexport`, `missing-code-block-language`, `unknown-directive`) and `linkToSource:` in all 11 publishable packages' `dartdoc_options.yaml`.
    - Verifies every exported top-level symbol has a declared `{@category ...}` badge.
    - Verifies every exported public API symbol and member in `index.json` has DartDoc (directly or inherited).
-   - Validates every relative Markdown link and `#heading` anchor across `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `contributing/*.md`, `docs/*.md`, `skills/**/*.md`, and all 11 package READMEs.
+   - Validates every relative Markdown link and `#heading` anchor across `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `docs/contributing/*.md`, `docs/using/*.md`, `skills/**/*.md`, and all 11 package READMEs.
 
 ### Validation Commands
 
@@ -129,5 +129,5 @@ melos run analyze --no-select
 - [Quick Reference](QUICK_REFERENCE.md)
 - [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md)
 - [Development & Testing](DEVELOPMENT_AND_TESTING.md)
-- [Agent Entry Point](../AGENTS.md)
-- [API Stability](../docs/STABILITY.md) · [SDK Compatibility](../docs/SDK_COMPATIBILITY.md)
+- [Agent Entry Point](../../AGENTS.md)
+- [API Stability](../using/STABILITY.md) · [SDK Compatibility](../using/SDK_COMPATIBILITY.md)
