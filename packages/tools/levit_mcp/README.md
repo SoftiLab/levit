@@ -107,3 +107,12 @@ levit_mcp --port 9200 --token dev-local-token --allow-web-origin http://localhos
 | `--max-sessions` | `16` | Maximum sessions retained simultaneously (`>= 1`). |
 | `--max-connections` | `32` | Maximum concurrent WebSocket producer connections (`>= 1`). |
 | `--help`, `-h` | `false` | Print CLI usage and exit. |
+
+## Interpreting monitoring state
+
+`LevitMonitor.isAttached` and `LevitMonitor.webSocketConnections` in the
+producer distinguish local monitoring from a ready built-in relay socket.
+Native Flutter releases have no VM service. Keep release monitoring opt-in
+and never distribute a build containing a relay token. Variable responses
+include `cleanupOwnerId` when direct registration was observed. An assigned
+`ownerId` alone cannot prove cleanup.

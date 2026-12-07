@@ -1,3 +1,8 @@
+## 0.1.1
+
+- Apply names and diagnostic sensitivity before initialization in stream, future and computed constructors. Add `lxVarNullable` for nullable scalars with optional names and sensitivity.
+- Copy entries in `LxMap.from` before the first observer sees the map.
+
 ## 0.1.0
 
 - **Breaking** Use `isSuccess` or a typed `LxSuccess` check for current success and `hasLastValue` for retained data. Boolean workers use `LxWorker.watchValue`.

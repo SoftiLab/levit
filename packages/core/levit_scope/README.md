@@ -28,7 +28,7 @@ Reactive state lives in `levit_reactive`; Flutter bindings live in
 
 ```yaml
 dependencies:
-  levit_scope: ^0.1.0
+  levit_scope: ^0.1.1
 ```
 
 ```dart
@@ -150,3 +150,9 @@ void teardown() {
 - **Deterministic teardown:** disposal is awaited, LIFO, and failure-aggregating.
 - **Scope isolation:** child scope overrides never mutate parent state.
 - **Reflection-free contracts:** explicit type/tag keying with predictable middleware hooks.
+
+## Alias removal
+
+Deleting a service, resetting a scope or disposing it publishes a deletion
+for each removed alias. Only the service registration disposes the instance.
+Observer errors are aggregated after cleanup.

@@ -50,6 +50,26 @@ void main() {
       mockConnection.outgoing.close();
     });
 
+    test('attachment reports immutable readiness for nested sockets', () async {
+      expect(LevitMonitor.isAttached, isFalse);
+      expect(LevitMonitor.webSocketConnections, isEmpty);
+      await LevitMonitor.attach(
+        transport: LevitMultiTransport([
+          LevitMultiTransport([transport])
+        ]),
+      );
+      addTearDown(LevitMonitor.detach);
+      await Future<void>.delayed(Duration.zero);
+      expect(LevitMonitor.isAttached, isTrue);
+      final ready = LevitMonitor.webSocketConnections;
+      expect(ready, [true]);
+      expect(ready.clear, throwsUnsupportedError);
+      await LevitMonitor.detach();
+      expect(LevitMonitor.isAttached, isFalse);
+      expect(LevitMonitor.webSocketConnections, isEmpty);
+      expect(ready, [true]);
+    });
+
     test(
       'send (LevitDependencyEvent) sends correct JSON with category',
       () async {

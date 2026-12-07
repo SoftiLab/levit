@@ -27,7 +27,7 @@ no Flutter dependency. Runtime telemetry (`levit_monitor`) stays opt-in.
 
 ```yaml
 dependencies:
-  levit: ^0.1.0
+  levit: ^0.1.1
 ```
 
 ```dart
@@ -72,5 +72,13 @@ custom clients.
 - **Pure Dart boundary:** no Flutter dependency.
 - **Production default:** built for shared domain logic, CLIs, and backend services.
 
-Continue with [Getting Started](https://github.com/softilab/levit/blob/main/docs/ONBOARDING.md) and
-[Advanced Recipes](https://github.com/softilab/levit/blob/main/docs/ADVANCED.md). The runtime requires Dart 3.2.0+. We recommend Dart 3.10.0+ for new apps using all Levit tools.
+Continue with [Getting Started](https://github.com/softilab/levit/blob/main/docs/using/ONBOARDING.md) and
+[Advanced Recipes](https://github.com/softilab/levit/blob/main/docs/using/ADVANCED.md). The runtime requires Dart 3.2.0+. We recommend Dart 3.10.0+ for new apps using all Levit tools.
+
+## Diagnostic privacy
+
+Use `value.lxVar(name: 'label', isSensitive: true)` to set metadata before
+synchronous observers run. Use `.lxVarNullable(...)` for nullable state.
+Reactive constructors and controller/store shorthands accept the same options. Explicit names
+remain visible. Use `LevitTaskMetadata(sensitive: true)` for private task
+keys and reattach the telemetry bridge when the user session changes.

@@ -85,16 +85,19 @@ class LxComputed<T> extends _ComputedBase<T> {
   ///   graphs whose read set never changes while active.
   /// - [eager]: Recomputes immediately when invalidated while active rather
   ///   than deferring until the next read.
-  /// - [name]: Optional diagnostic name for debugging and monitoring.
+  /// - [name]: Optional visible diagnostic label.
+  /// - [isSensitive]: Redacts diagnostic values from initialization. Defaults to false.
   LxComputed(
     this._compute, {
     bool Function(T previous, T current)? equals,
     bool staticDeps = false,
     bool eager = false,
     String? name,
+    bool isSensitive = false,
   })  : _staticDeps = staticDeps,
         _eager = eager,
-        super(_computeInitial(name, _compute), name: name, equals: equals) {
+        super(_computeInitial(name, _compute),
+            name: name, isSensitive: isSensitive, equals: equals) {
     _isDirty = true;
     // Initial dependencies are reused on first activation to avoid a second run.
     if (_initialDepStack.isNotEmpty) {
@@ -166,7 +169,8 @@ class LxComputed<T> extends _ComputedBase<T> {
   /// - [staticDeps]: Locks the dependency graph after the first settled run.
   /// - [initial]: Optional non-null seed value (initial status starts as
   ///   [LxSuccess] holding [initial] before first activation).
-  /// - [name]: Optional diagnostic name for debugging and monitoring.
+  /// - [name]: Optional visible diagnostic label.
+  /// - [isSensitive]: Redacts diagnostic values from initialization. Defaults to false.
   /// - [concurrency]: Admission policy for overlapping invalidations
   ///   ([LxAsyncConcurrency.latest] by default).
   /// {@endtemplate}
@@ -179,6 +183,7 @@ class LxComputed<T> extends _ComputedBase<T> {
     bool staticDeps = false,
     T? initial,
     String? name,
+    bool isSensitive = false,
     LxAsyncConcurrency concurrency = LxAsyncConcurrency.latest,
   }) {
     return LxAsyncComputed<T>(
@@ -188,6 +193,7 @@ class LxComputed<T> extends _ComputedBase<T> {
       staticDeps: staticDeps,
       initial: initial,
       name: name,
+      isSensitive: isSensitive,
       concurrency: concurrency,
     );
   }
@@ -206,6 +212,7 @@ class LxComputed<T> extends _ComputedBase<T> {
     bool staticDeps = false,
     T? initial,
     String? name,
+    bool isSensitive = false,
     LxAsyncConcurrency concurrency = LxAsyncConcurrency.latest,
   }) {
     return LxAsyncComputed<T>(
@@ -215,6 +222,7 @@ class LxComputed<T> extends _ComputedBase<T> {
       staticDeps: staticDeps,
       initial: initial,
       name: name,
+      isSensitive: isSensitive,
       concurrency: concurrency,
     );
   }
@@ -659,6 +667,7 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
     bool staticDeps = false,
     T? initial,
     String? name,
+    bool isSensitive = false,
     this.concurrency = LxAsyncConcurrency.latest,
   })  : _equals = equals ?? ((a, b) => a == b),
         _showWaiting = showWaiting,
@@ -668,6 +677,7 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
         super(
           initial != null ? LxSuccess<T>(initial) : LxWaiting<T>(),
           name: name,
+          isSensitive: isSensitive,
           equals: equals == null
               ? null
               : (previous, current) {
@@ -1040,12 +1050,14 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
   _ComputedBase(
     Val initialValue, {
     String? name,
+    bool isSensitive = false,
     bool Function(Val previous, Val current)? equals,
   }) : super(
           initialValue,
           onListen: null,
           onCancel: null,
           name: name,
+          isSensitive: isSensitive,
           equals: equals,
         );
 

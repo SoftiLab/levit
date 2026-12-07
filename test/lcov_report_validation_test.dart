@@ -13,6 +13,22 @@ void main() {
 
   tearDown(() => directory.deleteSync(recursive: true));
 
+  test('only verified export-only packages are marked N/A', () {
+    final stats = {
+      'kit': coverage.PackageStats('kit'),
+      'runtime': coverage.PackageStats('runtime'),
+    };
+    final report = coverage.formatReport(
+      stats,
+      coverage.PackageStats('GLOBAL'),
+      {'kit'},
+    );
+    expect(report, contains('| kit | 0 | 0 | N/A |'));
+    expect(report, isNot(contains('### kit')));
+    expect(report, contains('| runtime | 0 | 0 | 0.00% |'));
+    expect(report, contains('### runtime'));
+  });
+
   test('counts every instrumented library line, including callbacks', () {
     final source = File('${directory.path}/lib/middleware.dart');
     source.parent.createSync(recursive: true);

@@ -56,15 +56,22 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
   /// Note: If [stream] is a single-subscription stream, it cannot be safely
   /// re-listened to after losing all subscribers. Prefer [LxStream.defer] for
   /// single-subscription streams.
+  ///
+  /// [name] and [isSensitive] apply before initialization observers run.
+  /// Defaults to unnamed and visible. Labels remain visible.
   factory LxStream(
     Stream<T> stream, {
     T? initial,
+    String? name,
+    bool isSensitive = false,
     LxStreamCompletionPolicy completionPolicy = LxStreamCompletionPolicy.close,
   }) {
     return LxStream<T>._internal(
       _LxAsyncVal.initialStatus<T>(initial),
       () => stream,
       completionPolicy,
+      name: name,
+      isSensitive: isSensitive,
     );
   }
 
@@ -78,15 +85,22 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
   ///   non-null, or [LxWaiting] when `null`).
   /// - [completionPolicy]: Behavior on source completion (defaults to
   ///   [LxStreamCompletionPolicy.close]).
+  ///
+  /// [name] and [isSensitive] apply before initialization observers run.
+  /// Defaults to unnamed and visible. Labels remain visible.
   factory LxStream.defer(
     Stream<T> Function() factory, {
     T? initial,
+    String? name,
+    bool isSensitive = false,
     LxStreamCompletionPolicy completionPolicy = LxStreamCompletionPolicy.close,
   }) {
     return LxStream<T>._internal(
       _LxAsyncVal.initialStatus<T>(initial),
       factory,
       completionPolicy,
+      name: name,
+      isSensitive: isSensitive,
     );
   }
 
@@ -96,22 +110,31 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
   /// [initial] when a non-null initial value is supplied. [completionPolicy]
   /// controls behavior when a later bound stream completes (defaults to
   /// [LxStreamCompletionPolicy.close]).
+  ///
+  /// [name] and [isSensitive] apply before initialization observers run.
+  /// Defaults to unnamed and visible. Labels remain visible.
   factory LxStream.idle({
     T? initial,
+    String? name,
+    bool isSensitive = false,
     LxStreamCompletionPolicy completionPolicy = LxStreamCompletionPolicy.close,
   }) {
     return LxStream<T>._internal(
       _LxAsyncVal.initialStatus<T>(initial, idle: true),
       null,
       completionPolicy,
+      name: name,
+      isSensitive: isSensitive,
     );
   }
 
   LxStream._internal(
     LxStatus<T> initialStatus,
     Stream<T> Function()? factory,
-    this.completionPolicy,
-  ) : super(initialStatus, onListen: () {}, onCancel: () {}) {
+    this.completionPolicy, {
+    super.name,
+    super.isSensitive,
+  }) : super(initialStatus, onListen: () {}, onCancel: () {}) {
     if (factory != null) {
       _assignFactory(factory);
     }
@@ -347,7 +370,11 @@ class LxFuture<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
   ///   [future] runs rather than transitioning to [LxWaiting].
   /// - [previous]: Optional prior [LxStatus] whose retained value is carried
   ///   into the initial [LxWaiting] state (takes precedence over [initial]).
-  LxFuture(Future<T> future, {T? initial, LxStatus<T>? previous})
+  ///
+  /// [name] and [isSensitive] apply before initialization observers run.
+  /// Defaults to unnamed and visible. Labels remain visible.
+  LxFuture(Future<T> future,
+      {T? initial, LxStatus<T>? previous, super.name, super.isSensitive})
       : super(
           previous == null
               ? _LxAsyncVal.initialStatus<T>(initial)
@@ -363,15 +390,23 @@ class LxFuture<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
   ///
   /// Note that [futureCallback] runs eagerly on construction, not lazily on
   /// subscription.
-  factory LxFuture.from(Future<T> Function() futureCallback, {T? initial}) {
-    return LxFuture<T>(futureCallback(), initial: initial);
+  ///
+  /// [name] and [isSensitive] apply before initialization observers run.
+  /// Defaults to unnamed and visible. Labels remain visible.
+  factory LxFuture.from(Future<T> Function() futureCallback,
+      {T? initial, String? name, bool isSensitive = false}) {
+    return LxFuture<T>(futureCallback(),
+        initial: initial, name: name, isSensitive: isSensitive);
   }
 
   /// Creates an [LxFuture] without starting an asynchronous operation.
   ///
   /// Starts in [LxIdle] when [initial] is `null`, or in [LxSuccess] holding
   /// [initial] when a non-null initial value is supplied.
-  LxFuture.idle({T? initial})
+  ///
+  /// [name] and [isSensitive] apply before initialization observers run.
+  /// Defaults to unnamed and visible. Labels remain visible.
+  LxFuture.idle({T? initial, super.name, super.isSensitive})
       : super(
           _LxAsyncVal.initialStatus<T>(initial, idle: true),
           onListen: null,
@@ -448,6 +483,8 @@ class LxFuture<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
 abstract class _LxAsyncVal<T> extends LxBase<LxStatus<T>> {
   _LxAsyncVal(
     LxStatus<T> initialValue, {
+    super.name,
+    super.isSensitive,
     required void Function()? onListen,
     required void Function()? onCancel,
   }) : super(initialValue, onListen: onListen, onCancel: onCancel);

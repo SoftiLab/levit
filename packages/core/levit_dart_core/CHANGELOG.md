@@ -1,3 +1,11 @@
+## 0.1.1
+
+- **Breaking for custom implementations** Add the optional named parameter
+  `bool isSensitive = false` to implementations or overrides of `lxComputed`,
+  `lxAsyncComputed`, `lxStream`, and `lxFuture` on `LevitRef` or `LevitController`.
+  Forward it to the reactive constructor. Existing callers need no changes.
+- Forward constructor sensitivity from controller and store shorthands. Expose cleanup registration to inspectors and add opt-in duplicate ownership diagnostics.
+
 ## 0.1.0
 
 - **Breaking:** Requires Dart 3.2+.

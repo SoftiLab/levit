@@ -3,8 +3,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:levit_flutter/levit_flutter.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../harness/benchmark.dart';
 import '../harness/benchmark_config.dart';

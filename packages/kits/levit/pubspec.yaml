@@ -1,6 +1,6 @@
 name: levit
 description: Deterministic ownership and fine-grained reactivity for pure Dart applications.
-version: 0.1.0
+version: 0.1.1
 repository: https://github.com/softilab/levit
 topics:
   - state-management
@@ -11,7 +11,7 @@ environment:
   sdk: ^3.2.0
 
 dependencies:
-  levit_dart: ^0.1.0
+  levit_dart: ^0.1.1
 
 dev_dependencies:
   test: ^1.24.0

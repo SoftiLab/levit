@@ -1,7 +1,7 @@
 name: levit_reactive
 description: Fine-grained reactive primitives for deterministic updates and derived state.
 repository: https://github.com/softilab/levit
-version: 0.1.0
+version: 0.1.1
 topics:
   - state-management
   - reactive

@@ -19,6 +19,17 @@ class TestSimpleMiddleware extends LevitReactiveMiddleware {
 }
 
 void main() {
+  test('a nullable seed can start empty and accept a typed value', () async {
+    String? initial;
+    final value = initial.lxVarNullable();
+    expect(value.name, isNull);
+    expect(value.isSensitive, isFalse);
+    expect(value.value, isNull);
+    value.value = 'ready';
+    expect(value.value, 'ready');
+    await value.close();
+  });
+
   test('LxNullable setNull', () {
     final name = 'test'.lxNullable;
     expect(name.value, equals('test'));

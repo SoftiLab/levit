@@ -1,3 +1,7 @@
+## 0.1.1
+
+- Notify deletion observers for aliases retired by canonical deletion, reset and disposal. Aggregate observer failures without disposing aliases.
+
 ## 0.1.0
 
 - **Breaking:** Child scopes created via `createScope` are owned by their parent by default (`ownedByParent: true`) and dispose before parent dependencies.

@@ -11,7 +11,8 @@
 ///
 /// ## Key Components
 ///
-/// - [LevitDevTools]: High-level bootstrap facade (`attach` / `detach`).
+/// - [LevitDevTools]: High-level bootstrap facade (`attach` / `detach` /
+///   `status`).
 /// - [LevitVmServiceTransport]: `LevitTransport` backed by `dart:developer`
 ///   service extensions and `postEvent`.
 /// - [LevitDevToolsProtocol]: Stable VM Service extension names, event kind,

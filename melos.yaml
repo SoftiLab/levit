@@ -56,7 +56,7 @@ scripts:
   test:browser:
     run: >-
       mkdir -p build/browser_contracts &&
-      (cd packages/core/levit_monitor && dart test -p chrome test/event/sensitive_redaction_and_transport_security_test.dart) &&
+      (cd packages/core/levit_monitor && dart test -p chrome test/core/session_integrity_test.dart test/event/sensitive_redaction_and_transport_security_test.dart) &&
       (cd packages/kits/levit && dart compile js tool/browser_contract.dart -o ../../../build/browser_contracts/levit.js) &&
       (cd examples/async_catalog && flutter build web --release --no-web-resources-cdn) &&
       (cd examples/task_board && flutter build web --release --no-web-resources-cdn -t lib/save_upload.dart) &&
@@ -65,16 +65,18 @@ scripts:
     description: Test monitor behavior in Chrome and compile the web examples and runtime contracts
 
   test:lints:
-    run: dart run scripts/check_lint_plugin.dart
-    description: Verify native analyzer plugin in a real local consumer
+    run: dart run scripts/check_lint_plugin.dart && dart run scripts/check_lint_workspace.dart
+    description: Verify native analyzer plugin in Dart and Flutter consumers
 
   build:devtools:
     run: >-
       dart run scripts/check_devtools_version.dart &&
       cd packages/tools/levit_devtools/levit_devtools_extension &&
-      flutter build web --release --no-tree-shake-icons --no-web-resources-cdn --output=../extension/devtools/build &&
+      flutter build web --release --no-tree-shake-icons --no-web-resources-cdn --output=../extension/devtools/build --no-wasm-dry-run &&
       find ../extension/devtools/build -type f \( -name '*.js.symbols' -o -name '*.js.map' -o -name 'skwasm*' -o -name 'wimp*' \) -delete &&
-      dart run devtools_extensions validate --package=..
+      validation=$(dart run devtools_extensions validate --package=.. 2>&1) &&
+      echo "$validation" &&
+      echo "$validation" | grep -Fxq 'Extension validation successful'
     description: Build and validate the DevTools web extension into the levit_devtools package
 
   coverage:
@@ -84,8 +86,8 @@ scripts:
   publish:dry-run:
     run: >-
       dart run melos run build:devtools &&
-      dart run melos publish --dry-run --yes
-    description: Validate unpublished publishable packages without publishing
+      dart run scripts/package_release.dart dry-run
+    description: Validate every public package and inspect the DevTools archive
 
   stress:
     run: dart run tool/generate_stress_report.dart

@@ -1,3 +1,7 @@
+## 0.1.1
+
+- Require levit_dart and levit_flutter_core ^0.1.1 for the coordinated runtime update.
+
 ## 0.1.0
 
 - **Breaking** Import `package:levit_flutter/utilities.dart` for keyed async maps, managed loops, timers, and countdowns, including `LevitLoopLifecycleMixin`.

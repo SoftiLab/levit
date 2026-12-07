@@ -6,6 +6,53 @@ import 'package:test/test.dart';
 String _process(String input, LevitIsolateTaskContext ctx) => 'private result';
 
 void main() {
+  test('sensitive nested tasks keep correlation until the bridge rotates',
+      () async {
+    final events = <Map<String, Object?>>[];
+    void emit(
+        {required String namespace,
+        required String name,
+        required Map<String, Object?> attributes}) {
+      events.add(attributes);
+    }
+
+    final engine =
+        LevitTaskEngine(maxConcurrent: 1, ownerPath: 'private-owner');
+    final parent = LevitTaskGroup(engine: engine);
+    final child = LevitTaskGroup(engine: engine, parent: parent);
+    addTearDown(engine.dispose);
+    addTearDown(parent.dispose);
+    addTearDown(LevitTaskTelemetry.detach);
+
+    // A generated group ID can coincide with the caller's sensitive key.
+    Future<int> run() => engine.schedule((_) => 1,
+        id: child.id,
+        group: child,
+        metadata: LevitTaskMetadata(sensitive: true));
+    LevitTaskTelemetry.attach(emit: emit);
+    await run();
+    expect(
+        events.map((e) => e['transition']), ['queued', 'started', 'finished']);
+    final first = events.first;
+    for (final event in events) {
+      expect(event['taskSensitive'], isTrue);
+      expect(event.values, isNot(contains('private-owner')));
+      expect(event.values, isNot(contains(child.id)));
+      expect(event['parentGroupId'], parent.id);
+      expect(event['groupId'], isNot(event['taskId']));
+      for (final key in ['taskId', 'ownerPath', 'groupId', 'executionId']) {
+        expect(event[key], isA<String>());
+        expect(event[key], first[key]);
+      }
+    }
+
+    LevitTaskTelemetry.attach(emit: emit);
+    await run();
+    for (final key in ['taskId', 'ownerPath', 'groupId']) {
+      expect(events.last[key], isNot(first[key]));
+    }
+  });
+
   test('one bridge captures distinct executions across engines until detached',
       () async {
     final events = <Map<String, Object?>>[];

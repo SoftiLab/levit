@@ -95,6 +95,28 @@ class _FailingCleanupMiddleware extends LevitScopeMiddleware {
 }
 
 void main() {
+  test('failing deletion observers cannot skip aliases or service disposal',
+      () async {
+    final observer = _FailingCleanupMiddleware();
+    final scope = LevitScope.root();
+    var closes = 0;
+    scope.put(() => _CloseCallback(() {
+          closes++;
+        }));
+    scope.bindExisting<Object, _CloseCallback>();
+    scope.bindExisting<Object, _CloseCallback>(tag: 'second');
+    LevitScope.addMiddleware(observer);
+    try {
+      await expectLater(scope.delete<_CloseCallback>(),
+          throwsA(isA<LevitDisposalException>()));
+      expect(observer.deletionErrors, hasLength(3));
+      expect(scope.registeredKeys, isEmpty);
+      expect(closes, 1);
+    } finally {
+      LevitScope.removeMiddleware(observer);
+      await scope.dispose();
+    }
+  });
   for (final asynchronous in [false, true]) {
     test(
       'middleware failures preserve all cleanup and errors (async: $asynchronous)',

@@ -12,8 +12,8 @@ dependencies:
     sdk: flutter
   
   # Local Levit packages
-  levit_flutter: ^0.1.0
-  levit_monitor: ^0.1.0
+  levit_flutter: ^0.1.1
+  levit_monitor: ^0.1.1
     
   # Comparison frameworks
   provider: ^6.1.1
@@ -22,6 +22,8 @@ dependencies:
   flutter_riverpod: ^2.6.1
   
   # UI & Utils
+  # 0.0.1 re-exports SDK Material on Flutter 3.35.
+  material_ui: ">=0.0.1 <2.0.0"
   fl_chart: ^1.1.1
   gap: ^3.0.0
   rxdart: ^0.28.0

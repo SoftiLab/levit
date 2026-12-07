@@ -26,7 +26,7 @@ recommended app-level single import, use [`levit`](https://pub.dev/packages/levi
 
 ```yaml
 dependencies:
-  levit_dart: ^0.1.0
+  levit_dart: ^0.1.1
 ```
 
 ```dart
@@ -239,3 +239,23 @@ countdown.start();  // Start a fresh run.
 - **Controller-first ownership:** tasks, queries, loops, and timers drain cleanly on controller close.
 - **Explicit concurrency semantics:** conflict policies, deadlines, retries, and cancellation are opt-in and visible.
 - **Pure Dart portability:** zero Flutter dependency.
+
+## Sensitive task diagnostics
+
+Mark every submission that uses a private key with
+`LevitTaskMetadata(sensitive: true)`. Before invoking the emitter,
+`LevitTaskTelemetry` replaces the logical task ID and owner path with
+domain-separated HMAC-SHA256 tokens. A random secret lasts for one bridge
+attachment. Reconnect keeps the tokens stable. Detach and reattach the bridge
+when a user or monitoring session changes. No key lookup table is retained.
+
+Transitions expose engine-generated execution and group IDs, phase, attempt,
+timings, progress, isolate activity and outcome enums. Caller-provided
+correlation IDs are tokenized. The `taskSensitive` attribute signals that the
+bridge sanitized identifiers. Preserve it in custom emitters. The monitor
+reports `isSensitive` on these transitions while keeping correlation fields
+readable. Explicit custom-event `sensitive: true` still masks all attributes.
+
+Scheduling keys and local middleware, tracker, exception and engine data remain
+available to application code. Protect separate logs, group labels, telemetry
+adapters and submissions that reuse the same key independently.

@@ -1,4 +1,4 @@
-# Testing & `levit_lints` (Levit 0.1.0)
+# Testing & `levit_lints` (Levit 0.1.1)
 
 ## Pure Dart Tests
 
@@ -96,7 +96,7 @@ In your root `analysis_options.yaml`:
 ```yaml
 plugins:
   levit_lints:
-    version: ^0.1.0
+    version: ^0.1.1
     diagnostics:
       await_levit_lifecycle: true
       avoid_global_levit_in_widgets: true
@@ -109,6 +109,8 @@ plugins:
       avoid_redundant_outer_lwatch: true
       avoid_unscoped_overlay: true
 ```
+
+In Flutter CI, use the [workspace activation check](../../../packages/tools/levit_lints/README.md#verify-activation-in-flutter-ci) to require the Levit lifecycle code at every probe path. An analyzer exit code alone cannot prove activation.
 
 All 10 diagnostics enforced by `levit_lints`:
 - `must_call_super_levit_lifecycle` — Missing `super.onInit()` / `super.onBeforeClose()` / `super.onClose()` calls in `LevitController` subclasses.

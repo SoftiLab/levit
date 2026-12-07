@@ -1,0 +1,55 @@
+name: Pana Analysis
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  pana:
+    name: Pana group ${{ matrix.group }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3, 4]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Levit
+        uses: ./.github/actions/setup-levit
+        with:
+          bootstrap: 'false'
+          pub-cache-suffix: ${{ hashFiles('**/pubspec.yaml', 'melos.yaml') }}
+
+      - name: Select public packages for this group
+        id: packages
+        shell: bash
+        env:
+          GROUP: ${{ matrix.group }}
+        run: |
+          dart pub get
+          packages=$(dart run melos list --no-private --json | jq -ce --argjson group "$GROUP" '
+            select(length > 0) | sort_by(.name) | to_entries | map(select(.key % 4 == $group - 1).value)')
+          echo "paths=$(jq -c 'map(.location)' <<< "$packages")" >> "$GITHUB_OUTPUT"
+          echo "devtools=$(jq 'any(.[]; .name == "levit_devtools")' <<< "$packages")" >> "$GITHUB_OUTPUT"
+
+      - name: Build DevTools web extension
+        if: steps.packages.outputs.devtools == 'true'
+        run: |
+          (cd packages/tools/levit_devtools/levit_devtools_extension && flutter pub get)
+          dart run melos run build:devtools
+
+      - name: Install Pana
+        run: dart pub global activate pana 0.23.17
+
+      - name: Check package scores
+        env:
+          PACKAGE_PATHS: ${{ steps.packages.outputs.paths }}
+        run: |
+          mapfile -t packages < <(jq -r '.[]' <<< "$PACKAGE_PATHS")
+          if (( ${#packages[@]} )); then dart run scripts/check_pana.dart "${packages[@]}"; fi

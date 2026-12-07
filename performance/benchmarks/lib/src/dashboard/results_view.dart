@@ -1,7 +1,7 @@
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:levit_flutter/levit_flutter.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../harness/benchmark.dart';
 import '../reporting/benchmark_result.dart';

@@ -1,6 +1,6 @@
 name: levit_flutter
 description: Scoped state management and dependency injection for Flutter, with fine-grained reactive updates and cancellable async work.
-version: 0.1.0
+version: 0.1.1
 repository: https://github.com/softilab/levit
 topics:
   - flutter
@@ -15,8 +15,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  levit_dart: ^0.1.0
-  levit_flutter_core: ^0.1.0
+  levit_dart: ^0.1.1
+  levit_flutter_core: ^0.1.1
 
 dev_dependencies:
   flutter_test:

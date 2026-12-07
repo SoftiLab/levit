@@ -1,3 +1,7 @@
+## 0.1.1
+
+- Require levit_dart_core ^0.1.1 for the updated controller and store helpers.
+
 ## 0.1.0
 
 - **Breaking** Register dependencies in their owning scope and resolve with `context.levit.find<T>()`.

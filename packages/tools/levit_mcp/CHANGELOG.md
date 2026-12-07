@@ -1,3 +1,7 @@
+## 0.1.1
+
+- Report 0.1.1 in the MCP handshake by default and require levit_monitor ^0.1.1.
+
 ## 0.1.0
 
 - Initial release of `levit_mcp`, the read-only Model Context Protocol (MCP) server for live Levit runtime inspection.

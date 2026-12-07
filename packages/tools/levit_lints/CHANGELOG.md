@@ -1,3 +1,7 @@
+## 0.1.1
+
+- Align the plugin version and setup examples with the coordinated release. No lint rules changed.
+
 ## 0.1.0
 
 - Publish the native analyzer plugin with supported root-level configuration.

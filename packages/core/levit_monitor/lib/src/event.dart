@@ -794,6 +794,10 @@ class LevitCustomMonitorEvent extends LevitMonitorEvent {
   final Map<String, Object?> attributes;
 
   /// Whether all attributes and error details must be redacted.
+  ///
+  /// Sanitized `levit.tasks` `transition` events (with `taskSensitive: true`)
+  /// keep this `false` so tokenized correlation fields stay readable while
+  /// [toJson] still sets `isSensitive: true`.
   final bool sensitive;
 
   /// Optional error associated with the event.
@@ -831,7 +835,12 @@ class LevitCustomMonitorEvent extends LevitMonitorEvent {
       ..['namespace'] = namespace
       ..['name'] = name
       ..['level'] = level.name
-      ..['isSensitive'] = sensitive
+      // The task bridge has already replaced private identifiers. This
+      // marker only adds sensitivity and never bypasses full redaction.
+      ..['isSensitive'] = sensitive ||
+          (namespace == 'levit.tasks' &&
+              name == 'transition' &&
+              attributes['taskSensitive'] == true)
       ..['attributes'] = sensitive
           ? LevitMonitor.obfuscate(attributes)
           : _serializeAttributes(attributes);
@@ -956,10 +965,25 @@ final class LevitReactiveMetadataEvent extends LevitReactiveEvent {
   LevitReactiveMetadataEvent({
     required super.sessionId,
     required super.reactive,
-  });
+  })  : _cleanupChanged = false,
+        _cleanupOwnerId = null;
+
+  LevitReactiveMetadataEvent._cleanup({
+    required super.sessionId,
+    required super.reactive,
+    required String? cleanupOwnerId,
+  })  : _cleanupChanged = true,
+        _cleanupOwnerId = cleanupOwnerId;
+
+  final bool _cleanupChanged;
+  final String? _cleanupOwnerId;
+
   @override
-  Map<String, dynamic> toJson() =>
-      super.toJson()..['type'] = 'reactive_metadata';
+  Map<String, dynamic> toJson() {
+    final row = super.toJson()..['type'] = 'reactive_metadata';
+    if (_cleanupChanged) row['cleanupOwnerId'] = _cleanupOwnerId;
+    return row;
+  }
 }
 
 // Type names are stable for a running program.

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter_core/levit_flutter_core.dart';
 
@@ -9,8 +9,9 @@ void main() {
       final status = LxFuture(Future.value(0));
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: LStatusBuilder(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: LStatusBuilder(
             status,
             onSuccess: (data) => Text('Success: $data'),
             onWaiting: (status) => const Text('Waiting'),
@@ -52,8 +53,9 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: ListView.builder(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ListView.builder(
             itemCount: widgetCount,
             itemBuilder: (context, index) {
               return LStatusBuilder(

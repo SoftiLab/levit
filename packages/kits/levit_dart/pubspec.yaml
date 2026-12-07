@@ -1,6 +1,6 @@
 name: levit_dart
 description: Task, loop, and controller utilities built on top of the Levit Dart runtime.
-version: 0.1.0
+version: 0.1.1
 repository: https://github.com/softilab/levit
 topics:
   - utilities
@@ -11,7 +11,8 @@ environment:
   sdk: ^3.2.0
 
 dependencies:
-  levit_dart_core: ^0.1.0
+  crypto: ^3.0.3
+  levit_dart_core: ^0.1.1
 
 dev_dependencies:
   fake_async: ^1.3.1

@@ -13,8 +13,8 @@ import 'package:benchmarks/src/workloads/ui/animated_state.dart';
 import 'package:benchmarks/src/workloads/ui/deep_tree.dart';
 import 'package:benchmarks/src/workloads/ui/dynamic_grid.dart';
 import 'package:benchmarks/src/workloads/ui/large_list.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   setUpAll(BenchmarkConfig.useTestProfile);

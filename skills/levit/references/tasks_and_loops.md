@@ -1,4 +1,4 @@
-# Structured Tasks, Async Maps & Loops (Levit 0.1.0)
+# Structured Tasks, Async Maps & Loops (Levit 0.1.1)
 
 ## Choosing an entry point
 
@@ -36,7 +36,7 @@ class SaveController extends LevitController with LevitReactiveTasksMixin {
 }
 ```
 
-### 0.1.0 Task Contracts
+### 0.1.1 Task Contracts
 
 - **Typed outcomes & exceptions:** Task futures return `Future<T>`. Cancellation, dropping, and supersession throw typed task exceptions (or inspect `execution.outcome`). Never interpret `null` as cancellation.
 - **Retries:** Configure retries explicitly via `LevitRetryPolicy` with an application error classifier and capped delays; cancellation/deadline exceptions bypass retry.

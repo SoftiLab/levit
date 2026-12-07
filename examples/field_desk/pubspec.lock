@@ -294,56 +294,56 @@ packages:
       path: "../../packages/kits/levit_dart"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.1.1"
   levit_dart_core:
     dependency: "direct overridden"
     description:
       path: "../../packages/core/levit_dart_core"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.1.1"
   levit_devtools:
     dependency: "direct main"
     description:
       path: "../../packages/tools/levit_devtools"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.1.1"
   levit_flutter:
     dependency: "direct main"
     description:
       path: "../../packages/kits/levit_flutter"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.1.1"
   levit_flutter_core:
     dependency: "direct overridden"
     description:
       path: "../../packages/core/levit_flutter_core"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.1.1"
   levit_monitor:
     dependency: "direct main"
     description:
       path: "../../packages/core/levit_monitor"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.1.1"
   levit_reactive:
     dependency: "direct overridden"
     description:
       path: "../../packages/core/levit_reactive"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.1.1"
   levit_scope:
     dependency: "direct overridden"
     description:
       path: "../../packages/core/levit_scope"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.1.1"
   lints:
     dependency: transitive
     description:

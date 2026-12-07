@@ -1,7 +1,7 @@
 name: levit_devtools_extension
 description: Flutter DevTools web UI extension for inspecting live Levit applications.
 publish_to: none
-version: 0.1.0
+version: 0.1.1
 
 environment:
   sdk: ^3.4.0
@@ -11,9 +11,9 @@ dependencies:
   flutter:
     sdk: flutter
   devtools_extensions: '>=0.1.1 <0.5.0'
-  levit_devtools: ^0.1.0
-  levit_flutter: ^0.1.0
-  levit_monitor: ^0.1.0
+  levit_devtools: ^0.1.1
+  levit_flutter: ^0.1.1
+  levit_monitor: ^0.1.1
   vm_service: '>=14.2.1 <16.0.0'
 
 dev_dependencies:

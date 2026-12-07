@@ -22,8 +22,8 @@ Add `levit_monitor` when you need:
 
 ```yaml
 dependencies:
-  levit: ^0.1.0
-  levit_monitor: ^0.1.0
+  levit: ^0.1.1
+  levit_monitor: ^0.1.1
 ```
 
 ```dart
@@ -167,3 +167,21 @@ Snapshots retain confirmed `activeIsolates` independently of history capacity.
 An absent field means the producer has not advertised isolate activity. Each
 worker start carries its execution ID, attempt and step. An exit records its
 outcome and its observed duration in microseconds if startup succeeded.
+
+## Cleanup evidence and early eviction
+
+The stream registry in `example/stream_registry.dart` registers one
+registry with a controller. After initialization, the registry creates its
+children, removes each evicted reference and awaits its close. Controller
+teardown drains outstanding closes and releases the remaining children.
+
+`ownerId` describes attribution. `cleanupOwnerId` records the last direct
+controller or store cleanup registration observed while attached. Missing
+evidence means unverified, including registry children, older producers and
+registrations made before attachment. Registration cannot guarantee that a
+custom disposer closes its resource. The unowned warning still checks only
+attribution.
+
+Task history is disabled by default. When enabled, sanitized transitions are
+retained in snapshots. The optional tree adapter omits application labels
+unless `publishLabels` is enabled. Use that option only for public labels.

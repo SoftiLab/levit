@@ -7,6 +7,7 @@ import 'package:levit_monitor/spi.dart';
 import 'package:vm_service/vm_service.dart' as vm;
 
 import 'devtools_client.dart';
+import 'field_names.dart';
 
 /// Live [LevitDevToolsClient] backed by `devtools_extensions`'s [serviceManager].
 ///
@@ -132,6 +133,8 @@ class VmServiceLevitClient extends LevitController
       final rawErrors = json['recentErrors'];
       return LevitRemoteSnapshotResult(
         attached: true,
+        inferredNames: await inferFieldNames(
+            json['fieldHints'], (id) => service.getObject(isolateId, id)),
         snapshot: rawSnap is Map ? Map<String, dynamic>.from(rawSnap) : null,
         recentErrors: rawErrors is List
             ? rawErrors

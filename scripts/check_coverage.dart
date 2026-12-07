@@ -108,12 +108,14 @@ Future<void> main(List<String> args) async {
     );
   }
 
-  await _emitReport(
-    stats,
-    globalStats,
-    writeFile: generateReportFile,
-    quiet: quiet,
-  );
+  final report = formatReport(stats, globalStats, barrelOnlyPackages);
+  log('\n${report.trimRight()}');
+  if (generateReportFile) {
+    final out = File('coverage/packages_test_coverage.md');
+    out.parent.createSync(recursive: true);
+    await out.writeAsString(report);
+    log('\nReport written to ${out.path}');
+  }
 
   final allBarrelOnly =
       stats.isNotEmpty && stats.keys.every(barrelOnlyPackages.contains);
@@ -278,6 +280,28 @@ Future<String?> _runPackageTests(
   }
 
   if (!useDartTest) return null;
+  if (_basename(package) == 'levit_monitor') {
+    // The default kernel test compiler does not inherit VM defines. Keep
+    // both runs so the report includes the opt-in and default privacy paths.
+    final inference = await _runProcess(
+      [
+        'dart',
+        'run',
+        '-DLEVIT_INFER_NAMES=true',
+        'test:test',
+        '--compiler=source',
+        '--coverage=coverage/inference',
+        'test/core/field_inference_test.dart',
+      ],
+      workingDirectory: package.path,
+      timeout: timeout,
+    );
+    if (inference.timedOut) return 'Field inference tests timed out.';
+    if (inference.exitCode != 0) {
+      return 'Field inference tests failed.\n${inference.stdout}\n${inference.stderr}'
+          .trim();
+    }
+  }
   final formatted = await _runProcess(
     [
       'dart',
@@ -387,12 +411,14 @@ List<Directory> discoverPackages(
   return found.values.toList()..sort((a, b) => a.path.compareTo(b.path));
 }
 
-Future<void> _emitReport(
+/// Formats the measured lines, marking verified export-only packages as N/A.
+String formatReport(
   Map<String, PackageStats> stats,
-  PackageStats globalStats, {
-  required bool writeFile,
-  required bool quiet,
-}) async {
+  PackageStats globalStats,
+  Set<String> barrelOnlyPackages,
+) {
+  String percent(PackageStats s, bool barrelOnly) =>
+      barrelOnly ? 'N/A' : '${s.coveragePercent.toStringAsFixed(2)}%';
   final names = stats.keys.toList()..sort();
   final md = StringBuffer()
     ..writeln('# Levit Coverage Report')
@@ -407,16 +433,18 @@ Future<void> _emitReport(
     final s = stats[name]!;
     md.writeln(
       '| $name | ${s.coveredLines} | ${s.totalLines} | '
-      '${s.coveragePercent.toStringAsFixed(2)}% |',
+      '${percent(s, barrelOnlyPackages.contains(name))} |',
     );
   }
   md.writeln(
     '| **GLOBAL** | **${globalStats.coveredLines}** | '
     '**${globalStats.totalLines}** | '
-    '**${globalStats.coveragePercent.toStringAsFixed(2)}%** |',
+    '**${percent(globalStats, names.isNotEmpty && names.every(barrelOnlyPackages.contains))}** |',
   );
 
-  final uncovered = names.where((n) => stats[n]!.coveragePercent < 100);
+  final uncovered = names.where(
+    (n) => !barrelOnlyPackages.contains(n) && stats[n]!.coveragePercent < 100,
+  );
   if (uncovered.isNotEmpty) {
     md
       ..writeln()
@@ -429,13 +457,7 @@ Future<void> _emitReport(
     }
   }
 
-  if (!quiet) print('\n${md.toString().trimRight()}');
-  if (writeFile) {
-    final out = File('coverage/packages_test_coverage.md');
-    out.parent.createSync(recursive: true);
-    await out.writeAsString(md.toString());
-    if (!quiet) print('\nReport written to ${out.path}');
-  }
+  return md.toString();
 }
 
 String _formatRanges(List<int> lines) {

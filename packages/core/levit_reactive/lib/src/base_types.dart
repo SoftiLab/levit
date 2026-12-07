@@ -326,4 +326,16 @@ extension LxExtension<T> on T {
 
   /// Wraps this value in a nullable reactive [LxVar].
   LxVar<T?> get lxNullable => LxVar<T?>(this);
+
+  /// Like [lxVar], but allows assigning `null` even when the seed is non-null.
+  /// Defaults to unnamed and visible. Both options apply before initialization
+  /// observers run. [isSensitive] masks diagnostic values, while [name] stays
+  /// visible.
+  ///
+  /// ```dart
+  /// final token = 'initial'.lxVarNullable(name: 'token', isSensitive: true);
+  /// token.value = null;
+  /// ```
+  LxVar<T?> lxVarNullable({String? name, bool isSensitive = false}) =>
+      LxVar<T?>(this, name: name, isSensitive: isSensitive);
 }

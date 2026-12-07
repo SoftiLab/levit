@@ -156,7 +156,7 @@ class WatchHistory extends StatelessWidget {
     Map<String, dynamic> rule,
   ) {
     final id = rule['reactiveId'] as int;
-    final label = session.snapshot.variables[id]?.name ?? 'reactive:$id';
+    final label = session.snapshot.variables[id]?.displayName ?? 'reactive:$id';
     final matches =
         rule['hitCount'] == 1 ? '1 hit' : "${rule['hitCount']} hits";
     return ExpansionTile(
