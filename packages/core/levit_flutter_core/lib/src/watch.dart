@@ -6,10 +6,13 @@ part of '../levit_flutter_core.dart';
 /// of [builder] (dynamically reconciling conditional reads) and automatically
 /// triggers a rebuild when any tracked source notifies. Unchanged subscriptions
 /// are preserved across `1 <-> N` dependency transitions without detaching and
-/// re-attaching (preventing async recomputation churn), recreated wrapper
-/// reactives sharing `(runtimeType, ownerId, name)` are stabilized, and the
-/// nearest [LScope] is bridged synchronously during [builder]. Wrap reads in
-/// [Levit.untracked] to read without subscribing.
+/// re-attaching. The nearest [LScope] is bridged synchronously during [builder].
+/// Wrap reads in [Levit.untracked] to read without subscribing.
+///
+/// Sources are tracked by object identity. Names and owner IDs are diagnostic
+/// metadata only. Keep stream wrappers on their owner, for example with
+/// `late final count = lxStream(() => repository.counts);`. A getter that
+/// constructs an [LxStream] on every read starts a fresh observation on rebuild.
 ///
 /// When inside an [LView] or [LScopedView] with `autoWatch: true` (default),
 /// do not wrap the entire return tree in an outer [LWatch]; use nested [LWatch]
@@ -48,8 +51,7 @@ class LWatch extends Widget {
 
 int _nextMonitorViewId = 0;
 
-class _LWatchElement extends ComponentElement
-    implements LevitReactiveObserver, LevitReactiveReadResolver {
+class _LWatchElement extends ComponentElement implements LevitReactiveObserver {
   _LWatchElement(LWatch super.widget);
 
   @override
@@ -71,7 +73,6 @@ class _LWatchElement extends ComponentElement
   // Multi-dependency path keeps a stable subscription set and last read order.
   Set<LevitReactiveNotifier>? _notifiers;
   List<LevitReactiveNotifier>? _orderedNotifiers;
-  Map<(Type, String, String), LxReactive?>? _logicalReactiveIndex;
   bool _expectingOrdered = false;
   int _matchedCount = 0;
 
@@ -128,8 +129,15 @@ class _LWatchElement extends ComponentElement
         _matchedCount++;
         return;
       }
-      for (var i = 0; i < _matchedCount; i++) {
-        if (identical(expected[i], notifier)) return;
+      // Bound prefix scans for repeated reads. Until the order is complete,
+      // an old subscription may still be a newly observed dependency.
+      if (_matchedCount <= 8) {
+        for (var i = 0; i < _matchedCount; i++) {
+          if (identical(expected[i], notifier)) return;
+        }
+      } else if (_matchedCount == expected.length &&
+          _notifiers!.contains(notifier)) {
+        return;
       }
       _expectingOrdered = false;
       final captured = _newNotifiers ??= [];
@@ -148,97 +156,6 @@ class _LWatchElement extends ComponentElement
     // Graph-only tracking is not required for widget rebuild subscriptions.
   }
 
-  @override
-  LxReactive resolveReactiveRead(LxReactive reactive) {
-    // Stabilize reads when a getter recreates wrapper reactives every build
-    // but they still represent the same logical source.
-    final single = _singleNotifier;
-    if (_usingSinglePath && single != null) {
-      if (identical(single, reactive)) return reactive;
-      if (!single.isDisposed && single is LxReactive) {
-        final stable = single as LxReactive;
-        if (_isSameLogicalReactive(stable, reactive)) {
-          return stable;
-        }
-      }
-      return reactive;
-    }
-
-    final nots = _notifiers;
-    if (nots == null || nots.isEmpty) return reactive;
-    if (reactive case final LevitReactiveNotifier notifier
-        when nots.contains(notifier)) {
-      return reactive;
-    }
-
-    final key = _logicalKeyOf(reactive);
-    if (key == null) return reactive;
-
-    final candidate = _logicalReactiveIndex?[key];
-    if (candidate == null ||
-        (candidate is LevitReactiveNotifier &&
-            (candidate as LevitReactiveNotifier).isDisposed)) {
-      return reactive;
-    }
-    return candidate;
-  }
-
-  bool _isSameLogicalReactive(LxReactive a, LxReactive b) {
-    if (identical(a, b)) return true;
-    if (a.runtimeType != b.runtimeType) return false;
-    if (a is LevitReactiveNotifier && (a as LevitReactiveNotifier).isDisposed) {
-      return false;
-    }
-    if (b is LevitReactiveNotifier && (b as LevitReactiveNotifier).isDisposed) {
-      return false;
-    }
-
-    // Keep aliasing conservative to avoid cross-wiring unrelated reactives.
-    final ownerA = a.ownerId;
-    final ownerB = b.ownerId;
-    final nameA = a.name;
-    final nameB = b.name;
-
-    if (ownerA == null ||
-        ownerB == null ||
-        ownerA == '?' ||
-        ownerB == '?' ||
-        nameA == null ||
-        nameB == null) {
-      return false;
-    }
-
-    return ownerA == ownerB && nameA == nameB;
-  }
-
-  (Type, String, String)? _logicalKeyOf(LxReactive reactive) {
-    final ownerId = reactive.ownerId;
-    final name = reactive.name;
-    if (ownerId == null || ownerId == '?' || name == null) return null;
-    return (reactive.runtimeType, ownerId, name);
-  }
-
-  void _rebuildLogicalReactiveIndex(Iterable<LevitReactiveNotifier> notifiers) {
-    Map<(Type, String, String), LxReactive?>? next;
-
-    for (final notifier in notifiers) {
-      if (notifier.isDisposed || notifier is! LxReactive) continue;
-      final reactive = notifier as LxReactive;
-      final key = _logicalKeyOf(reactive);
-      if (key == null) continue;
-
-      next ??= <(Type, String, String), LxReactive?>{};
-      final existing = next[key];
-      if (!next.containsKey(key)) {
-        next[key] = reactive;
-      } else if (!identical(existing, notifier)) {
-        next[key] = null;
-      }
-    }
-
-    _logicalReactiveIndex = next;
-  }
-
   void _cleanupAll() {
     if (_usingSinglePath) {
       _singleNotifier?.removeListener(_triggerRebuildCallback);
@@ -254,7 +171,6 @@ class _LWatchElement extends ComponentElement
       nots.clear();
     }
     _orderedNotifiers = null;
-    _logicalReactiveIndex = null;
   }
 
   void _triggerRebuild() {
@@ -292,6 +208,7 @@ class _LWatchElement extends ComponentElement
       }());
     }
 
+    // A failed builder can leave a partial capture from its previous attempt.
     _newNotifiers?.clear();
     _expectingSingle = _usingSinglePath;
     _singleMatched = false;
@@ -337,7 +254,12 @@ class _LWatchElement extends ComponentElement
       }
     }
 
-    _updateSubscriptions(_newNotifiers);
+    try {
+      _updateSubscriptions(_newNotifiers);
+    } finally {
+      _newNotifiers?.clear();
+      _scratchNotifiers?.clear();
+    }
 
     return result;
   }
@@ -372,7 +294,7 @@ class _LWatchElement extends ComponentElement
         }
         _notifiers!.clear();
       }
-      _logicalReactiveIndex = null;
+      _orderedNotifiers = null;
       _singleNotifier = notifier;
       _usingSinglePath = true;
       if (!alreadySubscribed) {
@@ -395,13 +317,13 @@ class _LWatchElement extends ComponentElement
 
     // Scratch set enables dedupe without allocating a new set each build.
     final scratch = _scratchNotifiers ??= Set<LevitReactiveNotifier>.identity();
-    scratch.clear();
-    final ordered = <LevitReactiveNotifier>[];
+    var count = 0;
 
     // Subscribe new dependencies and keep existing ones.
-    for (final n in nextNotifiers) {
+    for (var i = 0; i < nextNotifiers.length; i++) {
+      final n = nextNotifiers[i];
       if (!scratch.add(n)) continue;
-      ordered.add(n);
+      nextNotifiers[count++] = n;
       if (targetNots.add(n)) {
         _addNotifierListener(n);
       }
@@ -416,8 +338,10 @@ class _LWatchElement extends ComponentElement
       });
     }
 
-    _orderedNotifiers = ordered;
-    _rebuildLogicalReactiveIndex(targetNots);
+    // Compact the capture in place and keep the old order as scratch space.
+    nextNotifiers.length = count;
+    _newNotifiers = _orderedNotifiers;
+    _orderedNotifiers = nextNotifiers;
   }
 
   void _runCleanupAll() {

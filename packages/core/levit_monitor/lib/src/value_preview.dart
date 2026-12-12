@@ -18,17 +18,29 @@ bool _usesScalarLayout(LxReactive source, Object? value) =>
     isLevitScalar(value) &&
     (value is! String || value.length <= _Preview.maxText);
 
-String? _displayValue(Object? value, LxReactive source) {
-  if (source.isSensitive) {
-    return LevitMonitorEvent._stringify(value, isSensitive: true);
-  }
+// Display text and structured fields must describe the same traversal, even
+// when a collection or its elements are expensive to inspect.
+_Preview? _sharedPreview(Object? value, LxReactive source) {
+  if (source.isSensitive) return null;
   if (value is LxStatus ||
       value is LxWorkerStat ||
       value is Map ||
       value is Iterable) {
+    return _Preview().capture(value);
+  }
+  return null;
+}
+
+String? _displayValue(Object? value, LxReactive source) =>
+    _formatValue(value, source, _sharedPreview(value, source));
+
+String? _formatValue(Object? value, LxReactive source, _Preview? preview) {
+  if (source.isSensitive) {
+    return LevitMonitorEvent._stringify(value, isSensitive: true);
+  }
+  if (preview != null) {
     // Walk nested values before formatting: status/error objects and nested keys
     // can themselves contain sensitive reactives.
-    final preview = _Preview().capture(value);
     if (value is LxStatus && preview.value is Map) {
       final fields = preview.value as Map;
       final body = switch (value) {
@@ -48,7 +60,11 @@ String? _displayValue(Object? value, LxReactive source) {
   return LevitMonitorEvent._stringify(value);
 }
 
-Map<String, dynamic> _inspectionFields(LxReactive source, Object? value) {
+Map<String, dynamic> _inspectionFields(
+  LxReactive source,
+  Object? value,
+  _Preview? captured,
+) {
   final worker = source is LxWorker ? source : null;
   return {
     if (worker != null) 'workerSourceId': worker.source.id,
@@ -61,14 +77,14 @@ Map<String, dynamic> _inspectionFields(LxReactive source, Object? value) {
             value is Map ||
             value is LxStatus ||
             value is LxWorkerStat))
-      'structuredValue': _Preview().capture(value).toJson(),
+      'structuredValue': (captured ?? _Preview().capture(value)).toJson(),
   };
 }
 
 /// One budget per preview, shared by keys, strings and all descendants.
 final class _Preview {
   static const maxText = LevitEventEnvelope.maxPreviewStringLength;
-  final _active = HashSet<Object>.identity();
+  late final _active = HashSet<Object>.identity();
   int _items = 64;
   int _text = maxText;
   bool truncated = false;

@@ -1,3 +1,11 @@
+## 0.2.0
+
+- Use `levit_scope` 0.2.0 to close failed factory controllers and release
+  their owned and auto-linked resources. A failed lazy singleton lookup can
+  retry through the original key or an alias.
+- Reduce allocations when tracking nested controller initialization and
+  notifying cleanup observers.
+
 ## 0.1.1
 
 - **Breaking for custom implementations** Add the optional named parameter

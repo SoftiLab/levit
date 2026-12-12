@@ -1,8 +1,9 @@
 part of 'dart_core_library.dart';
 
 final class _OwnerInitialization {
-  _OwnerInitialization(this.owner);
+  _OwnerInitialization(this.owner, this.parent);
   final LevitController owner;
+  final _OwnerInitialization? parent;
   bool active = true;
 }
 
@@ -308,17 +309,16 @@ abstract class LevitController extends LevitScopeDisposable
           initial: initial, name: name, isSensitive: isSensitive));
 
   R _runInitialization<R>(R Function() initialize) {
-    final execution = _OwnerInitialization(this);
+    // Share the enclosing initialization chain with nested controllers and
+    // stores. Each async initializer marks only its own node inactive.
+    final execution = _OwnerInitialization(
+      this,
+      Zone.current[_initializationZone] as _OwnerInitialization?,
+    );
     try {
       final result = runZoned(
         initialize,
-        zoneValues: {
-          _initializationZone: [
-            ...?Zone.current[_initializationZone]
-                as List<_OwnerInitialization>?,
-            execution,
-          ],
-        },
+        zoneValues: {_initializationZone: execution},
       );
       if (result is Future) {
         unawaited(
@@ -494,15 +494,15 @@ abstract class LevitController extends LevitScopeDisposable
   @override
   @protected
   void assertCanDispose() {
-    final initializing =
-        Zone.current[_initializationZone] as List<_OwnerInitialization>?;
-    if (initializing?.any(
-          (execution) => execution.active && identical(execution.owner, this),
-        ) ??
-        false) {
-      throw StateError(
-        'Initialization cannot dispose its own owner; request cancellation instead.',
-      );
+    for (var execution =
+            Zone.current[_initializationZone] as _OwnerInitialization?;
+        execution != null;
+        execution = execution.parent) {
+      if (execution.active && identical(execution.owner, this)) {
+        throw StateError(
+          'Initialization cannot dispose its own owner; request cancellation instead.',
+        );
+      }
     }
     final owned = _ownedResourcesStorage;
     if (owned != null) {

@@ -1,3 +1,12 @@
+## 0.2.0
+
+- Skip task event construction when no observers are listening and avoid
+  scheduling queue work when the queue is empty.
+- Prune task history on completion while retaining active executions.
+- Track countdowns by identity and avoid unnecessary work when closing
+  timers and async map entries.
+- Adopt the 0.2.0 controller and scope cleanup behavior for failed setup.
+
 ## 0.1.1
 
 - Sanitize sensitive task identifiers before invoking telemetry emitters. The bridge uses `package:crypto` for keyed tokens that rotate on attachment.

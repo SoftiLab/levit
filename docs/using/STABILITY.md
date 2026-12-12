@@ -1,30 +1,34 @@
 # API Stability
 
-Levit 0.1 is a beta. This page lists which APIs you can build on, which may
+Levit 0.2 is in public beta. This page lists which APIs you can build on, which may
 still change, and how changes are announced.
 
 ## Versioning
 
 Levit packages follow [Dart's semantic versioning for 0.x releases](https://dart.dev/tools/pub/versioning#semantic-versions):
 
-- A patch release, such as `0.1.0` to `0.1.1`, contains fixes and additions
+- A patch release in the `0.2.x` series contains fixes and additions
   only. It does not break code that uses stable APIs.
 - A minor release, such as `0.1.x` to `0.2.0`, can contain breaking changes.
   Each one is listed under **Breaking** in the package's `CHANGELOG.md` with
   migration notes.
 
-Starting with `0.1.1`, all public Levit packages share a version for the next
-few releases. Each package still has its own tag and pub.dev listing. Use a
-caret constraint such as `levit_flutter: ^0.1.1`.
+All public Levit packages share version `0.2.0`. Each package still has its
+own tag and pub.dev listing. Use a caret constraint such as
+`levit_flutter: ^0.2.0` and update your direct Levit dependencies together.
 
 **Compatibility exception in 0.1.1** — Custom implementations of `LevitRef`
 and overrides of the affected `LevitController` helpers must accept the new
 optional `isSensitive` parameter. See the
-[migration notes](../../packages/core/levit_dart_core/CHANGELOG.md#011).
+[0.1.1 upgrade instructions](UPGRADING.md#upgrading-to-levit-011).
 
 ## Stable APIs
 
-These APIs keep their names, signatures and behavior throughout `0.1.x`.
+Levit `0.2.0` changes how `LWatch` treats recreated wrappers.
+See [upgrading to Levit 0.2.0](UPGRADING.md#upgrading-to-levit-020) for the
+owner-managed stream pattern.
+
+These APIs keep their names, signatures and behavior throughout `0.2.x`.
 
 | Area | Entry points |
 | --- | --- |
@@ -46,7 +50,7 @@ while we collect feedback.
 | Utilities | Each kit's `utilities.dart`: `LevitAsyncMap`, `lxAsyncMap`, loops, timers and countdowns | Eviction and freshness options |
 | Middleware | `Levit.addDependencyMiddleware`, `Levit.addStateMiddleware` and the middleware classes | Callback signatures and event payloads |
 | Runtime telemetry | `levit_monitor`, including its event schema and `levit_monitor_protocol.dart` | Event names, payload fields and transport options |
-| Developer tools | `levit_devtools`, `levit_mcp` and their MCP tool names | Tool names, arguments and output fields |
+| Developer tools | `levit_devtools`, `levit_mcp` and their snapshot comparison tools | Tool names, arguments, lifecycle findings and output fields |
 | Analyzer rules | `levit_lints` | New rules can be added in any release. A rule's diagnostics can become stricter in a minor release |
 
 ## Internal APIs

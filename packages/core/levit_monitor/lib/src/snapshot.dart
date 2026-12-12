@@ -76,6 +76,71 @@ class LevitStateSnapshot {
   /// Unmodifiable view of retained [LevitEventEnvelope] history.
   List<LevitEventEnvelope> get events => List.unmodifiable(_eventCache);
 
+  /// Shared inspector query over ordered, redacted [history]. Without
+  /// [sinceSeq] returns the newest matches. With a cursor, returns the first
+  /// [limit] matches strictly after it, in sequence order. [limit] must be
+  /// positive or a [RangeError] is thrown.
+  ///
+  /// A matching batch appears once, intact. Scope progress stores its ID in
+  /// the compact scope record. `nextSinceSeq` is the last returned sequence
+  /// or the supplied cursor on an empty page. `hasMore` means another forward
+  /// page is available. `truncated` describes this query, independent of
+  /// retention losses reported by [droppedHistoryEvents].
+  static Map<String, dynamic> timelinePage(
+    Iterable<LevitEventEnvelope> history, {
+    required int limit,
+    int? sinceSeq,
+    String? category,
+    String? type,
+    int? scopeId,
+    int? reactiveId,
+  }) {
+    if (limit < 1) throw RangeError.value(limit, 'limit');
+    final page = ListQueue<Map<String, dynamic>>();
+    var matched = 0;
+    for (final event in history) {
+      final data = event.data;
+      final seq = data['seq'];
+      if (sinceSeq != null && (seq is! int || seq <= sinceSeq)) continue;
+      if (category != null && data['category'] != category) continue;
+      if (type != null && event.type != type) continue;
+      if (scopeId != null && data['scopeId'] != scopeId) {
+        final scope = data['scope'];
+        if (event.type != 'scope_progress' ||
+            data['version'] != 1 ||
+            scope is! List ||
+            scope.isEmpty ||
+            scope.first != scopeId) {
+          continue;
+        }
+      }
+      if (reactiveId != null &&
+          data['reactiveId']?.toString() != '$reactiveId') {
+        final entries = data['entries'];
+        if (event.type != 'batch' ||
+            entries is! List ||
+            !entries.whereType<Map>().any(
+                (entry) => entry['reactiveId']?.toString() == '$reactiveId')) {
+          continue;
+        }
+      }
+      matched++;
+      if (page.length == limit) {
+        if (sinceSeq != null) continue;
+        page.removeFirst();
+      }
+      page.add(data);
+    }
+    return {
+      'totalMatched': matched,
+      'returned': page.length,
+      'truncated': matched > page.length,
+      'hasMore': sinceSeq != null && matched > page.length,
+      'nextSinceSeq': page.lastOrNull?['seq'] ?? sinceSeq,
+      'events': page.toList(),
+    };
+  }
+
   /// Creates an empty shadow-state snapshot.
   ///
   /// Throws a [RangeError] if [maxEvents] < 0 or any capacity limit < 1.
@@ -249,6 +314,19 @@ class LevitStateSnapshot {
         dependencies.remove(depKey);
       case 'di_instance_create':
         dependencies[depKey]?.status = LevitDependencyStatus.creating;
+      case 'di_instance_init_failed':
+        final dep = dependencies[depKey];
+        if (dep != null) {
+          if (!dep.isLazy && !dep.isFactory) {
+            dependencies.remove(depKey);
+          } else if (data['ownedInstances'] == 0) {
+            dep.status = LevitDependencyStatus.registered;
+            dep.value = null;
+            dep.type = LevitDependencyType.other;
+          } else {
+            dep.status = LevitDependencyStatus.active;
+          }
+        }
       case 'di_instance_init':
         final dep = dependencies[depKey];
         if (dep != null) {
@@ -293,10 +371,11 @@ class LevitStateSnapshot {
         }
       case 'batch':
         final rawEntries = data['entries'] as List;
-        final validated = <Map<String, dynamic>>[
-          for (final item in rawEntries) Map<String, dynamic>.from(item as Map),
-        ];
-        for (final entry in validated) {
+        // The envelope has already frozen every nested map. Check all entry
+        // shapes before applying the first one, without copying their fields.
+        final entries =
+            List<Map<String, dynamic>>.from(rawEntries, growable: false);
+        for (final entry in entries) {
           _applyVariable(entry, 'state_change');
         }
       default:
@@ -402,7 +481,8 @@ class LevitStateSnapshot {
   }
 
   void _applyVariable(Map<String, dynamic> data, String type) {
-    final id = int.parse(data['reactiveId'].toString());
+    final rawId = data['reactiveId'];
+    final id = rawId is int ? rawId : int.parse(rawId.toString());
     if (type == 'reactive_dispose') {
       variables.remove(id);
       return;
@@ -641,6 +721,29 @@ class LevitScopeModel {
 
   /// Initialization and cleanup metadata from the latest progress event.
   Map<String, dynamic> get progress => _progress;
+
+  /// Registrations with in-flight initialization or cleanup, including those
+  /// being removed. Older producers can omit registration progress.
+  Iterable<Map> get pendingRegistrations sync* {
+    final registrations = progress['registrations'];
+    if (registrations is List) {
+      for (final registration in registrations.whereType<Map>()) {
+        final pending = registration['pendingInitializations'];
+        if (pending is int && pending > 0) yield registration;
+      }
+    }
+  }
+
+  /// Total tracked operations on the scope and its registrations. Scope-level
+  /// progress only counts work tracked independently of a registration.
+  int get pendingInitializations {
+    final pending = progress['pendingInitializations'];
+    var total = pending is int ? pending : 0;
+    for (final registration in pendingRegistrations) {
+      total += registration['pendingInitializations'] as int;
+    }
+    return total;
+  }
 
   /// Replaces the scope's progress metadata and invalidates cached wire fields.
   set progress(Map<String, dynamic> value) {

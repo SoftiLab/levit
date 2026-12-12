@@ -5,9 +5,13 @@ import 'package:levit_dart/tasks.dart';
 
 class _RecordingTaskMiddleware extends LevitTaskMiddleware {
   final events = <LevitTaskEvent>[];
+  void Function()? onEvent;
 
   @override
-  void onTaskEvent(LevitTaskEvent event) => events.add(event);
+  void onTaskEvent(LevitTaskEvent event) {
+    events.add(event);
+    onEvent?.call();
+  }
 }
 
 class _ThrowingTaskMiddleware extends LevitTaskMiddleware {
@@ -16,6 +20,44 @@ class _ThrowingTaskMiddleware extends LevitTaskMiddleware {
 }
 
 void main() {
+  test('middleware replacement takes effect on the next task event', () async {
+    final first = _RecordingTaskMiddleware();
+    final replaced = _RecordingTaskMiddleware();
+    final replacement = _RecordingTaskMiddleware();
+    final token = Object();
+    first.onEvent = () => LevitTaskMiddleware.add(replacement, token: token);
+    LevitTaskMiddleware.add(first);
+    LevitTaskMiddleware.add(replaced, token: token);
+    addTearDown(() {
+      LevitTaskMiddleware.remove(first);
+      LevitTaskMiddleware.removeByToken(token);
+    });
+    final engine = LevitTaskEngine(maxConcurrent: 1);
+    addTearDown(engine.dispose);
+    await engine.schedule((_) => 1);
+    expect(replaced.events.single, same(first.events.first));
+    expect(replacement.events, first.events.skip(1).toList());
+  });
+
+  test('terminal history preserves active entries and insertion order', () {
+    for (final limit in [0, 2]) {
+      final tracker = LevitTaskTracker(maxHistory: limit);
+      addTearDown(tracker.dispose);
+      void emit(String id, LevitTaskEventType type) =>
+          tracker.onTaskEvent(LevitTaskEvent(taskId: id, type: type));
+      emit('active', LevitTaskEventType.started);
+      emit('slow', LevitTaskEventType.queued);
+      emit('fast', LevitTaskEventType.finished);
+      emit('error', LevitTaskEventType.failed);
+      emit('active', LevitTaskEventType.progress);
+      emit('slow', LevitTaskEventType.finished);
+      expect(tracker.executions.keys, [
+        'active',
+        if (limit > 0) ...['fast', 'error']
+      ]);
+    }
+  });
+
   test('removing an instance clears its tokens and preserves others', () async {
     final removed = _RecordingTaskMiddleware();
     final retained = _RecordingTaskMiddleware();

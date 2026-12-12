@@ -3,44 +3,124 @@ import 'dart:convert';
 import 'package:dart_mcp/client.dart';
 import 'package:levit_mcp/levit_mcp.dart';
 import 'package:levit_monitor/spi.dart';
-import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
-Map<String, dynamic> _decodeToolJson(CallToolResult result) {
-  expect(result.isError, isNot(true));
-  final text = (result.content.first as TextContent).text;
-  return Map<String, dynamic>.from(jsonDecode(text) as Map);
-}
+import '../fixtures/inspector_events.dart';
+import '../support/inspector_client.dart';
 
 void main() {
   group('LevitMcpProtocolServer tools and resources', () {
     late LevitSessionStore store;
-    late StreamChannelController<String> pipe;
-    late LevitMcpProtocolServer server;
-    late MCPClient client;
     late ServerConnection connection;
 
     setUp(() async {
       store = LevitSessionStore(historyCapacity: 50);
-      pipe = StreamChannelController<String>();
-      server = LevitMcpProtocolServer(pipe.local, store: store);
-      client = MCPClient(Implementation(name: 'test-client', version: '1.0.0'));
-      connection = client.connectServer(pipe.foreign);
-      await connection.initialize(
-        InitializeRequest(
-          protocolVersion: ProtocolVersion.latestSupported,
-          capabilities: client.capabilities,
-          clientInfo: client.implementation,
-        ),
-      );
-      connection.notifyInitialized();
-      await server.initialized;
+      connection = await connectInspector(store);
     });
 
-    tearDown(() async {
-      await client.shutdown();
-      await server.shutdown();
-    });
+    Future<Map<String, dynamic>> query(
+      String name, [
+      Map<String, Object?> args = const {},
+    ]) async => decodeToolJson(
+      await connection.callTool(CallToolRequest(name: name, arguments: args)),
+    );
+
+    test(
+      'pending registration work is visible even when the scope is idle',
+      () async {
+        store.applyEnvelope('field', LevitEventEnvelope(pendingFactory));
+        final result = await query('diagnose_runtime');
+        expect(result['healthy'], isFalse);
+        final finding = result['findings'].single;
+        expect(finding['code'], 'pending_initializations');
+        expect(
+          finding['details']['scopes'].single['registrations'].single['key'],
+          'Editor#default',
+        );
+        store.applyEnvelope('field', LevitEventEnvelope(failedEditor));
+        store.markDisconnected('field');
+        final offline = await query('diagnose_runtime');
+        expect(offline['connected'], isFalse);
+        expect(offline['lastSeq'], 3);
+        final recent = offline['findings'].last;
+        expect(recent['code'], 'recent_errors');
+        expect(recent['details']['recent'], [failedEditorSummary]);
+      },
+    );
+
+    test(
+      'a retained snapshot cannot confirm live health after disconnect',
+      () async {
+        store.openSession('field');
+        store.markDisconnected('field');
+        final result = await query('diagnose_runtime');
+        expect(result['healthy'], isFalse);
+        expect(result['connected'], isFalse);
+        expect(result['findings'], isEmpty);
+      },
+    );
+
+    test(
+      'timeline matches compact scope progress and each whole batch once',
+      () async {
+        for (final row in [pendingFactory, quantityBatch]) {
+          store.applyEnvelope('field', LevitEventEnvelope(row));
+        }
+        Future<List> events(Map<String, Object?> args) async =>
+            (await query('query_timeline', args))['events'] as List;
+        expect(await events({'scopeId': 7, 'type': 'scope_progress'}), [
+          pendingFactory,
+        ]);
+        expect(await events({'scopeId': 8}), isEmpty);
+        expect(await events({'reactiveId': 42, 'category': 'state'}), [
+          quantityBatch,
+        ]);
+        expect(await events({'reactiveId': 43}), [quantityBatch]);
+        expect(await events({'reactiveId': 44}), isEmpty);
+        expect(
+          await events({'reactiveId': 42, 'type': 'state_change'}),
+          isEmpty,
+        );
+      },
+    );
+
+    test(
+      'incremental pages advance through all retained matches in order',
+      () async {
+        for (var seq = 1; seq <= 9; seq++) {
+          store.applyEnvelope(
+            'field',
+            LevitEventEnvelope({
+              'sessionId': 'field',
+              'seq': seq,
+              'type': 'log',
+              'category': seq.isEven ? 'other' : 'log',
+            }),
+          );
+        }
+        Future<Map<String, dynamic>> page([int? cursor]) =>
+            query('query_timeline', {
+              if (cursor != null) 'sinceSeq': cursor,
+              'category': 'log',
+              'limit': 2,
+            });
+        List<int> sequenceNumbers(Map data) =>
+            (data['events'] as List).map((e) => e['seq'] as int).toList();
+        expect(sequenceNumbers(await page()), [7, 9]);
+        final first = await page(0);
+        expect(sequenceNumbers(first), [1, 3]);
+        expect(first['totalMatched'], 5);
+        expect(first['hasMore'], isTrue);
+        final second = await page(first['nextSinceSeq']);
+        expect(sequenceNumbers(second), [5, 7]);
+        final last = await page(second['nextSinceSeq']);
+        expect(sequenceNumbers(last), [9]);
+        expect(last['hasMore'], isFalse);
+        final empty = await page(last['nextSinceSeq']);
+        expect(sequenceNumbers(empty), isEmpty);
+        expect(empty['nextSinceSeq'], 9);
+      },
+    );
 
     test(
       'advertises inspection and local watch tools and reports missing sessions',
@@ -51,6 +131,9 @@ void main() {
           names,
           equals({
             'list_sessions',
+            'capture_baseline',
+            'compare_snapshot',
+            'clear_baseline',
             'inspect_dependencies',
             'create_watch',
             'list_watches',
@@ -60,11 +143,12 @@ void main() {
             'inspect_reactive_graph',
             'query_timeline',
             'inspect_task_tree',
+            'inspect_task_execution',
             'diagnose_runtime',
           }),
         );
 
-        final emptySessions = _decodeToolJson(
+        final emptySessions = decodeToolJson(
           await connection.callTool(CallToolRequest(name: 'list_sessions')),
         );
         expect(emptySessions['total'], 0);
@@ -131,7 +215,7 @@ void main() {
           (offline.content.single as TextContent).text,
           contains('Reconnect'),
         );
-        final list = _decodeToolJson(
+        final list = decodeToolJson(
           await connection.callTool(
             CallToolRequest(
               name: 'list_watches',
@@ -174,7 +258,7 @@ void main() {
               arguments: {if (owner != null) 'ownerPath': owner},
             ),
           );
-          return _decodeToolJson(result)['activeIsolates'] as List<dynamic>;
+          return decodeToolJson(result)['activeIsolates'] as List<dynamic>;
         }
 
         emit(1, 'isolateStarted', 'uploads');
@@ -218,7 +302,7 @@ void main() {
         hydrate('second', 2);
         Future<CallToolResult> call(String name, Map<String, Object?> args) =>
             connection.callTool(CallToolRequest(name: name, arguments: args));
-        final rule = _decodeToolJson(
+        final rule = decodeToolJson(
           await call('create_watch', {
             'sessionId': 'first',
             'reactiveId': 7,
@@ -238,13 +322,13 @@ void main() {
         store.markDisconnected('first');
         hydrate('first', 4);
         store.applyEnvelope('first', delta);
-        final hits = _decodeToolJson(await call('get_watch_hits', lookup));
+        final hits = decodeToolJson(await call('get_watch_hits', lookup));
         expect(hits['hitCount'], 1);
-        final other = _decodeToolJson(
+        final other = decodeToolJson(
           await call('list_watches', {'sessionId': 'second'}),
         );
         expect(other['watches'], isEmpty);
-        final nodes = _decodeToolJson(
+        final nodes = decodeToolJson(
           await call('inspect_dependencies', {
             'sessionId': 'first',
             'query': 'progress',
@@ -252,7 +336,7 @@ void main() {
         );
         expect((nodes['nodes'] as List).single['id'], 'reactive:7');
         expect(
-          _decodeToolJson(await call('remove_watch', lookup))['removed'],
+          decodeToolJson(await call('remove_watch', lookup))['removed'],
           rule['watchId'],
         );
         expect((await call('get_watch_hits', lookup)).isError, true);
@@ -373,7 +457,7 @@ void main() {
         );
 
         // inspect_scope_tree (full tree + subtree + missing subtree)
-        final fullTree = _decodeToolJson(
+        final fullTree = decodeToolJson(
           await connection.callTool(
             CallToolRequest(name: 'inspect_scope_tree'),
           ),
@@ -383,7 +467,7 @@ void main() {
         expect((roots.first as Map)['name'], 'root');
         expect(((roots.first as Map)['children'] as List).length, 1);
 
-        final subTree = _decodeToolJson(
+        final subTree = decodeToolJson(
           await connection.callTool(
             CallToolRequest(
               name: 'inspect_scope_tree',
@@ -402,7 +486,7 @@ void main() {
         expect(missingScope.isError, isTrue);
 
         // inspect_reactive_graph filters & edges
-        final allVars = _decodeToolJson(
+        final allVars = decodeToolJson(
           await connection.callTool(
             CallToolRequest(
               name: 'inspect_reactive_graph',
@@ -414,7 +498,7 @@ void main() {
         expect(allVars['truncated'], isTrue);
         expect((allVars['edges'] as List).first, {'from': 10, 'to': 11});
 
-        final byOwner = _decodeToolJson(
+        final byOwner = decodeToolJson(
           await connection.callTool(
             CallToolRequest(
               name: 'inspect_reactive_graph',
@@ -428,7 +512,7 @@ void main() {
         );
         expect(byOwner['totalMatched'], 1);
 
-        final orphans = _decodeToolJson(
+        final orphans = decodeToolJson(
           await connection.callTool(
             CallToolRequest(
               name: 'inspect_reactive_graph',
@@ -439,7 +523,7 @@ void main() {
         expect(orphans['totalMatched'], 1);
 
         // query_timeline filters + limit slice
-        final timeline = _decodeToolJson(
+        final timeline = decodeToolJson(
           await connection.callTool(
             CallToolRequest(
               name: 'query_timeline',
@@ -455,7 +539,7 @@ void main() {
         );
         expect(timeline['returned'], 1);
 
-        final scopeTimeline = _decodeToolJson(
+        final scopeTimeline = decodeToolJson(
           await connection.callTool(
             CallToolRequest(
               name: 'query_timeline',
@@ -466,7 +550,7 @@ void main() {
         expect(scopeTimeline['returned'], 1);
 
         // inspect_task_tree (all, exact ownerPath, bounded depth, missing owner)
-        final allTasks = _decodeToolJson(
+        final allTasks = decodeToolJson(
           await connection.callTool(
             CallToolRequest(
               name: 'inspect_task_tree',
@@ -477,7 +561,7 @@ void main() {
         expect(allTasks['count'], 1);
         expect(allTasks['activeIsolates'], isNull);
 
-        final ownerTask = _decodeToolJson(
+        final ownerTask = decodeToolJson(
           await connection.callTool(
             CallToolRequest(
               name: 'inspect_task_tree',
@@ -498,7 +582,7 @@ void main() {
         expect(missingTask.isError, isTrue);
 
         // diagnose_runtime flags the dangling unowned reactive
-        final diag = _decodeToolJson(
+        final diag = decodeToolJson(
           await connection.callTool(CallToolRequest(name: 'diagnose_runtime')),
         );
         expect(diag['healthy'], isFalse);

@@ -167,3 +167,23 @@ abstract interface class LevitScopeProgressObserver {
   /// Called whenever a scope's initialization or closing state changes.
   void onScopeProgress(LevitScopeDescription description);
 }
+
+/// Internal, unstable SPI for observing synchronous dependency setup outcomes.
+///
+/// Implement on a [LevitScopeMiddleware] registered with [LevitScope.addMiddleware].
+/// This hook may change in any release.
+///
+/// {@category SPI}
+abstract interface class LevitDependencyInitObserver {
+  /// Receives the instance once both initialization and attachment return, or
+  /// null if either throws synchronously. [ownedFactoryInstances] excludes a
+  /// newly rejected result. Asynchronous work settles separately through the
+  /// registration. Observer exceptions are isolated from the lookup.
+  void onDependencyInitResult(
+    LevitScope scope,
+    String key,
+    LevitDependency info,
+    LevitScopeDisposable? initialized, {
+    required int ownedFactoryInstances,
+  });
+}

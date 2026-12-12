@@ -28,7 +28,7 @@ strictly opt-in.
 
 ```yaml
 dependencies:
-  levit_flutter: ^0.1.1
+  levit_flutter: ^0.2.0
 ```
 
 ```dart
@@ -84,6 +84,15 @@ leaves the tree, and `lxComputed` registers `doubled` for cleanup too. Use
   [MountObserver example](https://github.com/softilab/levit/blob/main/packages/kits/levit_flutter/example/lib/mount_observer.dart).
 
 ## Stable Query Observations
+
+`LWatch` and automatically watched views follow the actual reactive object.
+Keep wrappers in owner fields such as `late final orders = lxStream(() => repo.orders);`.
+Sharing a diagnostic label across controllers has no effect on subscriptions.
+
+The catalog controller in `example/lib/catalog_sync.dart` shares one task ID
+between search and refresh. It advances a revision before debouncing so a
+late response cannot overwrite a newer query, even when the user types the
+same text again.
 
 `LBuilder`, `LSelectorBuilder`, and `LStatusBuilder` observe `LxReadable<T>`.
 Pass a `LevitAsyncMap` entry directly so mounted widgets stay connected across

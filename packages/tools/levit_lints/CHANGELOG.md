@@ -1,3 +1,8 @@
+## 0.2.0
+
+- Align the plugin and installation examples with Levit 0.2.0. The lint
+  rules and minimum SDK requirements are unchanged.
+
 ## 0.1.1
 
 - Align the plugin version and setup examples with the coordinated release. No lint rules changed.

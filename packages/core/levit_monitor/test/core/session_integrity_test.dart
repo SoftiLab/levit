@@ -188,6 +188,29 @@ void main() {
     }
   });
 
+  test('comparison tracks a borrowed listener through real controller teardown',
+      () async {
+    final sink = _Sink();
+    await LevitMonitor.attach(transport: sink);
+    final owner = Levit.put(_Owner.new);
+    final borrowed = owner.own('private-data'.lx, dispose: (_) {});
+    borrowed.ownerId = 'external-registry';
+    borrowed.addListener(() {});
+    final id = LevitMonitor.snapshot?['sessionId'] as String;
+    LevitStateSnapshot read() => LevitStateSnapshot()
+      ..applyEnvelope(LevitEventEnvelope(
+          {'type': 'snapshot', 'state': LevitMonitor.snapshot}));
+    final baseline = LevitSnapshotBaseline.capture(id, read());
+    await Levit.delete<_Owner>();
+    final report = baseline.compare(id, read());
+    expect(report.findings.single.code, 'cleanup_registration_lost');
+    expect(report.toJson().toString(), isNot(contains('private-data')));
+    await borrowed.close();
+    final settled = baseline.compare(id, read());
+    expect(settled.findings, isEmpty);
+    expect(settled.totals['listeners']?['delta'], -1);
+  });
+
   test('assigned ownership cannot move or extend cleanup registration',
       () async {
     final sink = _Sink();

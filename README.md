@@ -115,56 +115,118 @@ class OrderEditorController extends LevitController with LevitTasksMixin {
   late final order = lxStream(() => repo.watchOrder(orderId));
   late final canSave = lxComputed(() => draftNote().trim().isNotEmpty);
 
-  // Ignores double-taps, cancels cooperatively, and drains before close:
-  Future<void> save() => runDrop('save-order', (task) async {
+  Future<void> save() async {
+    try {
+      await runDrop('save-order', (task) async {
         await repo.saveNote(orderId, draftNote(), cancelled: task.cancelled);
       });
+    } on LevitTaskDroppedException {
+      return; // Another tap already started this save.
+    }
+  }
 }
 ```
 
-When the user navigates away, the route's scope signals cancellation to any running `save()`, waits for its cleanup to drain, and then disposes `noteInput`, `order`, `canSave`, and `draftNote` in reverse order.
+A duplicate tap completes with `LevitTaskDroppedException`, which `save` handles locally.
+When the route closes, the scope signals cancellation and waits for the original
+save to finish cleanup before releasing owned resources. The caller can still
+observe cancellation and genuine save errors.
 
 ### 3. Startup reactions and subscriptions with `onInit()`
 
-When a controller needs to wire up side effects, external listeners, or an initial load as soon as its scope creates it, override `onInit()` (always calling `super.onInit()`). Reactive workers created in `onInit()` are auto-linked automatically, while external subscriptions use `own(...)`:
+The [catalog controller](packages/kits/levit_flutter/example/lib/catalog_sync.dart)
+uses one task ID for initial load, search and refresh. Typing invalidates the
+previous request immediately, even during the 300 ms debounce. A revision
+distinguishes separate visits to the same query. Only the current request can
+publish results or clear the loading indicator.
+
+The controller automatically owns the worker created in `onInit()`. It uses
+`own` for the external subscription and `LevitTimeMixin` for the typing timer.
 
 ```dart
 import 'dart:async';
 
-class CatalogSyncController extends LevitController with LevitTasksMixin {
+import 'package:levit_flutter/levit_flutter.dart';
+import 'package:levit_flutter/utilities.dart';
+
+/// A borrowed catalog. A search can finish after cancellation is requested.
+abstract interface class CatalogRepository {
+  /// Changes that may require a fresh read of the current query.
+  Stream<({String label, bool hasUpdates})> get syncEvents;
+
+  /// Returns matching names. Abort the transport on [cancelled] when supported.
+  Future<List<String>> search(String text, {required Future<void> cancelled});
+}
+
+/// The latest query or refresh owns the results, loading state and error.
+class CatalogSyncController extends LevitController
+    with LevitTasksMixin, LevitTimeMixin {
   CatalogSyncController(this.repo);
   final CatalogRepository repo;
 
   final query = ''.lx;
-  final items = <Product>[].lx;
+  final items = <String>[].lx;
   final syncStatus = 'Synced'.lx;
+  final loading = false.lx;
+  final error = LxVar<String?>(null);
+  int _revision = 0;
 
   @override
   void onInit() {
     super.onInit();
-
-    // Auto-linked reactive worker: debounce typing and cancel stale searches.
-    LxWorker.debounce(query, const Duration(milliseconds: 300), (text) async {
-      await runLatest('search', (task) async {
-        items.value = await repo.search(text, cancelled: task.cancelled);
+    LxWorker(query, (text) {
+      final revision = ++_revision;
+      taskEngine.cancel('catalog');
+      debounce('typing', const Duration(milliseconds: 300), () {
+        unawaited(_load(text, revision));
       });
     });
-
-    // External stream subscription: owned explicitly so it cancels on close.
-    own(
-      repo.syncEvents.listen((event) {
-        syncStatus.value = event.label;
-        if (event.hasUpdates) unawaited(refresh());
-      }),
-    );
-
-    // Kick off the initial load when the controller enters its scope.
+    own(repo.syncEvents.listen((event) {
+      if (isClosed) return;
+      syncStatus.value = event.label;
+      if (event.hasUpdates) unawaited(refresh());
+    }));
     unawaited(refresh());
   }
 
-  Future<void> refresh() => runJoin('refresh', (task) async {
-        items.value = await repo.search(query(), cancelled: task.cancelled);
+  /// Immediately refreshes the current query, superseding pending typing.
+  Future<void> refresh() {
+    cancelTimer('typing');
+    return _load(query(), ++_revision);
+  }
+
+  Future<void> _load(String text, int revision) async {
+    bool current() => !isClosed && revision == _revision;
+    if (!current()) return;
+    Levit.batch(() {
+      loading.value = true;
+      error.value = null;
+    });
+    if (!current()) return;
+    List<String>? result;
+    String? failure;
+    try {
+      result = await runLatestOrNull<List<String>>('catalog', (task) async {
+        final List<String> names;
+        try {
+          names = await repo.search(text, cancelled: task.cancelled);
+        } on Exception {
+          task.throwIfCancelled();
+          rethrow;
+        }
+        task.throwIfCancelled();
+        return names;
       });
+    } catch (e) {
+      failure = e.toString();
+    }
+    if (!current()) return;
+    Levit.batch(() {
+      if (result != null) items.value = result;
+      error.value = failure;
+      loading.value = false;
+    });
+  }
 }
 ```
 
@@ -203,6 +265,8 @@ In **[Field Desk](examples/field_desk/README.md)**—an offline-first macOS & We
 ![Levit DevTools Tasks with the photo queue’s group and a running photo execution highlighted](docs/using/images/photo-task.png)
 
 *Levit DevTools showing the live photo task group, progress, and native resize isolate running inside that execution. [Run the Field Desk walkthrough →](examples/field_desk/README.md)*
+
+To check cleanup, capture a baseline before opening the inspection and compare after leaving it. [DevTools Diagnostics](packages/tools/levit_devtools/README.md#compare-a-route-before-and-after-teardown) and the [MCP server](packages/tools/levit_mcp/README.md#compare-lifecycle-observations) show changes in listeners, factory instances, pending work and active isolates.
 
 To try a smaller teardown workflow right away from a clone of this repo:
 
@@ -322,7 +386,8 @@ flowchart LR
 - **[Route Scopes](examples/route_scopes)** & **[Scope Playground](examples/scope_playground)** — Route-bound scopes, route visibility, serialized session replacement, [authenticated GoRouter deep links](examples/route_scopes/lib/academic_deep_link.dart), and [late responses across child switches](examples/scope_playground/lib/session_requests.dart).
 
 **Documentation:**
-- [Getting Started](docs/using/ONBOARDING.md) · [Advanced Recipes](docs/using/ADVANCED.md) · [Migrating from Other Stacks](docs/using/MIGRATING.md) · [API Stability](docs/using/STABILITY.md) · [SDK Compatibility](docs/using/SDK_COMPATIBILITY.md)
+- [Getting Started](docs/using/ONBOARDING.md) · [Advanced Recipes](docs/using/ADVANCED.md) · [Migrating from Other Stacks](docs/using/MIGRATING.md)
+- [Upgrading Levit](docs/using/UPGRADING.md) · [API Stability](docs/using/STABILITY.md) · [SDK Compatibility](docs/using/SDK_COMPATIBILITY.md)
 
 **Benchmarks & stress tests:**
 - Comparative benchmark harness: [`performance/benchmarks/README.md`](performance/benchmarks/README.md) · [`performance/reports/benchmark_report.md`](performance/reports/benchmark_report.md) *(headless debug `flutter_test`)*
@@ -344,7 +409,12 @@ Levit stands on the shoulders of ideas proven across Dart, Flutter, and other ec
 
 ## Beta Status & Contributing
 
-Levit `0.1.1` is in **public beta**. See [API Stability](docs/using/STABILITY.md) for the release policy and the compatibility exception for custom `LevitRef` implementations and `LevitController` overrides.
+Levit `0.2.0` is in **public beta**. Upgrade all direct Levit dependencies
+together. In Flutter, `LWatch` and automatically watched views now follow
+the identity of each reactive object. If a getter creates a new wrapper on
+every read, [move it to the controller](docs/using/UPGRADING.md#upgrading-to-levit-020)
+to preserve its subscription across builds. See [API Stability](docs/using/STABILITY.md)
+for the release policy.
 
 If you try Levit on a feature or side project and hit a rough edge, a confusing error, or a lifecycle case we should handle better, please [open an issue](https://github.com/softilab/levit/issues/new).
 

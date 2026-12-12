@@ -650,7 +650,7 @@ abstract class LevitTaskMiddleware {
   /// Creates a task middleware.
   const LevitTaskMiddleware();
 
-  static final List<LevitTaskMiddleware> _middlewares = [];
+  static List<LevitTaskMiddleware> _middlewares = const [];
   static final Map<Object, LevitTaskMiddleware> _middlewaresByToken = {};
 
   /// Handles one structured task event.
@@ -661,16 +661,25 @@ abstract class LevitTaskMiddleware {
     if (token != null) {
       final previous = _middlewaresByToken[token];
       if (identical(previous, middleware)) return middleware;
-      if (previous != null) _middlewares.remove(previous);
+      if (previous != null) _unregister(previous);
       _middlewaresByToken[token] = middleware;
     }
-    if (!_middlewares.contains(middleware)) _middlewares.add(middleware);
+    if (!_middlewares.contains(middleware)) {
+      _middlewares = [..._middlewares, middleware];
+    }
     return middleware;
+  }
+
+  static bool _unregister(LevitTaskMiddleware middleware) {
+    final index = _middlewares.indexOf(middleware);
+    if (index < 0) return false;
+    _middlewares = List.of(_middlewares)..removeAt(index);
+    return true;
   }
 
   /// Removes [middleware] and any tokens attached to it.
   static bool remove(LevitTaskMiddleware middleware) {
-    final removed = _middlewares.remove(middleware);
+    final removed = _unregister(middleware);
     _middlewaresByToken.removeWhere(
       (_, current) => identical(current, middleware),
     );
@@ -680,7 +689,7 @@ abstract class LevitTaskMiddleware {
   /// Removes the middleware registered for [token].
   static bool removeByToken(Object token) {
     final middleware = _middlewaresByToken.remove(token);
-    return middleware != null && _middlewares.remove(middleware);
+    return middleware != null && _unregister(middleware);
   }
 
   /// Whether [middleware] is registered.
@@ -688,10 +697,9 @@ abstract class LevitTaskMiddleware {
       _middlewares.contains(middleware);
 
   static void _emit(LevitTaskEvent event) {
-    for (final middleware in List<LevitTaskMiddleware>.of(
-      _middlewares,
-      growable: false,
-    )) {
+    // Registration replaces the list, preserving this dispatch even when an
+    // observer removes itself or starts another task synchronously.
+    for (final middleware in _middlewares) {
       try {
         middleware.onTaskEvent(event);
       } catch (_) {
@@ -1071,15 +1079,24 @@ class LevitTaskTracker extends LevitTaskMiddleware implements LevitDisposable {
     executions[event.executionId] = current == null
         ? LevitTaskExecutionSummary.fromEvent(event)
         : current.apply(event);
-    _prune();
+    // Progress, retries and admissions cannot increase terminal history.
+    if (event.phase == LevitTaskPhase.completed) _prune();
   }
 
   void _prune() {
-    final terminalIds = executions.entries
-        .where((entry) => entry.value.phase == LevitTaskPhase.completed)
-        .map((entry) => entry.key)
-        .toList(growable: false);
-    final removeCount = terminalIds.length - maxHistory;
+    final summaries = executions.value;
+    final excess = summaries.length - maxHistory;
+    if (excess <= 0) return;
+    // Retain only possible eviction candidates, in original insertion order.
+    // Finish scanning before notifying listeners through remove().
+    final terminalIds = <String>[];
+    var completed = 0;
+    summaries.forEach((id, summary) {
+      if (summary.phase != LevitTaskPhase.completed) return;
+      if (completed < excess) terminalIds.add(id);
+      completed++;
+    });
+    final removeCount = completed - maxHistory;
     for (var index = 0; index < removeCount; index++) {
       executions.remove(terminalIds[index]);
     }

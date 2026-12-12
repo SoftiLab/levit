@@ -9,6 +9,7 @@ import '../controller/explorer_model.dart';
 import '../controller/inspector_preferences.dart';
 import '../controller/inspector_session_controller.dart';
 import '../controller/timeline_controller.dart';
+import 'comparison_view.dart';
 import 'inspector_widgets.dart';
 
 class DiagnosticsView extends StatelessWidget {
@@ -54,7 +55,9 @@ class DiagnosticsView extends StatelessWidget {
         showDetail: selected != null,
         back: () => diagnostics.selectFinding(null),
         list: const _FindingsListPane(),
-        detail: const _FindingDetailPane(),
+        detail: selected == DiagnosticsController.comparisonSelection
+            ? const ComparisonDetailPane()
+            : const _FindingDetailPane(),
       ),
     );
   }
@@ -72,6 +75,8 @@ class _FindingsListPane extends StatelessWidget {
       padding: panePadding,
       children: [
         Text('Diagnostics', style: Theme.of(context).textTheme.titleLarge),
+        const ComparisonControls(),
+        const Divider(),
         LBuilder<LevitDiagnosticSeverity?>(
           diagnostics.severity,
           (severity) => DropdownButton<String>(
@@ -105,7 +110,10 @@ class _FindingsListPane extends StatelessWidget {
         ),
         LWatch(() {
           final findings = diagnostics.filteredFindings;
-          final current = diagnostics.selectedFinding;
+          final current = diagnostics.findingSelection() ==
+                  DiagnosticsController.comparisonSelection
+              ? null
+              : diagnostics.selectedFinding;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

@@ -1,4 +1,4 @@
-# Scopes, Dependency Injection & Stores (Levit 0.1.1)
+# Scopes, Dependency Injection & Stores (Levit 0.2.0)
 
 ## Scope Registration & Resolution
 
@@ -25,6 +25,8 @@ final maybeAuth = context.levit.findOrNull<AuthService>();
 - **Scope lookup order:** Current scope first, then ancestors. A child scope borrows ancestor instances and never disposes them.
 - **`permanent: true`:** Survives a regular `reset()`, but `scope.dispose()` always force-clears all owned registrations.
 - **Factories (`isFactory: true`):** Non-permanent by default. Disposable factory instances are owned by the registering scope; release early with `await scope.releaseFactoryInstance(instance)`.
+- **Failed factory setup.** A synchronous hook failure starts cleanup of the failed result and preserves the lookup error. Outside the failed result's drain and close callbacks, await `scope.waitForInitialization()` on the registering scope for settlement. Await removal for cleanup failures. Waiting on the same registration or scope inside those callbacks fails with `StateError`.
+- **Failed singleton setup.** Retry a lazy binding through its key or an alias to build a fresh instance. Register an eager binding and its aliases again after a failed `put`.
 - **Replacement:** Always `await scope.delete<T>()` before re-registering an already-instantiated key.
 - **Optional lookup:** `findOrNull<T>()` returns `null` only when absent; construction/type errors propagate.
 - **External async init:** Wrap external setup in `scope.runInitialization(() async { ... })` so disposal waits cleanly and self-disposal is prevented.

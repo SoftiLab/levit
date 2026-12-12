@@ -232,16 +232,7 @@ void main() {
             '${relay.wsUri}?appId=demo&token=pin-secret',
           );
           try {
-            final acks = <Map<String, dynamic>>[];
-            final closed = Completer<void>();
-            final sub = ws.listen(
-              (msg) => acks.add(
-                Map<String, dynamic>.from(jsonDecode(msg as String) as Map),
-              ),
-              onDone: () {
-                if (!closed.isCompleted) closed.complete();
-              },
-            );
+            final responses = StreamIterator<dynamic>(ws);
 
             ws.add(
               jsonEncode({
@@ -254,8 +245,8 @@ void main() {
                 'scopeName': 'root',
               }),
             );
-            await Future<void>.delayed(const Duration(milliseconds: 50));
-            expect(acks, isNotEmpty);
+            expect(await responses.moveNext(), isTrue);
+            expect(jsonDecode(responses.current as String)['ack'], 1);
             expect(store['session-a'], isNotNull);
 
             // Attempting to switch sessionId on the same socket is rejected.
@@ -270,10 +261,10 @@ void main() {
                 'scopeName': 'hijack',
               }),
             );
-            await closed.future.timeout(const Duration(seconds: 3));
+            expect(await responses.moveNext(), isFalse);
             expect(ws.closeCode, WebSocketStatus.policyViolation);
             expect(store['session-b'], isNull);
-            await sub.cancel();
+            await responses.cancel();
           } finally {
             await ws.close();
           }

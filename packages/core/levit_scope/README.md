@@ -28,7 +28,7 @@ Reactive state lives in `levit_reactive`; Flutter bindings live in
 
 ```yaml
 dependencies:
-  levit_scope: ^0.1.1
+  levit_scope: ^0.2.0
 ```
 
 ```dart
@@ -106,11 +106,25 @@ assert(identical(scope.find<Reader>(), scope.find<Writer>()));
 - **Aliases:** Local, non-owning, and singleton-only. Deleting an alias leaves
   the canonical instance alive; deleting the canonical registration removes its
   aliases and disposes the instance once.
+- **Failed singleton setup.** If `onInit` or `didAttachToScope` throws, a lazy
+  registration keeps its builder and aliases. The next lookup builds a fresh
+  instance even if the hook read the rejected instance through an alias.
+  A failed `put` removes the registration and all its aliases before notifying
+  deletion observers. The caller receives the hook error. Alias observer
+  failures are reported when the scope is disposed.
 - **Factory ownership (`isFactory: true`):** Disposable factory results belong
   to the registering scope (even when resolved through a child scope) and close
   in reverse creation order on removal or disposal. Factories are not implicitly
   permanent—pass `permanent: true` to survive non-forced `reset`, and await
   `releaseFactoryInstance(instance)` for early release.
+- **Failed factory setup.** If `onInit` or `didAttachToScope` throws synchronously,
+  the lookup reports the original error immediately. The registering scope
+  cancels, drains and closes the new instance once. The factory remains
+  available for retry. Await `scope.waitForInitialization()` to wait for cleanup.
+  Await removal through `delete`, `reset` or `dispose` to observe cleanup failures.
+  Make these calls from outside the rollback. The failed instance's drain and
+  close callbacks get a `StateError` if they try to wait for their own
+  registration or scope. A synchronous `requestCancel()` can still start deletion.
 
 ## Overrides, Middleware & Inspection
 
@@ -126,6 +140,9 @@ assert(identical(scope.find<Reader>(), scope.find<Writer>()));
   without exposing dependency values or raw tags. Implement
   `LevitScopeProgressObserver` (imported from `package:levit_scope/spi.dart`)
   to receive progress notifications during initialization and cleanup.
+  Middleware can also implement `LevitDependencyInitObserver` from the same
+  internal SPI to distinguish successful attachment from synchronous setup
+  failure. Async initialization settles separately.
 - **Middleware (token-based):** Use one stable token per concern for idempotent
   updates and explicit teardown:
 

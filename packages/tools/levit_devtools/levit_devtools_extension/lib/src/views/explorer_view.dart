@@ -401,9 +401,9 @@ class _ObjectDetail extends StatelessWidget {
                         'Lifecycle': scope.progress['isClosing'] == true
                             ? 'Closing'
                             : 'Active',
-                        'Pending initializations':
-                            scope.progress['pendingInitializations'] ??
-                                'Unavailable',
+                        'Pending initializations': scope.progress.isEmpty
+                            ? 'Unavailable'
+                            : scope.pendingInitializations,
                         'Registrations': owned
                             .where(
                               (o) =>
@@ -412,6 +412,11 @@ class _ObjectDetail extends StatelessWidget {
                             .length,
                       },
                       if (registration != null || meta != null) ...{
+                        if (meta?['pendingInitializations'] != null)
+                          'Pending initializations':
+                              meta?['pendingInitializations'],
+                        if (meta?['ownedInstances'] != null)
+                          'Owned instances': meta?['ownedInstances'],
                         'Registration': registration?.status.name ??
                             (meta?['isInstantiated'] == true
                                 ? 'active'

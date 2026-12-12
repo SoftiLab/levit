@@ -152,6 +152,12 @@ Invalidate the revision on logout too if the controller survives logout.
 hold the second A open while the first A succeeds or fails, then deliver B
 after the new A. They also check that a current failure is visible.
 
+The same rule applies to [debounced catalog searches](../../packages/kits/levit_flutter/example/lib/catalog_sync.dart).
+Advance the revision and cancel the old read when the query changes, before
+the debounce starts. An immediate refresh cancels the typing timer and uses
+the same task ID. Check the revision again before publishing results, errors
+or loading state.
+
 ---
 
 ## 2. Caching Queries, Refreshing Data, and Reconnecting Streams
@@ -610,6 +616,11 @@ Future<void> main() async {
   `LevitTaskMetadata(sensitive: true)`. Reattach the bridge after a user
   change to rotate its opaque task IDs. In inspectors, `cleanupOwnerId`
   records direct registration separately from `ownerId` attribution.
+  To investigate a retry, choose a session from `list_sessions`, find the
+  run in `inspect_task_tree` and pass its `executionId` to
+  [`inspect_task_execution`](../../packages/tools/levit_mcp/README.md#following-one-task-execution).
+  Its transitions can still be available after unrelated log traffic
+  has pushed them out of the general timeline.
 - **Web vs. IO imports:** `package:levit_monitor/levit_monitor.dart` works on
   all platforms including Web; import `package:levit_monitor/levit_monitor_io.dart`
   for `LevitFileTransport`.
@@ -622,8 +633,13 @@ Future<void> main() async {
     `LxWorker` fields, discarded Levit futures, global `Levit.find` inside
     widgets, redundant outer `LWatch`, and unscoped raw overlays.
   - [levit_mcp](../../packages/tools/levit_mcp) — app-read-only MCP server over
-    authenticated loopback WebSockets for live runtime inspection (and
-    inspector-local conditional watches) by AI agents.
+    authenticated loopback WebSockets for live runtime inspection, local
+    conditional watches and snapshot comparisons by AI agents.
+- **Check a route lifetime.** In DevTools **Diagnostics**, capture a baseline
+  before entering the route. Compare after leaving and awaiting cleanup.
+  Repeat to check whether the same reactive keeps gaining listeners or a
+  factory retains more instances. The [MCP workflow](../../packages/tools/levit_mcp/README.md#compare-lifecycle-observations)
+  returns the same lifecycle findings and suggests follow-up queries.
 - **Storage boundary:** Persistence codecs, storage adapters, and persistent
   task caches are intentionally kept outside core runtime dependencies. See
   [examples/field_desk](../../examples/field_desk) for a complete offline-first
@@ -635,6 +651,7 @@ Future<void> main() async {
 
 - [Getting Started](ONBOARDING.md)
 - [Migrating to Levit](MIGRATING.md)
+- [Upgrading Levit](UPGRADING.md)
 - [API Stability](STABILITY.md)
 - [SDK Compatibility](SDK_COMPATIBILITY.md)
 - API Reference: [`levit_flutter`](https://pub.dev/documentation/levit_flutter/latest/) · [`levit`](https://pub.dev/documentation/levit/latest/)

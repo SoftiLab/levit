@@ -1,4 +1,4 @@
-# Reactive State & Flutter Bindings (Levit 0.1.1)
+# Reactive State & Flutter Bindings (Levit 0.2.0)
 
 ## Core Reactive Primitives
 
@@ -35,7 +35,7 @@ final active = Levit.isBatching;
 
 ## Flutter Reactive Widgets
 
-- **`LWatch(() => Widget)`**: Implicitly tracks every reactive read inside its callback. Use for tight, localized rebuilds.
+- **`LWatch(() => Widget)`** tracks reads by object identity. Keep wrappers on the owner with `late final count = lxStream(() => repo.counts);`. Names and owner IDs are for diagnostics.
 - **`LView` / `LScopedView` (`autoWatch`)**: Defaults to `autoWatch: true`. For small screens, read reactives directly in `buildView` and omit outer `LWatch`. For large screens, set `autoWatch: false` and place focused `LWatch` widgets around dynamic leaves.
 - **`LBuilder` / `LSelectorBuilder`**: Explicit or selector-based rebuild boundaries.
 - **`LStatusBuilder<T>`**: Renders `LxStatus<T>` (`LxIdle`, `LxWaiting`, `LxSuccess`, `LxError`):

@@ -1,3 +1,11 @@
+## 0.2.0
+
+- **Breaking** `LWatch` and automatically watched views track sources by identity. Keep stream wrappers in a `late final` field initialized with `lxStream` to preserve their subscriptions across builds.
+- Keep existing lifecycle observers attached during repeated initialization.
+- Release owned controller resources after failed factory setup and retry
+  failed lazy singletons through their aliases.
+- Add a tested catalog example coordinating initial load, search and refresh.
+
 ## 0.1.1
 
 - Require levit_dart and levit_flutter_core ^0.1.1 for the coordinated runtime update.

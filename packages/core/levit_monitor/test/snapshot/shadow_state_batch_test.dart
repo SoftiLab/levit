@@ -3,6 +3,22 @@ import 'package:test/test.dart';
 import 'package:levit_monitor/spi.dart';
 
 void main() {
+  test('a malformed batch entry rejects the batch before applying any map', () {
+    final state = LevitStateSnapshot(maxEvents: 4);
+    final batch = LevitEventEnvelope({
+      'type': 'batch',
+      'seq': 5,
+      'entries': [
+        {'reactiveId': 1, 'newValue': 'updated'},
+        'invalid',
+      ],
+    });
+    expect(() => state.applyEnvelope(batch), throwsA(isA<TypeError>()));
+    expect(state.variables, isEmpty);
+    expect(state.events, isEmpty);
+    expect(state.lastSeq, -1);
+  });
+
   test('LevitStateSnapshot should handle LevitReactiveBatchEvent', () {
     final state = LevitStateSnapshot();
     final sid = 'test-session';

@@ -1,3 +1,11 @@
+## 0.2.0
+
+- **Breaking** `LWatch` and views with `autoWatch` follow reactive object
+  identity. Switching controllers now detaches the previous source even if
+  both fields have the same label and owner ID. Move wrappers created by
+  getters to a controller field such as
+  `late final count = lxStream(() => repository.counts);` to preserve subscriptions.
+
 ## 0.1.1
 
 - Require levit_dart_core ^0.1.1 for the updated controller and store helpers.

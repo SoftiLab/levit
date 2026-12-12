@@ -824,11 +824,14 @@ final class LevitAsyncMap<K, T>
     _removeInactive(key);
     final closing = item._resource.close();
     final pending = item._refresh;
-    final operation = Future.wait([
-      closing,
-      if (pending != null)
-        pending.then<void>((_) {}, onError: (Object _, StackTrace __) {}),
-    ]);
+    // An idle entry has only its close future to await. Keep refresh errors
+    // separate from cleanup failures when a refresh is still in flight.
+    final operation = pending == null
+        ? closing
+        : Future.wait([
+            closing,
+            pending.then<void>((_) {}, onError: (Object _, StackTrace __) {}),
+          ]).then<void>((_) {});
     late final Future<void> tracked;
     tracked = operation.then<void>(
       (_) {},
@@ -842,7 +845,7 @@ final class LevitAsyncMap<K, T>
     ).whenComplete(() => _retiring.remove(tracked));
     _retiring.add(tracked);
     _entries.remove(key);
-    return operation.then<void>((_) {});
+    return operation;
   }
 
   /// Throws a [StateError] if called from inside an active loader task owned by
@@ -925,7 +928,9 @@ final class LevitAsyncMap<K, T>
       }
 
       await attempt(this, drain);
-      for (final key in keys.toList().reversed) {
+      final retained =
+          Lx.untracked(() => _entries.value.keys.toList(growable: false));
+      for (final key in retained.reversed) {
         final item = peek(key)!;
         // Retirement records its own failures, including background eviction.
         await _retire(

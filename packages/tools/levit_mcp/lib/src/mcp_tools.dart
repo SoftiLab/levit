@@ -9,15 +9,26 @@ import 'package:levit_monitor/spi.dart';
 import 'diagnostics.dart';
 import 'session_store.dart';
 
+part 'task_investigation.dart';
+
 /// MCP protocol server exposing app-read-only Levit runtime inspection tools,
 /// inspector-local conditional watches, and session snapshot resources over a
 /// [StreamChannel].
 ///
-/// Inspection tools never mutate the monitored application. Watch management
-/// tools (`create_watch`, `remove_watch`) mutate only in-memory watch entries
-/// retained inside this MCP server process.
+/// Inspection tools never mutate the monitored application. Watch and baseline
+/// management affect only the in-memory session store.
 ///
-/// Exposes these runtime queries plus inspector-local watches:
+/// Successful calls provide the same JSON object as structured content and
+/// text. Session-scoped results include `sessionId`, `connected` and `lastSeq`.
+/// A disconnected session describes retained observations only.
+///
+/// Exposes these runtime queries and inspector-local operations:
+/// - `capture_baseline`: Freeze one connected session's lifecycle metadata.
+///   Fails if already captured. Session eviction or a cursor rewind clears it.
+/// - `compare_snapshot`: Compare with the retained observation without advancing
+///   the baseline. Returns totals, changes, lifecycle leads and read-only
+///   `nextQueries`. Sample limit per group defaults to 10 (1–50). Requires a baseline.
+/// - `clear_baseline`: Release local metadata. Returns `cleared: false` if absent.
 /// - `inspect_dependencies`: Search or navigate current one-hop relationships.
 /// - `create_watch`, `list_watches`, `get_watch_hits`, `remove_watch`: Manage
 ///   instance-bound scalar comparisons in the inspector.
@@ -25,13 +36,20 @@ import 'session_store.dart';
 /// - `inspect_scope_tree`: Live DI scope hierarchy, registrations, and cleanup
 ///   state (disconnected or cyclic parent chains are surfaced as fallback roots
 ///   without infinite recursion).
-/// - `inspect_reactive_graph`: Redacted reactive variables, `LxComputed`
-///   dependency edges, and listener counts.
-/// - `query_timeline`: Filtered bounded event history with drop accounting.
-/// - `inspect_task_tree`: Confirmed active offloads and task group trees
-///   (trees are depth-capped by [maxTaskTreeDepth]).
-/// - `diagnose_runtime`: Deterministic anomaly report via
-///   [LevitRuntimeDiagnostics.analyze].
+/// - `inspect_reactive_graph`: Redacted variables, dependency edges and listener
+///   counts. Use `reactiveId` to inspect a single instance.
+/// - `query_timeline`: Bounded history after `sinceSeq` through `untilSeq`
+///   (inclusive) with drop accounting. Both bounds are optional.
+/// - `inspect_task_tree`: Confirmed active offloads, group trees (depth-capped
+///   by [maxTaskTreeDepth]) and newest execution summaries. Use `beforeSeq`
+///   for older summaries (default 20, maximum 100 per call).
+/// - `inspect_task_execution`: One exact `executionId` from retained transitions
+///   and active isolate starts. Event pages default to the latest 50 (maximum
+///   200). Pass `sinceSeq` for forward pages. Missing executions return an
+///   error. Reading an execution never changes retention.
+/// - `diagnose_runtime`: Deterministic report via [LevitRuntimeDiagnostics.analyze].
+///   `nextQueries` suggests at most one read-only tool call per finding with
+///   a concrete scope, reactive or error sequence. Calls are never run automatically.
 ///
 /// Also exposes two MCP resources:
 /// - `levit://sessions`: JSON list of session summaries.
@@ -61,20 +79,22 @@ final class LevitMcpProtocolServer extends MCPServer
   /// - [maxTaskTreeDepth]: Maximum recursion depth returned by
   ///   `inspect_task_tree` (defaults to `16`; throws [RangeError] if `< 1`).
   /// - [version]: Server implementation version advertised during the MCP
-  ///   handshake (defaults to `'0.1.1'`).
+  ///   handshake (defaults to `'0.2.0'`).
   LevitMcpProtocolServer(
     super.channel, {
     required this.store,
     this.maxTaskTreeDepth = 16,
-    String version = '0.1.1',
+    String version = '0.2.0',
   }) : super.fromStreamChannel(
          implementation: Implementation(name: 'levit_mcp', version: version),
          instructions:
-             'Live runtime inspector for Levit Dart/Flutter apps (app-read-only; '
-             'watches are inspector-local). Start with list_sessions, then use '
-             'inspect_scope_tree, inspect_reactive_graph, inspect_dependencies, '
-             'query_timeline, inspect_task_tree, diagnose_runtime, or '
-             'create_watch/list_watches/get_watch_hits/remove_watch.',
+             'Start with list_sessions. Pin sessionId and check connected before '
+             'treating findings as live. Use diagnose_runtime for triage, '
+             'inspect_dependencies for graph links, or inspect_task_tree then '
+             'inspect_task_execution for a specific run. Bound query_timeline '
+             'with sequence numbers. Use capture_baseline before a lifecycle, '
+             'compare_snapshot after teardown, then clear_baseline. Watches '
+             'and baselines affect only this inspector.',
        ) {
     if (maxTaskTreeDepth < 1) {
       throw RangeError.value(maxTaskTreeDepth, 'maxTaskTreeDepth');
@@ -140,6 +160,9 @@ final class LevitMcpProtocolServer extends MCPServer
             'ownerId': Schema.string(
               description: 'Filter to reactives matching exact ownerId.',
             ),
+            'reactiveId': Schema.int(
+              description: 'Exact live instance ID, even when names repeat.',
+            ),
             'scopeId': Schema.int(
               description: 'Filter to reactives owned by a specific scope ID.',
             ),
@@ -185,19 +208,13 @@ final class LevitMcpProtocolServer extends MCPServer
                   'Exact event type filter (e.g. state_change, scope_create).',
             ),
             'scopeId': Schema.int(
-              description: 'Filter events matching data.scopeId.',
+              description: 'Match scope IDs, including compact scope progress.',
             ),
             'reactiveId': Schema.int(
-              description: 'Filter events matching data.reactiveId.',
+              description:
+                  'Match reactive IDs, including whole batches containing a matching entry.',
             ),
-            'sinceSeq': Schema.int(
-              description: 'Return only events with seq > sinceSeq.',
-            ),
-            'limit': Schema.int(
-              description: 'Maximum events returned (default: 50, max: 200).',
-              minimum: 1,
-              maximum: 200,
-            ),
+            ..._eventPageInputs,
           },
         ),
         annotations: annotations,
@@ -209,8 +226,8 @@ final class LevitMcpProtocolServer extends MCPServer
       Tool(
         name: 'inspect_task_tree',
         description:
-            'Inspect task group trees and confirmed active isolate steps. '
-            'Use query_timeline for step outcomes and durations.',
+            'Find recent execution IDs, group trees and active isolate steps. '
+            'Pass an executionId to inspect_task_execution for attempts and outcomes.',
         inputSchema: Schema.object(
           properties: {
             'sessionId': Schema.string(
@@ -219,6 +236,18 @@ final class LevitMcpProtocolServer extends MCPServer
             ),
             'ownerPath': Schema.string(
               description: 'Optional exact ownerPath filter.',
+            ),
+            'taskId': Schema.string(
+              description: 'Exact task ID filter for execution summaries only.',
+            ),
+            'limit': Schema.int(
+              description: 'Maximum execution summaries (default 20).',
+              minimum: 1,
+              maximum: 100,
+            ),
+            'beforeSeq': Schema.int(
+              description:
+                  'Older summaries ending before this sequence. Use nextBeforeSeq.',
             ),
             'maxDepth': Schema.int(
               description:
@@ -241,7 +270,9 @@ final class LevitMcpProtocolServer extends MCPServer
         description:
             'Run deterministic runtime diagnostics on a Levit session to flag '
             'unowned reactives, closing scopes, pending initializations, high '
-            'listener counts, recent errors, and dropped telemetry.',
+            'listener counts, recent errors, and dropped telemetry. '
+            'Follow a finding with its session-scoped nextQueries entry. '
+            'A disconnected session cannot confirm live health.',
         inputSchema: Schema.object(
           properties: {
             'sessionId': Schema.string(
@@ -287,7 +318,8 @@ final class LevitMcpProtocolServer extends MCPServer
             ..._readOnlyAnnotations,
             if (mutating) 'readOnlyHint': false,
             if (mutating) 'idempotentHint': false,
-            if (name == 'remove_watch') 'destructiveHint': true,
+            if (name == 'remove_watch' || name == 'clear_baseline')
+              'destructiveHint': true,
           }),
         ),
         (request) {
@@ -298,10 +330,7 @@ final class LevitMcpProtocolServer extends MCPServer
             );
             final session = resolved.session;
             if (session == null) return _errorResult(resolved.error!);
-            return _jsonResult({
-              'sessionId': session.sessionId,
-              ...run(session, args),
-            });
+            return _sessionResult(session, run(session, args));
           } on StateError catch (e) {
             return _errorResult(e.message);
           } on FormatException catch (e) {
@@ -312,6 +341,65 @@ final class LevitMcpProtocolServer extends MCPServer
     }
 
     register(
+      'capture_baseline',
+      'Capture lifecycle metadata before reproducing an issue. Requires a connected '
+          'session without an existing baseline. No application values are copied.',
+      {},
+      [],
+      (s, a) {
+        final baseline = s.captureBaseline();
+        return {'baselineSeq': baseline.lastSeq, 'counts': baseline.counts};
+      },
+      mutating: true,
+    );
+    register(
+      'compare_snapshot',
+      'Compare the retained snapshot with capture_baseline. Inspect changes and '
+          'lifecycle findings after teardown. Disconnected results are historical. '
+          'Repeated comparisons keep the same baseline.',
+      {
+        'limit': Schema.int(
+          minimum: 1,
+          maximum: 50,
+          description: 'Samples per change group or finding. Defaults to 10.',
+        ),
+      },
+      [],
+      (s, a) {
+        final report = s.compareSnapshot(_optionalInt(a, 'limit') ?? 10);
+        return {
+          ...report.toJson(),
+          'nextQueries': [
+            for (final finding in report.findings)
+              if (_nextQuery(s.sessionId, finding) case final query?) query,
+          ],
+        };
+      },
+    );
+    register(
+      'clear_baseline',
+      'Release this session’s local comparison baseline. Safe to repeat.',
+      {},
+      [],
+      (s, a) => {'cleared': s.clearBaseline()},
+      mutating: true,
+    );
+    register(
+      'inspect_task_execution',
+      'Inspect one retained run by executionId, including retries, progress, cancellation '
+          'and isolate steps. Task history survives ordinary timeline eviction.',
+      {
+        'executionId': Schema.string(
+          description:
+              'Exact executionId from inspect_task_tree in this session.',
+          minLength: 1,
+        ),
+        ..._eventPageInputs,
+      },
+      ['executionId'],
+      (s, a) => _TaskExecutions(s.snapshot).inspect(a),
+    );
+    register(
       'inspect_dependencies',
       'Search live nodes or follow one hop in either direction from an anchor ID.',
       {
@@ -320,11 +408,15 @@ final class LevitMcpProtocolServer extends MCPServer
         'limit': Schema.int(minimum: 1, maximum: 500),
       },
       [],
-      (s, a) => s.snapshot.inspectDependencies(
-        anchor: _optionalString(a, 'anchor'),
-        query: _optionalString(a, 'query') ?? '',
-        limit: (_optionalInt(a, 'limit') ?? 100).clamp(1, 500),
-      ),
+      (s, a) {
+        final limit = (_optionalInt(a, 'limit') ?? 100).clamp(1, 500);
+        final result = s.snapshot.inspectDependencies(
+          anchor: _optionalString(a, 'anchor'),
+          query: _optionalString(a, 'query') ?? '',
+          limit: limit,
+        );
+        return {...result, 'truncated': result['total'] > limit};
+      },
     );
     register(
       'create_watch',
@@ -513,8 +605,7 @@ final class LevitMcpProtocolServer extends MCPServer
           'Scope $rootScopeId not found in session "${session.sessionId}".',
         );
       }
-      return _jsonResult({
-        'sessionId': session.sessionId,
+      return _sessionResult(session, {
         'roots': [buildNode(root, <int>{})],
       });
     }
@@ -530,8 +621,7 @@ final class LevitMcpProtocolServer extends MCPServer
       }
     }
 
-    return _jsonResult({
-      'sessionId': session.sessionId,
+    return _sessionResult(session, {
       'scopeCount': snapshot.scopes.length,
       'roots': roots,
     });
@@ -546,6 +636,7 @@ final class LevitMcpProtocolServer extends MCPServer
     }
     final session = resolved.session!;
     final snapshot = session.snapshot;
+    final reactiveId = _optionalInt(args, 'reactiveId');
     final ownerId = _optionalString(args, 'ownerId');
     final scopeId = _optionalInt(args, 'scopeId');
     final nameContains = _optionalString(args, 'nameContains')?.toLowerCase();
@@ -554,6 +645,7 @@ final class LevitMcpProtocolServer extends MCPServer
 
     final matched = <LevitReactiveModel>[];
     for (final variable in snapshot.variables.values) {
+      if (reactiveId != null && variable.id != reactiveId) continue;
       if (ownerId != null && variable.ownerId != ownerId) continue;
       if (scopeId != null && variable.scopeId != scopeId) continue;
       if (nameContains != null &&
@@ -577,8 +669,7 @@ final class LevitMcpProtocolServer extends MCPServer
       }
     }
 
-    return _jsonResult({
-      'sessionId': session.sessionId,
+    return _sessionResult(session, {
       'totalMatched': matched.length,
       'truncated': matched.length > sliced.length,
       'droppedVariables': snapshot.droppedVariables,
@@ -601,36 +692,18 @@ final class LevitMcpProtocolServer extends MCPServer
       final type = _optionalString(args, 'type');
       final scopeId = _optionalInt(args, 'scopeId');
       final reactiveId = _optionalInt(args, 'reactiveId');
-      final sinceSeq = _optionalInt(args, 'sinceSeq');
-      final limit = (_optionalInt(args, 'limit') ?? 50).clamp(1, 200);
-
-      final filtered = <Map<String, dynamic>>[];
-      for (final envelope in snapshot.events) {
-        final data = envelope.data;
-        if (category != null && data['category'] != category) continue;
-        if (type != null && envelope.type != type) continue;
-        if (scopeId != null && data['scopeId'] != scopeId) continue;
-        if (reactiveId != null &&
-            data['reactiveId']?.toString() != '$reactiveId') {
-          continue;
-        }
-        final seq = data['seq'];
-        if (sinceSeq != null && (seq is! int || seq <= sinceSeq)) {
-          continue;
-        }
-        filtered.add(data);
-      }
-
-      final start = filtered.length > limit ? filtered.length - limit : 0;
-      final slice = filtered.sublist(start);
-
-      return _jsonResult({
-        'sessionId': session.sessionId,
-        'totalMatched': filtered.length,
-        'returned': slice.length,
+      return _sessionResult(session, {
         'historyComplete': false,
         'droppedHistoryEvents': snapshot.droppedHistoryEvents,
-        'events': slice,
+        ...LevitStateSnapshot.timelinePage(
+          _through(snapshot.events, args),
+          limit: (_optionalInt(args, 'limit') ?? 50).clamp(1, 200),
+          sinceSeq: _optionalInt(args, 'sinceSeq'),
+          category: category,
+          type: type,
+          scopeId: scopeId,
+          reactiveId: reactiveId,
+        ),
       });
     },
   );
@@ -651,6 +724,7 @@ final class LevitMcpProtocolServer extends MCPServer
 
     final snapshot = session.snapshot;
     final trees = snapshot.taskTrees;
+    final executions = _TaskExecutions(snapshot);
     final workers =
         snapshot.activeIsolates.values
             .map((e) => e.data['attributes'])
@@ -660,18 +734,12 @@ final class LevitMcpProtocolServer extends MCPServer
     if (ownerPath != null &&
         !trees.containsKey(ownerPath) &&
         workers.isEmpty &&
-        !snapshot.events.any(
-          (e) =>
-              e.data['namespace'] == 'levit.tasks' &&
-              e.data['attributes'] is Map &&
-              e.data['attributes']['ownerPath'] == ownerPath,
-        )) {
+        !executions.hasOwner(ownerPath)) {
       return _errorResult(
         'Task tree for "$ownerPath" not found in session "${session.sessionId}".',
       );
     }
-    return _jsonResult({
-      'sessionId': session.sessionId,
+    return _sessionResult(session, {
       if (ownerPath == null) 'count': trees.length,
       'taskTrees': {
         for (final entry in trees.entries)
@@ -679,34 +747,84 @@ final class LevitMcpProtocolServer extends MCPServer
             entry.key: _boundDepth(entry.value, depthLimit),
       },
       'activeIsolates': snapshot.supportsIsolateActivity ? workers : null,
+      ...executions.summaries(args),
     });
   });
 
-  CallToolResult _handleDiagnoseRuntime(CallToolRequest request) =>
-      _runValidated(request, (args) {
-        final resolved = store.resolveSession(
-          _optionalString(args, 'sessionId'),
-        );
-        if (resolved.session == null) {
-          return _errorResult(resolved.error!);
-        }
-        final session = resolved.session!;
-        final rawThreshold =
-            _optionalInt(args, 'highListenerThreshold') ??
-            LevitRuntimeDiagnostics.defaultHighListenerThreshold;
-        final threshold = rawThreshold < 1 ? 1 : rawThreshold;
-        final findings = LevitRuntimeDiagnostics.analyze(
-          session,
-          highListenerThreshold: threshold,
-        );
+  CallToolResult _handleDiagnoseRuntime(
+    CallToolRequest request,
+  ) => _runValidated(request, (args) {
+    final resolved = store.resolveSession(_optionalString(args, 'sessionId'));
+    if (resolved.session == null) {
+      return _errorResult(resolved.error!);
+    }
+    final session = resolved.session!;
+    final rawThreshold =
+        _optionalInt(args, 'highListenerThreshold') ??
+        LevitRuntimeDiagnostics.defaultHighListenerThreshold;
+    final threshold = rawThreshold < 1 ? 1 : rawThreshold;
+    final findings = LevitRuntimeDiagnostics.analyze(
+      session,
+      highListenerThreshold: threshold,
+    );
 
-        return _jsonResult({
-          'sessionId': session.sessionId,
-          'healthy': findings.isEmpty,
-          'findingCount': findings.length,
-          'findings': findings.map((f) => f.toJson()).toList(),
+    return _sessionResult(session, {
+      'healthy': session.connected && findings.isEmpty,
+      'findingCount': findings.length,
+      'findings': findings.map((f) => f.toJson()).toList(),
+      'nextQueries': [
+        for (final finding in findings)
+          if (_nextQuery(session.sessionId, finding) case final query?) query,
+      ],
+    });
+  });
+
+  static Map<String, Object?>? _nextQuery(
+    String sessionId,
+    LevitDiagnosticFinding finding,
+  ) {
+    Map<String, Object?> call(String name, Map<String, Object?> args) => {
+      'findingCode': finding.code,
+      'name': name,
+      'arguments': {'sessionId': sessionId, ...args},
+    };
+
+    final details = finding.details;
+    switch (finding.code) {
+      case 'persistent_closing_scopes':
+      case 'persistent_pending':
+      case 'factory_growth':
+        final sample = details['sample'].first;
+        return call('inspect_scope_tree', {
+          'rootScopeId': sample['scopeId'] ?? sample['id'],
         });
-      });
+      case 'persistent_isolates':
+        return call('inspect_task_execution', {
+          'executionId': details['sample'].first['executionId'],
+        });
+      case 'pending_initializations':
+      case 'closing_scopes':
+        return call('inspect_scope_tree', {
+          'rootScopeId': details['scopes'].first['id'],
+        });
+      case 'unowned_reactives':
+      case 'high_listener_count':
+      case 'listener_growth':
+      case 'new_unowned_listeners':
+      case 'cleanup_registration_lost':
+        final sample = details['sample'] ?? details['variables'];
+        return call('inspect_reactive_graph', {
+          'reactiveId': sample.first['id'],
+        });
+      case 'recent_errors':
+        // Bounded history may already have evicted this error. Never return
+        // a newer event as evidence for the reported sequence.
+        if (details['recent'].last['seq'] case final int seq) {
+          return call('query_timeline', {'sinceSeq': seq - 1, 'untilSeq': seq});
+        }
+    }
+    return null;
+  }
 
   static String? _optionalString(Map<String, Object?> args, String name) =>
       args[name] is String ? args[name] as String : null;
@@ -732,8 +850,21 @@ final class LevitMcpProtocolServer extends MCPServer
     return value;
   }
 
+  static CallToolResult _sessionResult(
+    LevitMcpSession session,
+    Map<String, Object?> payload,
+  ) => _jsonResult({
+    'sessionId': session.sessionId,
+    'connected': session.connected,
+    'lastSeq': session.snapshot.lastSeq,
+    ...payload,
+  });
+
   static CallToolResult _jsonResult(Map<String, Object?> payload) =>
-      CallToolResult(content: [TextContent(text: _encodeJson(payload))]);
+      CallToolResult(
+        structuredContent: payload,
+        content: [TextContent(text: jsonEncode(payload))],
+      );
 
   static CallToolResult _errorResult(String message) =>
       CallToolResult(isError: true, content: [TextContent(text: message)]);

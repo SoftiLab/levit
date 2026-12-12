@@ -436,8 +436,9 @@ class _HeaderToolbar extends StatelessWidget {
                   ),
                   TextButton(
                     onPressed: () async {
-                      final payload =
-                          session.exportRedactedJson(diagnostics.findings);
+                      final payload = session.exportRedactedJson(
+                          diagnostics.findings,
+                          comparison: diagnostics.comparison);
                       await Clipboard.setData(ClipboardData(text: payload));
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(

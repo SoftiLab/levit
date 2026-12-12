@@ -6,7 +6,11 @@ import 'package:levit_devtools/levit_devtools.dart';
 import 'package:levit_devtools/src/vm_service_transport.dart'
     show buildFieldHints;
 import 'package:levit_monitor/levit_monitor.dart';
+import 'package:levit_monitor/spi.dart'
+    show LevitStateSnapshot, LevitFrozenMonitorEvent;
 import 'package:test/test.dart';
+
+import 'fixtures/inspector_events.dart';
 
 void main() {
   test('field hints skip unresolved owners and stop when IDs are unsupported',
@@ -40,6 +44,59 @@ void main() {
   });
 
   group('LevitVmServiceTransport and LevitDevTools', () {
+    test('diagnostics report the failed factory and its pending cleanup',
+        () async {
+      final handlers = <String, developer.ServiceExtensionHandler>{};
+      final snapshot = LevitStateSnapshot();
+      final transport = LevitVmServiceTransport(
+        registerExtension: (method, handler) => handlers[method] = handler,
+        readSnapshot: snapshot.toJson,
+        postEvent: (_, __) {},
+      );
+      await LevitMonitor.attach(transport: transport);
+      for (final row in [pendingFactory, failedEditor]) {
+        final event = LevitEventEnvelope(row);
+        snapshot.applyEnvelope(event);
+        transport.send(LevitFrozenMonitorEvent(event));
+      }
+      const method = LevitDevToolsProtocol.getDiagnosticsExtension;
+      final response = await handlers[method]!(method, const {});
+      final findings = jsonDecode(response.result!)['findings'] as List;
+      expect(findings.first['code'], 'pending_initializations');
+      expect(
+          findings
+              .first['details']['scopes'].single['registrations'].single['key'],
+          'Editor#default');
+      expect(findings.last['code'], 'recent_errors');
+      expect(findings.last['details']['recent'], [failedEditorSummary]);
+    });
+
+    test('history pages advance in order and match progress and batches',
+        () async {
+      final handlers = <String, developer.ServiceExtensionHandler>{};
+      final source =
+          [pendingFactory, quantityBatch].map(LevitEventEnvelope.new).toList();
+      final transport = LevitVmServiceTransport(
+        registerExtension: (method, handler) => handlers[method] = handler,
+        readHistory: () => source,
+        postEvent: (_, __) {},
+      );
+      await LevitMonitor.attach(transport: transport);
+      Future<Map> query(Map<String, String> args) async {
+        const method = LevitDevToolsProtocol.getHistoryExtension;
+        final response = await handlers[method]!(method, args);
+        return jsonDecode(response.result!) as Map;
+      }
+
+      final page = await query({'sinceSeq': '0', 'limit': '1'});
+      expect(page['events'], [pendingFactory]);
+      expect(page['hasMore'], isTrue);
+      expect((await query({'sinceSeq': '${page['nextSinceSeq']}'}))['events'],
+          [quantityBatch]);
+      expect((await query({'scopeId': '7'}))['events'], [pendingFactory]);
+      expect((await query({'reactiveId': '42'}))['events'], [quantityBatch]);
+    });
+
     test(
       'streams redacted events and serves snapshot, history, and diagnostics',
       () async {

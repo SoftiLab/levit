@@ -28,6 +28,8 @@ Build the extension from the repository root with `melos run build:devtools`. La
 3. Open **Reports**, select two orders, and find **WorkspaceController → progress** in the explorer. Arm `== 0.5` and `> 1`. Choose **Prepare report**. Change the selection while the job is paused. The explorer shows **ReportProgress** subscribed to the progress value.
 4. Use **Release export** in the lab. The prepared file contains the original two orders. **Tasks** shows both attempts for one execution. **Watches** shows one halfway hit and zero overshoots. Use **Save report** to save locally or download in the browser. **Import report** skips identical records and identifies conflicts by ID.
 
+To check route cleanup, choose **Diagnostics → Capture baseline** on Work orders. Open an inspection, edit its draft and leave after autosave. Choose **Compare**. Repeat with the same baseline and check for listener growth on the same reactive. Reopening the inspection creates fresh IDs. Photo jobs belong to the workspace and can continue after the route closes.
+
 For agent inspection, run the read-only [Levit MCP relay](../../packages/tools/levit_mcp/README.md) and pass the same token to the debug app with `--dart-define=LEVIT_MCP_TOKEN=...`. The default loopback port is 9200. Override it with `LEVIT_MCP_PORT`.
 
 ## Verification

@@ -8,6 +8,43 @@ class TestReactive<T> extends LxVar<T> {
 
 void main() {
   group('LWatch Dependency Tracking', () {
+    testWidgets('wide repeated reads keep only the current subscriptions',
+        (tester) async {
+      final sources = List.generate(24, (i) => i.lx);
+      final all = List.generate(sources.length, (i) => i);
+      var order = [...all, ...all];
+      var builds = 0;
+      var total = 0;
+      await tester.pumpWidget(LWatch(() {
+        builds++;
+        total = order.fold(0, (sum, i) => sum + sources[i]());
+        return const SizedBox();
+      }));
+
+      for (final next in [
+        [...all, ...all],
+        [...all.take(12), 3, 22, 20, 22],
+        [...all.take(10), 23, 21],
+        [0],
+        all.reversed.toList(),
+        <int>[],
+      ]) {
+        order = next;
+        final previous = builds;
+        sources.first.value++;
+        await tester.pump();
+        expect(builds, previous + 1);
+        expect(total, order.fold<int>(0, (sum, i) => sum + sources[i]()));
+        for (final i in all) {
+          expect(sources[i].hasListener, order.contains(i), reason: 'input $i');
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+      for (final source in sources) {
+        await source.close();
+      }
+    });
+
     testWidgets('LWatch auto-tracks dependencies', (tester) async {
       final rx = TestReactive<int>(0);
       int buildCount = 0;

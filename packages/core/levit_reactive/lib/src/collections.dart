@@ -109,7 +109,13 @@ class LxList<E> extends LxVar<List<E>>
       rethrow;
     }
     final stop = end(before, _count);
-    _changed(listRange: (start, stop));
+    // An edit affecting one position can use the indexed channel lookup even
+    // when many unrelated rows are observed. Length and membership still run.
+    if (stop == start + 1) {
+      _changed(address: start, single: true);
+    } else {
+      _changed(listRange: (start, stop));
+    }
     return result;
   }
 

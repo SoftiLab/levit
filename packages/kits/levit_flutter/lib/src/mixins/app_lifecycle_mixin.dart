@@ -38,7 +38,7 @@ mixin LevitAppLifecycleMixin on LevitController {
   @override
   void onInit() {
     super.onInit();
-    _detachObserver();
+    if (_observer != null) return;
     final observer = _AppLifecycleObserver(this);
     _observer = observer;
     WidgetsBinding.instance.addObserver(observer);
@@ -52,7 +52,7 @@ mixin LevitAppLifecycleMixin on LevitController {
 
   @override
   FutureOr<void> onClose() =>
-      _closeAfterDetaching(_detachObserver, () => super.onClose());
+      _closeAfterDetaching(_detachObserver, super.onClose);
 
   /// Called when the application is visible and responding to user input
   /// ([AppLifecycleState.resumed]).

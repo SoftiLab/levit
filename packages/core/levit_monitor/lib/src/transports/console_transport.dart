@@ -281,6 +281,7 @@ class LevitConsoleTransport extends LevitTransport {
         overrides?.diCreate ?? LevitLogLevel.debug,
       LevitDependencyInstanceReadyEvent _ =>
         overrides?.diInit ?? LevitLogLevel.debug,
+      _DependencyInitFailedEvent() => LevitLogLevel.error,
       LevitReactiveListenerAddedEvent _ =>
         overrides?.listenerAdd ?? LevitLogLevel.debug,
       LevitReactiveListenerRemovedEvent _ =>
@@ -318,6 +319,7 @@ class LevitConsoleTransport extends LevitTransport {
       'di_delete' => levelOverrides?.diDelete ?? LevitLogLevel.info,
       'di_instance_create' => levelOverrides?.diCreate ?? LevitLogLevel.debug,
       'di_instance_init' => levelOverrides?.diInit ?? LevitLogLevel.debug,
+      'di_instance_init_failed' => LevitLogLevel.error,
       'listener_add' => levelOverrides?.listenerAdd ?? LevitLogLevel.debug,
       'listener_remove' =>
         levelOverrides?.listenerRemove ?? LevitLogLevel.debug,
@@ -351,6 +353,7 @@ class LevitConsoleTransport extends LevitTransport {
         'DI DELETE: ${e.key} from ${e.scopeName}#${e.scopeId} (${e.source})',
       LevitDependencyInstanceCreateEvent e => 'DI CREATE: ${e.key}',
       LevitDependencyInstanceReadyEvent e => 'DI INIT: ${e.key}',
+      _DependencyInitFailedEvent e => 'DI INIT FAILED: ${e.key}',
       LevitReactiveListenerAddedEvent e =>
         'LISTENER ADD: ${e.reactive.name ?? '[anon]'} (Context: ${e.reactive.isSensitive ? LevitMonitor.obfuscate(e.context) : e.context})',
       LevitReactiveListenerRemovedEvent e =>

@@ -158,13 +158,15 @@ class LevitReactiveInitEvent extends LevitReactiveEvent {
   @override
   Map<String, dynamic> toJson() {
     final value = LxSpi.cachedValue(reactive);
+    late final preview = _sharedPreview(value, reactive);
     return super.toJson()
       ..['type'] = 'reactive_init'
       ..['reactiveKind'] = _reactiveKind(reactive)
       ..['valueType'] = value?.runtimeType.toString() ?? 'dynamic'
-      ..['initialValue'] = _displayValue(value, reactive)
-      ..addAll(
-          reactive is LxBase ? _inspectionFields(reactive, value) : const {});
+      ..['initialValue'] = _formatValue(value, reactive, preview)
+      ..addAll(reactive is LxBase
+          ? _inspectionFields(reactive, value, preview)
+          : const {});
   }
 }
 
@@ -238,16 +240,17 @@ class LevitReactiveChangeEvent extends LevitReactiveEvent {
 
   @override
   Map<String, dynamic> toJson() {
+    late final preview = _sharedPreview(change.newValue, reactive);
     final data = super.toJson()
       ..['type'] = 'state_change'
       ..['oldValue'] = _oldDisplay
-      ..['newValue'] = _displayValue(change.newValue, reactive)
+      ..['newValue'] = _formatValue(change.newValue, reactive, preview)
       ..['valueType'] = _typeName(change.valueType)
       ..['isBatch'] = false;
     if (!reactive.isSensitive && isLevitScalar(change.newValue)) {
       data['typedValue'] = change.newValue;
     }
-    data.addAll(_inspectionFields(reactive, change.newValue));
+    data.addAll(_inspectionFields(reactive, change.newValue, preview));
     if (stackTrace != null) {
       data['stackTrace'] = LevitMonitorEvent._stringify(
         stackTrace,
@@ -274,6 +277,7 @@ class LevitReactiveBatchEvent extends LevitMonitorEvent {
         (seq != null && seq <= (_redactedThrough?[source] ?? -1));
     final write = captured?.data;
     final sensitive = hidden || write?['isSensitive'] == true;
+    late final preview = _sharedPreview(change.newValue, source);
     return {
       'reactiveId': source.id.toString(),
       if (seq != null) 'writeSeq': seq,
@@ -287,13 +291,13 @@ class LevitReactiveBatchEvent extends LevitMonitorEvent {
       'newValue': sensitive
           ? LevitMonitorEvent._stringify(change.newValue, isSensitive: true)
           : write == null
-              ? _displayValue(change.newValue, source)
+              ? _formatValue(change.newValue, source, preview)
               : write['newValue'],
       'valueType': _typeName(change.valueType),
       if (!sensitive && isLevitScalar(change.newValue))
         'typedValue': change.newValue,
       if (!sensitive && write == null)
-        ..._inspectionFields(source, change.newValue),
+        ..._inspectionFields(source, change.newValue, preview),
       if (!sensitive && write != null)
         for (final key in const [
           'structuredValue',
@@ -558,7 +562,27 @@ class LevitDependencyInstanceCreateEvent extends LevitDependencyEvent {
       super.toJson()..['type'] = 'di_instance_create';
 }
 
-/// Event triggered when a dependency instance is fully initialized and ready.
+// Keep exceptions and aborted instances out of retained telemetry.
+final class _DependencyInitFailedEvent extends LevitDependencyEvent {
+  _DependencyInitFailedEvent({
+    required super.sessionId,
+    required super.scopeId,
+    required super.scopeName,
+    required super.key,
+    required super.info,
+    required this.ownedInstances,
+  });
+
+  final int ownedInstances;
+
+  @override
+  Map<String, dynamic> toJson() => super.toJson()
+    ..['type'] = 'di_instance_init_failed'
+    ..['ownedInstances'] = ownedInstances;
+}
+
+/// Event triggered after synchronous initialization and attachment succeed.
+/// Asynchronous initialization can still be pending.
 ///
 /// {@category Middleware & Monitoring}
 class LevitDependencyInstanceReadyEvent extends LevitDependencyEvent {

@@ -386,6 +386,25 @@ void main() {
       await map.close();
     },
   );
+  test('one-position edits update the row, membership and length', () async {
+    final list = List.filled(64, 1).lx;
+    addTearDown(list.close);
+    final touched = <int>[];
+    for (var i = 0; i < list.length; i++) {
+      list.entry(i).addListener(() => touched.add(i));
+    }
+    final tail = list.entry(63);
+    final shape = LxComputed(() => (tail.exists, list.length));
+    addTearDown(shape.close);
+    final shapes = <(bool, int)>[];
+    shape.addListener(() => shapes.add(shape.value));
+    list.setRange(11, 12, [1]);
+    list.removeAt(63);
+    list.insert(63, 2);
+    expect(touched, [11, 63, 63]);
+    expect(shapes, [(false, 63), (true, 64)]);
+  });
+
   test(
     'positional shifts notify duplicate values and partial fixed-list writes survive failure',
     () async {

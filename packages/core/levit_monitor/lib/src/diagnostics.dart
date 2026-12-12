@@ -68,16 +68,24 @@ abstract final class LevitSnapshotDiagnostics {
   /// triggers a warning.
   static const int defaultHighListenerThreshold = 50;
 
-  /// Extracts a compact redacted error summary map if [envelope] represents a
-  /// `reactive_error` event or an `error`/`fatal` log entry; otherwise returns
-  /// `null`.
+  /// Extracts a compact redacted error summary for failed dependency setup,
+  /// reactive errors and error or fatal log entries. Returns null otherwise.
   static Map<String, dynamic>? extractErrorSummary(
     LevitEventEnvelope envelope,
   ) {
     final data = envelope.data;
+    if (envelope.type == 'di_instance_init_failed') {
+      return {
+        'seq': data['seq'],
+        'timestamp': data['timestamp'],
+        'type': envelope.type,
+        'scopeId': data['scopeId'],
+        'key': data['key'],
+      };
+    }
     if (envelope.type == 'reactive_error') {
       return {
-        'seq': envelope.seq,
+        'seq': data['seq'],
         'timestamp': data['timestamp'],
         'type': envelope.type,
         'reactiveId': data['reactiveId'],
@@ -90,7 +98,7 @@ abstract final class LevitSnapshotDiagnostics {
       final level = data['level']?.toString().toLowerCase();
       if (level == 'error' || level == 'fatal') {
         return {
-          'seq': envelope.seq,
+          'seq': data['seq'],
           'timestamp': data['timestamp'],
           'type': envelope.type,
           'level': data['level'],
@@ -111,13 +119,14 @@ abstract final class LevitSnapshotDiagnostics {
   /// - `closing_scopes` ([LevitDiagnosticSeverity.warning]): Scopes currently
   ///   stuck in `isClosing == true`.
   /// - `pending_initializations` ([LevitDiagnosticSeverity.info]): Scopes with
-  ///   in-flight async initializations (`pendingInitializations > 0`).
+  ///   pending scope or registration work, including factory rollback.
   /// - `high_listener_count` ([LevitDiagnosticSeverity.warning]): Reactives
   ///   whose active listener count is `>=` [highListenerThreshold] (defaults to
   ///   [defaultHighListenerThreshold]).
   /// - `recent_errors` ([LevitDiagnosticSeverity.error]): Reports the
-  ///   caller-supplied [recentErrors] list (typically built with
-  ///   [extractErrorSummary]; [analyze] does not scan `snapshot.events`).
+  ///   newest ten entries of [recentErrors] in chronological order. Pass
+  ///   [extractErrorSummary] results oldest first. This check does not scan
+  ///   `snapshot.events`.
   /// - `dropped_telemetry` ([LevitDiagnosticSeverity.info]): Non-zero
   ///   `droppedHistoryEvents` or `droppedVariables` due to bounded retention.
   ///
@@ -165,12 +174,12 @@ abstract final class LevitSnapshotDiagnostics {
               '(check for stuck async cleanup or unawaited disposal).',
           details: {
             'scopes': closingScopes
+                .take(10)
                 .map(
                   (s) => {
                     'id': s.id,
                     'name': s.name,
-                    'pendingInitializations':
-                        s.progress['pendingInitializations'] ?? 0,
+                    'pendingInitializations': s.pendingInitializations,
                   },
                 )
                 .toList(),
@@ -180,9 +189,7 @@ abstract final class LevitSnapshotDiagnostics {
     }
 
     final pendingInitScopes = snapshot.scopes.values
-        .where(
-          (s) => (s.progress['pendingInitializations'] as int? ?? 0) > 0,
-        )
+        .where((s) => s.pendingInitializations > 0)
         .toList();
     if (pendingInitScopes.isNotEmpty) {
       findings.add(
@@ -190,15 +197,22 @@ abstract final class LevitSnapshotDiagnostics {
           code: 'pending_initializations',
           severity: LevitDiagnosticSeverity.info,
           message:
-              '${pendingInitScopes.length} scope(s) have in-flight async initializations.',
+              '${pendingInitScopes.length} scope(s) have pending initialization or cleanup.',
           details: {
             'scopes': pendingInitScopes
+                .take(10)
                 .map(
                   (s) => {
                     'id': s.id,
                     'name': s.name,
-                    'pendingInitializations':
-                        s.progress['pendingInitializations'],
+                    'pendingInitializations': s.pendingInitializations,
+                    'registrations': [
+                      for (final r in s.pendingRegistrations.take(10))
+                        {
+                          'key': r['key'],
+                          'pendingInitializations': r['pendingInitializations'],
+                        },
+                    ],
                   },
                 )
                 .toList(),
@@ -241,7 +255,9 @@ abstract final class LevitSnapshotDiagnostics {
           severity: LevitDiagnosticSeverity.error,
           message:
               '${recentErrors.length} runtime error event(s) captured in this session.',
-          details: {'recent': recentErrors.take(10).toList()},
+          details: {
+            'recent': recentErrors.sublist(max(0, recentErrors.length - 10))
+          },
         ),
       );
     }

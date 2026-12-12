@@ -9,6 +9,10 @@
 /// debug bootstrap, before scheduling work. The Tasks tab then shows the
 /// execution, its progress transitions, and its outcome.
 ///
+/// Diagnostics can compare a local metadata baseline with a later observation
+/// in the same session. The inspector computes lifecycle findings on demand
+/// without changing the monitored app or enabling additional event capture.
+///
 /// ## Key Components
 ///
 /// - [LevitDevTools]: High-level bootstrap facade (`attach` / `detach` /

@@ -23,8 +23,21 @@ Levit runtime inspection. Requires Dart 3.4+.
 | --- | --- |
 | **State Explorer** | Browse scopes, controllers, stores and reactives. Expand lists, maps and sets to inspect individual entries in the captured preview. Use the breadcrumb to return to the collection. Related events on an entry show the collection's history. Follow computed reads, worker sources and mounted views through their relationship links. |
 | **Tasks** | Choose a task group to see its summary and filter its executions by status. Select a run to follow its attempts, retries, progress and outcome. The details stay on that execution as siblings finish or the run leaves the active filter. An active isolate shows its step number. Its exit records the outcome and observed duration, including when the parent task continues. Apps that only publish group snapshots can still inspect their task trees. |
-| **Diagnostics** | Filter findings by severity, adjust the listener threshold and follow evidence to the affected objects. |
+| **Diagnostics** | Compare lifecycle snapshots, filter live findings by severity, adjust the listener threshold and follow evidence to the affected objects. |
 | **Timeline** | Search retained events and expand their redacted payloads. Choose **Logs** for application logs or **Task transitions** for individual attempts. |
+
+The **Pending initializations** filter includes work tracked on registrations,
+such as a failed factory's cleanup. Select the registration to check its
+pending count and owned instances. A synchronous initialization or attachment
+failure appears in **Diagnostics** and **Timeline** as `di_instance_init_failed`.
+During refresh, the inspector merges new errors with the snapshot by sequence.
+It keeps up to 50 error summaries. The recent errors finding shows the
+newest ten in chronological order.
+
+For VM Service clients, `ext.levit.getHistory` returns the latest matches by
+default. Pass `sinceSeq` for forward pages and reuse `nextSinceSeq` while
+`hasMore` is true. `scopeId` matches compact progress records and `reactiveId`
+includes whole matching batches once. `truncated` indicates a page limit.
 
 Tasks retains the latest 500 task transitions in the inspector. While an
 execution is selected, its latest 500 transitions stay available even when
@@ -44,6 +57,23 @@ The toolbar shows the connection state and provides **Pause**, **Refresh** and
 **Copy JSON**. The JSON export includes the current redacted snapshot. The
 inspector labels detail unavailable when an older monitor omits it.
 
+## Compare a route before and after teardown
+
+1. With the live session running, open **Diagnostics** and choose **Capture baseline** before opening the route.
+2. Open the route, exercise the feature, leave it and wait for cleanup. Choose **Compare**. The report shows both sequence numbers, totals, signed deltas and samples of up to ten records per group.
+3. Expand a lifecycle finding to inspect a scope, reactive or execution that is still available. Check **Changed records** even when totals match. Replacing one reactive with another changes IDs without changing the count.
+4. Repeat the flow and compare against the same baseline. **Copy JSON** includes the most recent report with its own sequence numbers alongside the current snapshot. Choose **Clear baseline** to release both observations.
+
+The report stays fixed until you compare again. Pausing or refreshing disables
+capture and comparison. A new session clears the baseline. DevTools and MCP
+keep independent baselines. The report excludes values and previews.
+Live severity filters and listener thresholds apply to runtime findings only.
+
+Check for a growing listener count on the same reactive, a factory retaining
+more instances, a cleanup registration disappearing while listeners remain,
+or work still pending after teardown. A route animation or a longer-lived
+owner can explain the observation. Confirm the expected lifetime in a test.
+
 ## Inspect a Flutter task
 
 Use a debug Flutter app with these three direct dependencies.
@@ -52,9 +82,9 @@ Use a debug Flutter app with these three direct dependencies.
 dependencies:
   flutter:
     sdk: flutter
-  levit_flutter: ^0.1.1
-  levit_devtools: ^0.1.1
-  levit_monitor: ^0.1.1
+  levit_flutter: ^0.2.0
+  levit_devtools: ^0.2.0
+  levit_monitor: ^0.2.0
 ```
 
 Use this as `lib/main.dart`. The VM Service connection supplies the inspector, and the task bridge sends progress and completion events to it. Attach both before creating controllers.

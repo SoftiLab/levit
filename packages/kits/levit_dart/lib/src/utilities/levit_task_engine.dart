@@ -191,6 +191,7 @@ class LevitTaskEngine
     required LevitTaskOutcome outcome,
     LevitTaskSkipReason? skipReason,
   }) {
+    if (!_hasEventObservers(config)) return;
     final now = DateTime.now();
     _emitTaskEvent(
       LevitTaskEvent(
@@ -635,7 +636,8 @@ class LevitTaskEngine
   }
 
   void _schedulePump() {
-    if (_pumpScheduled || _disposed) return;
+    // A later admission processes its queue synchronously.
+    if (_pendingCount == 0 || _pumpScheduled || _disposed) return;
     _pumpScheduled = true;
     scheduleMicrotask(() {
       _pumpScheduled = false;
@@ -645,7 +647,7 @@ class LevitTaskEngine
 
   void _processQueue() {
     if (_disposed) return;
-    while (_activeExecutions.length < _maxConcurrent) {
+    while (_pendingCount > 0 && _activeExecutions.length < _maxConcurrent) {
       final execution = _takeNextEligible();
       if (execution == null) return;
       _start(execution);
@@ -1130,6 +1132,11 @@ class LevitTaskEngine
     _schedulePump();
   }
 
+  bool _hasEventObservers(_TaskExecutionConfig config) =>
+      config.onEvent != null ||
+      onTaskEvent != null ||
+      LevitTaskMiddleware._middlewares.isNotEmpty;
+
   LevitTaskEvent? _eventFor(
     _TaskExecution execution, {
     required LevitTaskEventType type,
@@ -1145,11 +1152,7 @@ class LevitTaskEngine
     Object? error,
     StackTrace? stackTrace,
   }) {
-    if (execution.config.onEvent == null &&
-        onTaskEvent == null &&
-        LevitTaskMiddleware._middlewares.isEmpty) {
-      return null;
-    }
+    if (!_hasEventObservers(execution.config)) return null;
     final startedAt = execution.startedAt;
     final end = phase == LevitTaskPhase.completed ? DateTime.now() : null;
     return LevitTaskEvent(

@@ -18,18 +18,19 @@ Cursor, Gemini CLI, etc.).
 - **Authenticated loopback relay:** Binds strictly to `127.0.0.1`, validates
   `Host` and `Origin` headers, and requires a shared token (`Authorization: Bearer <token>` takes precedence over `?token=` when both are present).
 - **App-read-only inspection:** Never mutates monitored application state and
-  respects `levit_monitor` redaction for sensitive reactives. Conditional
-  watches (`create_watch` / `remove_watch`) mutate only inspector-local state
-  inside the MCP server process.
+  respects `levit_monitor` redaction for sensitive reactives. Watches and
+  comparison baselines live only inside the MCP server process.
 - **MCP tools:**
   - `list_sessions` — Active and recently disconnected app sessions.
+  - `capture_baseline`, `compare_snapshot`, `clear_baseline` — [Compare lifecycle observations](#compare-lifecycle-observations) within one session.
   - `inspect_scope_tree` — Live DI scope hierarchy, registrations, and cleanup state.
-  - `inspect_reactive_graph` — Redacted reactive variables, computed edges and listener counts. Check `reactiveDetailsAvailable` for producer support for reactive kinds, structured previews and opt-in worker stats.
-  - `inspect_dependencies` — Search nodes with `query`, then pass a returned ID as `anchor` with the same `sessionId` to follow incoming or outgoing relationships, including worker-to-source `observes` edges.
+  - `inspect_reactive_graph` — Redacted reactive variables, computed edges and listener counts. Use `reactiveId` to isolate one instance when labels repeat. Check `reactiveDetailsAvailable` for producer support for reactive kinds, structured previews and opt-in worker stats.
+  - `inspect_dependencies` — Search nodes with `query`, then pass a returned ID as `anchor` with the same `sessionId` to follow incoming or outgoing relationships, including worker-to-source `observes` edges. Narrow the query when `truncated` is true.
   - `create_watch` — Supply a numeric `reactiveId`, an `operator` and a JSON scalar `value`. For example, `{"reactiveId":7,"operator":">","value":1}` records overshoots. Equality supports numbers, strings, booleans and null. Ordering requires numbers.
   - `list_watches`, `get_watch_hits`, `remove_watch` — Manage MCP's in-memory watches. Hits include up to five preceding event summaries, with 50 retained matches and an eviction count per watch. Disposing an instance ends its watch. Removing a watch discards its hits. DevTools has its own watch list.
-  - `query_timeline` — Bounded filtered event history with drop accounting. Query the `custom` category for `levit.tasks/transition` and group its attributes by `executionId`.
-  - `inspect_task_tree` — Task group trees and `activeIsolates` for the selected session or exact `ownerPath`. An empty list means idle. A null value means the producer has not advertised isolate activity. Use `query_timeline` with `category: custom` for `isolateStarted` and `isolateFinished` transitions, `isolateStep`, `isolateOutcome`, and `isolateDurationUs`.
+  - `query_timeline` — [Page through retained events](#reading-the-timeline) with drop accounting and optional sequence bounds.
+  - `inspect_task_tree` — Discover execution IDs, group trees and confirmed active isolate steps.
+  - `inspect_task_execution` — [Follow one run](#following-one-task-execution) through retries, progress, isolation and completion.
   - `diagnose_runtime` — Deterministic anomaly checks (unowned reactives, closing scopes, pending initializations, high listener counts, recent errors, dropped telemetry).
 - **MCP resources:** `levit://sessions` and `levit://sessions/{sessionId}/snapshot`.
 
@@ -110,9 +111,125 @@ levit_mcp --port 9200 --token dev-local-token --allow-web-origin http://localhos
 
 ## Interpreting monitoring state
 
+Start with `list_sessions`. Pin the resulting `sessionId` across queries,
+especially when multiple apps or isolates share a relay. Successful calls
+return the same object in `structuredContent` and JSON text. Each session
+query includes `connected` and `lastSeq`. A disconnected session
+retains its findings but always reports `healthy: false`. A connected session
+reports `healthy: true` only when there are no findings, including informational
+ones. Check `pending_initializations` for registration keys with work in
+progress, including factory rollback. A synchronous initialization or
+attachment failure appears in `recent_errors` as `di_instance_init_failed`.
+
+`diagnose_runtime` returns `nextQueries` alongside the findings. Each suggestion
+contains a `findingCode` and a read-only tool's `name` and `arguments` for one
+sample. Forward the latter two fields to the client to inspect that evidence.
+The server never executes suggestions automatically. An evicted error yields
+an empty event page. Check `recent_errors` for its summary.
+
 `LevitMonitor.isAttached` and `LevitMonitor.webSocketConnections` in the
 producer distinguish local monitoring from a ready built-in relay socket.
 Native Flutter releases have no VM service. Keep release monitoring opt-in
 and never distribute a build containing a relay token. Variable responses
 include `cleanupOwnerId` when direct registration was observed. An assigned
 `ownerId` alone cannot prove cleanup.
+
+## Compare lifecycle observations
+
+Pin the same `sessionId` from `list_sessions` throughout. Each call below uses
+the selected tool's arguments.
+
+| Tool | Arguments | When to call |
+| --- | --- | --- |
+| `capture_baseline` | `{"sessionId":"field"}` | Before starting a flow in a connected app. Returns `baselineSeq` and `counts`. An existing baseline is protected from overwrite. |
+| `compare_snapshot` | `{"sessionId":"field","limit":10}` | After teardown. Repeat to check growth against the original baseline. |
+| `clear_baseline` | `{"sessionId":"field"}` | Release the local baseline when finished. Repeating returns `cleared: false`. |
+
+One metadata baseline is retained per session. Its `baselineSeq` appears in
+`list_sessions`. It survives a disconnect until cleared, the session is evicted
+or a replacement snapshot moves the sequence backwards. A disconnected
+comparison is historical. DevTools has an independent baseline.
+
+Read `totals` for before, after and delta. Under `changes`, each nonempty group
+of added, removed or changed records has a `count` and a `sample`. The limit
+applies independently to each group and finding (1–50, default 10).
+Check `notes` for incomplete telemetry. Missing isolate support omits that
+comparison. Reactive values and previews are excluded.
+
+| Lifecycle finding | Evidence to follow |
+| --- | --- |
+| `listener_growth` | The same reactive ID gained listeners. |
+| `new_unowned_listeners` | A new reactive has listeners without observed attribution or direct cleanup. |
+| `cleanup_registration_lost` | A reactive still has listeners and its former direct cleanup registration is absent. |
+| `factory_growth` | The same factory slot owns more instances. |
+| `persistent_pending` | A scope or registration has pending work at both observations. |
+| `persistent_closing_scopes` | A scope is closing at both observations. |
+| `persistent_isolates` | The same execution and isolate start sequence remain active. |
+
+These informational findings require a newer sequence. Follow `nextQueries`
+for current evidence and check `query_timeline` between `baselineSeq` and
+`lastSeq`. A row can leave a bounded snapshot through eviction. A registration
+slot can serve different instances between observations. Confirm a suspected
+leak with a teardown test. Comparisons leave `diagnose_runtime` unchanged.
+
+## Following one task execution
+
+Enable the task telemetry bridge before reproducing the issue. First call
+`inspect_task_tree` with the session ID from `list_sessions`. For example,
+to compare runs of an export, use the following arguments.
+
+```json
+{"sessionId":"field","taskId":"export","limit":5}
+```
+
+`executions` lists the most recently observed runs first, even without a
+group tree. `ownerPath` filters trees, active workers and summaries. `taskId`,
+`limit` (default 20, maximum 100) and exclusive `beforeSeq` apply only to
+summaries. Keep the filters and pass `nextBeforeSeq` as `beforeSeq` while
+`truncated` is true. `totalMatched` counts matches before the page limit.
+
+Choose one returned `executionId` and call `inspect_task_execution`.
+
+```json
+{"sessionId":"field","executionId":"run-a","sinceSeq":-1,"limit":50}
+```
+
+`execution` summarizes the retained run, including its last observed progress,
+attempt and outcome when reported. Read `events` in sequence order to compare
+retry delays, cancellation reasons and isolate durations. The page bounds
+apply to events only. A worker's `isolateOutcome` can precede the parent
+task's `outcome`. Check `isolateActivityAvailable` before interpreting a
+null `activeIsolate`. In the tree, `activeIsolates: null` means unavailable
+and `[]` means no active worker was observed.
+
+The relay retains task transitions independently of ordinary events, with
+the same capacity. Active worker starts can survive both buffers. Replayed
+sequences count once. `historyComplete: false` means the start or other steps
+may be missing. A run with no remaining evidence returns a tool error.
+Inspection never pins a run or changes retention.
+
+## Reading the timeline
+
+Omit `sinceSeq` to get the latest matching events. To read forward from the
+oldest retained event, start with this `query_timeline` input, replacing
+`field` with the ID from `list_sessions`.
+
+```json
+{"sessionId":"field","sinceSeq":-1,"limit":50}
+```
+
+Use the returned `nextSinceSeq` as the next exclusive `sinceSeq` while
+`hasMore` is true. Keep the same session and filters. Each page is ordered
+oldest first. An empty page preserves the cursor. `truncated` means the page
+limit excluded matches. `droppedHistoryEvents` counts evictions from retained
+history independently of paging.
+
+To bound a reproduction, capture `lastSeq` immediately before and after it.
+Pass those numbers as exclusive `sinceSeq` and inclusive `untilSeq`.
+Both `query_timeline` and `inspect_task_execution` use these bounds and the
+same page size (default 50, maximum 200). Keep `untilSeq` fixed on later
+pages. An upper bound excludes later arrivals but cannot prevent eviction.
+
+`scopeId` includes compact `scope_progress` records. `reactiveId` returns a
+matching batch once, with its original redacted entries. A `type` filter
+matches the envelope, so use `batch` to select batch summaries.

@@ -86,6 +86,23 @@ class CallbackOwner extends LevitController {
 }
 
 void main() {
+  test('cleanup observers may unsubscribe during a report', () async {
+    final owner = Owner();
+    final calls = <String>[];
+    late void Function() removeSecond;
+    addTearDown(LevitAutoLinkSpi.observeCleanup((_, __, added) {
+      calls.add('first $added');
+      removeSecond();
+    }));
+    removeSecond = LevitAutoLinkSpi.observeCleanup((_, __, added) {
+      calls.add('second $added');
+    });
+    addTearDown(removeSecond);
+    owner.own(1.lx);
+    await owner.onClose();
+    expect(calls, ['first true', 'second true', 'first false']);
+  });
+
   test('throwing ownership diagnostics preserve registration and cleanup',
       () async {
     final owner = Owner();
