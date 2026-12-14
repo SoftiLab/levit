@@ -17,7 +17,7 @@
 ///   [LevitRuntimeDiagnostics], [LevitDiagnosticFinding],
 ///   [LevitDiagnosticSeverity].
 /// - **MCP Protocol Layer:** [LevitMcpProtocolServer] (runtime queries, inspector-local
-///   conditional watches and two `levit://` resources).
+///   conditional watches, lifecycle baselines and two `levit://` resources).
 ///
 /// ## Programmatic Example
 ///

@@ -50,7 +50,7 @@ mixin LevitLoopLifecycleMixin on LevitController, LevitLoopMixin {
   @override
   void onInit() {
     super.onInit();
-    _detachLifecycleObserver();
+    if (_lifecycleObserver != null) return;
     final observer = _LifecycleLoopObserver(this);
     _lifecycleObserver = observer;
     WidgetsBinding.instance.addObserver(observer);
@@ -64,7 +64,7 @@ mixin LevitLoopLifecycleMixin on LevitController, LevitLoopMixin {
 
   @override
   FutureOr<void> onClose() =>
-      _closeAfterDetaching(_detachLifecycleObserver, () => super.onClose());
+      _closeAfterDetaching(_detachLifecycleObserver, super.onClose);
 
   /// Whether to also pause and resume services marked `permanent: true` when
   /// the app leaves and returns to the foreground.

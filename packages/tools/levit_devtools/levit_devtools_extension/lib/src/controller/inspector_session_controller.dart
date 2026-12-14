@@ -33,6 +33,7 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
   LevitWatchList? watchList;
   ListQueue<LevitEventEnvelope>? _duringRefresh;
   final _overflowTasks = ListQueue<LevitEventEnvelope>();
+  final _overflowDiagnostics = ListQueue<LevitEventEnvelope>();
   String? _selectedExecutionId;
 
   static LevitStateSnapshot _createEmptySnapshot() => LevitStateSnapshot(
@@ -104,6 +105,15 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
 
   /// Active target session identifier, if any.
   String? get sessionId => _sessionId();
+
+  String? _snapshotSessionId;
+
+  /// Identity supplied with the visible snapshot. A retained watch list can
+  /// outlive a refresh against an older producer that omits this field.
+  String? get snapshotSessionId {
+    refreshRevision();
+    return _snapshotSessionId;
+  }
 
   /// Current redacted shadow state reconstructed from snapshot + live events.
   LevitStateSnapshot get snapshot => _snapshot;
@@ -199,6 +209,12 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
         }
 
         final nextSnapshot = _createEmptySnapshot();
+        final errors = result.recentErrors;
+        final nextErrors = ListQueue<Map<String, dynamic>>.from(
+          errors.skip(errors.length > maxRecentErrors
+              ? errors.length - maxRecentErrors
+              : 0),
+        );
         String? session;
         if (result.attached && result.snapshot != null) {
           session = result.snapshot!['sessionId'] as String?;
@@ -238,32 +254,56 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
           _mergeTaskHistory(nextSnapshot, _overflowTasks, session);
           _overflowTasks.clear();
 
-          final ordered = <int, LevitEventEnvelope>{
-            for (final event in [...history, ...pending])
+          final buffered = <int, LevitEventEnvelope>{
+            for (final event in [..._overflowDiagnostics, ...pending])
               if (session == null || event.sessionId == session)
                 event.seq: event,
           };
+          final ordered = <int, LevitEventEnvelope>{
+            for (final event in history)
+              if (session == null || event.sessionId == session)
+                event.seq: event,
+            ...buffered,
+          };
           final snapshotSeq = nextSnapshot.lastSeq;
+          // An empty snapshot has an explicit -1. Legacy snapshots without a
+          // cursor can only be advanced by events buffered during this fetch.
+          final hasCursor = result.snapshot!['lastSeq'] is int;
+          final lastErrorSeq = nextErrors.lastOrNull?['seq'] as int? ?? -1;
           final events = ordered.values.toList()
             ..sort((a, b) => a.seq.compareTo(b.seq));
           for (final event in events) {
             final seq = event.seq;
             watchList?.observe(event);
-            if (seq > snapshotSeq &&
-                (snapshotSeq >= 0 || pending.contains(event))) {
+            final isBuffered = buffered.containsKey(seq);
+            final isNew = seq > snapshotSeq && (hasCursor || isBuffered);
+            if (isNew) {
               nextSnapshot.applyEnvelope(event);
             } else {
               nextSnapshot.retainHistory(event);
             }
+            // Delivery to the transport can lag the graph snapshot. Its
+            // error ring therefore has a separate sequence boundary.
+            if (isNew || isBuffered) {
+              if (seq > lastErrorSeq) {
+                _recordError(nextErrors, event);
+              }
+              if (event.type == 'reactive_metadata' &&
+                  event.data['isSensitive'] == true) {
+                _scrubErrorsFor(nextErrors, '${event.data['reactiveId']}');
+              }
+            }
           }
           watchList?.reconcile(nextSnapshot);
           pending.clear();
+          _overflowDiagnostics.clear();
         }
 
         _snapshot = nextSnapshot;
+        _snapshotSessionId = session;
         _recentErrors
           ..clear()
-          ..addAll(result.recentErrors.take(maxRecentErrors));
+          ..addAll(nextErrors);
         for (final variable
             in nextSnapshot.variables.values.where((v) => v.isSensitive)) {
           _scrubErrorsFor(_recentErrors, variable.id.toString());
@@ -302,9 +342,10 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
           );
           _overflowTasks.clear();
           Levit.batch(() {
-            for (final event in pending) {
+            for (final event in _overflowDiagnostics.followedBy(pending)) {
               _handleIncomingEvent(event);
             }
+            _overflowDiagnostics.clear();
             loading.value = false;
           });
         }
@@ -334,6 +375,16 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
             _overflowTasks.removeFirst();
           }
           _overflowTasks.add(oldest);
+        } else if (LevitSnapshotDiagnostics.extractErrorSummary(oldest) !=
+                null ||
+            (oldest.type == 'reactive_metadata' &&
+                oldest.data['isSensitive'] == true)) {
+          // Keep errors and later sensitivity changes when ordinary traffic
+          // fills the timeline before the history response arrives.
+          if (_overflowDiagnostics.length == maxRecentErrors) {
+            _overflowDiagnostics.removeFirst();
+          }
+          _overflowDiagnostics.add(oldest);
         }
       }
       pending.add(envelope);
@@ -362,13 +413,8 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
       _mergeTaskHistory(live, priorTasks, envelope.sessionId);
       if (envelope.type == 'snapshot') watchList?.reconcile(live);
 
-      final errorSummary =
-          LevitSnapshotDiagnostics.extractErrorSummary(envelope);
-      if (errorSummary != null) {
-        final errors = paused.value ? _pausedErrors : _recentErrors;
-        if (errors.length == maxRecentErrors) errors.removeFirst();
-        errors.add(errorSummary);
-      }
+      final isError =
+          _recordError(paused.value ? _pausedErrors : _recentErrors, envelope);
 
       var redactedPaused = false;
       if (envelope.type == 'snapshot') {
@@ -425,14 +471,22 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
           taskRevision.value++;
         }
         final affectsGraph =
-            (envelope.type != 'log' && envelope.type != 'custom') ||
-                errorSummary != null;
+            (envelope.type != 'log' && envelope.type != 'custom') || isError;
         if (affectsGraph) {
           graphRevision.value++;
         }
       }
       revision.value++;
     });
+  }
+
+  bool _recordError(
+      ListQueue<Map<String, dynamic>> errors, LevitEventEnvelope event) {
+    final summary = LevitSnapshotDiagnostics.extractErrorSummary(event);
+    if (summary == null) return false;
+    if (errors.length == maxRecentErrors) errors.removeFirst();
+    errors.add(summary);
+    return true;
   }
 
   void _scrubErrorsFor(
@@ -526,6 +580,7 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
       null => true,
       'tasks' => d['namespace'] == 'levit.tasks' && d['name'] == 'transition',
       'diagnostics' => e.type == 'reactive_error' ||
+          e.type == 'di_instance_init_failed' ||
           e.category == 'error' ||
           (e.type == 'log' &&
               (d['level'] == 'error' || d['level'] == 'fatal')) ||
@@ -580,13 +635,17 @@ class InspectorSessionController extends LevitController with LevitTasksMixin {
     return data['timestamp']?.toString() ?? '';
   }
 
-  /// Exports a pretty-printed, redacted JSON snapshot for sharing/bug reports.
-  String exportRedactedJson(List<LevitDiagnosticFinding> findings) {
+  /// Exports the current redacted snapshot with an optional frozen comparison.
+  /// The comparison carries its own endpoints and may predate the live state.
+  String exportRedactedJson(List<LevitDiagnosticFinding> findings,
+      {LevitSnapshotComparison? comparison}) {
     const encoder = JsonEncoder.withIndent('  ');
     return encoder.convert({
       'snapshot': _snapshot.toJson(),
       'recentErrors': recentErrors,
       'findings': findings.map((f) => f.toJson()).toList(),
+      if (comparison != null && comparison.sessionId == snapshotSessionId)
+        'comparison': comparison.toJson(),
       'droppedEvents': droppedEvents.value,
     });
   }

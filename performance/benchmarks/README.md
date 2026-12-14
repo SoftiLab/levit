@@ -111,6 +111,33 @@ workload behavior and timing under that profile. It does not measure native
 release performance or establish real-application speedups. Run it separately
 from other tests and builds on an otherwise idle machine.
 
+## Dart runtime scaling
+
+Run the focused Dart workloads from `performance/benchmarks` after bootstrapping
+the workspace. They exercise scope depth, repeated computed reads, observed
+list edits, task history, countdown disposal and monitor batch replay.
+
+```sh
+mkdir -p build
+dart compile exe tool/runtime_scaling.dart -o build/runtime_scaling
+build/runtime_scaling
+```
+
+The executable checks results after each block and prints median nanoseconds
+per operation across seven blocks after two warmups. Each operation is a lookup,
+update, task event, countdown start and disposal, or replay of one complete
+batch. Compare the same workload and SDK on an idle device in both run orders.
+These timings do not include widget rendering.
+
+To check the corresponding `LWatch` builds, run the widget benchmark separately.
+It verifies one rebuild per update and reports median microseconds per test
+pump for one or two passes over 4 and 1,024 inputs. Test pumps include Flutter
+test harness overhead and cannot predict release frame times.
+
+```sh
+flutter test --no-pub -r expanded test/watch_repeated_reads_test.dart
+```
+
 ## Methodology
 
 - The runner owns timing for every benchmark. Implementations no longer return

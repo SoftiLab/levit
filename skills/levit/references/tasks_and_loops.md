@@ -1,4 +1,4 @@
-# Structured Tasks, Async Maps & Loops (Levit 0.1.1)
+# Structured Tasks, Async Maps & Loops (Levit 0.2.0)
 
 ## Choosing an entry point
 
@@ -36,9 +36,10 @@ class SaveController extends LevitController with LevitReactiveTasksMixin {
 }
 ```
 
-### 0.1.1 Task Contracts
+### 0.2.0 Task Contracts
 
-- **Typed outcomes & exceptions:** Task futures return `Future<T>`. Cancellation, dropping, and supersession throw typed task exceptions (or inspect `execution.outcome`). Never interpret `null` as cancellation.
+- **Task outcomes.** Handle `LevitTaskDroppedException` when a duplicate `runDrop` call is expected. `runLatestOrNull` maps cancellation and supersession to `null`, which is unambiguous for a non-nullable result.
+- **Search and refresh.** Use one task ID for requests that update the same results. Invalidate the revision before debouncing, forward cancellation to the transport and check `task.throwIfCancelled()` after I/O. Publish only if the revision still matches and the owner is open.
 - **Retries:** Configure retries explicitly via `LevitRetryPolicy` with an application error classifier and capped delays; cancellation/deadline exceptions bypass retry.
 - **Concurrency & limits:** Controller mixins default to `maxConcurrentTasks = 8` and pending capacity `256`.
 - **Workflow groups:** Use `controller.taskGroup.runGroup(...)` for coordinated child tasks (cancels siblings on error by default). Group deadlines include queue time.

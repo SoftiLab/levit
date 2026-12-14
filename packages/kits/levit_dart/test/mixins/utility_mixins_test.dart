@@ -1,111 +1,104 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:levit_dart/levit_dart.dart';
 import 'package:levit_dart/utilities.dart';
 import 'package:test/test.dart';
 
-class PeriodicController extends LevitController with LevitTimeMixin {}
+class _TimeController extends LevitController with LevitTimeMixin {}
 
-class DebounceController extends LevitController with LevitTimeMixin {}
+void _close(_TimeController controller, FakeAsync time) {
+  var closed = false;
+  unawaited(Future<void>.sync(controller.onClose).then((_) => closed = true));
+  time.flushMicrotasks();
+  expect(closed, isTrue);
+  expect(controller.isDisposed, isTrue);
+  expect(time.pendingTimers, isEmpty);
+}
 
 void main() {
-  group('LevitTimeMixin (Interval)', () {
-    test('startInterval runs callback repeatedly', () async {
-      final controller = PeriodicController();
-      controller.onInit();
-      int count = 0;
+  const interval = Duration(milliseconds: 10);
+  const delay = Duration(milliseconds: 20);
 
-      // New API requires ID
-      controller.startInterval(
-        'test_interval',
-        const Duration(milliseconds: 10),
-        (timer) {
-          count++;
-        },
-      );
+  group('LevitTimeMixin intervals', () {
+    test('an interval fires once per tick until cancelled', () {
+      fakeAsync((time) {
+        final controller = _TimeController()..onInit();
+        var count = 0;
+        controller.startInterval('tick', interval, (_) => count++);
 
-      await Future.delayed(const Duration(milliseconds: 50));
-      expect(count, greaterThanOrEqualTo(3));
+        time.elapse(const Duration(milliseconds: 9));
+        expect(count, 0);
+        time.elapse(const Duration(milliseconds: 1));
+        expect(count, 1);
+        time.elapse(interval * 4);
+        expect(count, 5);
 
-      await controller.onClose();
+        controller.cancelTimer('tick');
+        expect(time.pendingTimers, isEmpty);
+        time.elapse(interval * 5);
+        expect(count, 5);
+        _close(controller, time);
+      });
     });
 
-    test('onClose cancels interval', () async {
-      final controller = PeriodicController();
-      controller.onInit();
-      int count = 0;
+    test('closing the controller stops an active interval', () {
+      fakeAsync((time) {
+        final controller = _TimeController()..onInit();
+        var count = 0;
+        controller.startInterval('tick', interval, (_) => count++);
 
-      controller.startInterval(
-        'test_interval',
-        const Duration(milliseconds: 10),
-        (timer) {
-          count++;
-        },
-      );
-
-      await Future.delayed(const Duration(milliseconds: 20));
-      final countBefore = count;
-
-      await controller.onClose();
-
-      await Future.delayed(const Duration(milliseconds: 50));
-      // Should not increment significantly after close (timing can be tricky but shouldn't run indefinitely)
-      expect(count, countBefore);
+        time.elapse(interval * 2);
+        expect(count, 2);
+        _close(controller, time);
+        time.elapse(interval * 5);
+        expect(count, 2);
+      });
     });
   });
 
-  group('LevitTimeMixin (Debounce)', () {
-    test('debounce limits execution', () async {
-      final controller = DebounceController();
-      controller.onInit();
-      int runs = 0;
+  group('LevitTimeMixin debounce', () {
+    test('only the last callback runs after the full delay', () {
+      fakeAsync((time) {
+        final controller = _TimeController()..onInit();
+        final calls = <int>[];
+        controller.debounce('id', delay, () => calls.add(1));
+        time.elapse(delay ~/ 2);
+        controller.debounce('id', delay, () => calls.add(2));
 
-      void trigger() =>
-          controller.debounce('id', const Duration(milliseconds: 20), () {
-            runs++;
-          });
-
-      trigger();
-      trigger();
-      trigger();
-
-      await Future.delayed(const Duration(milliseconds: 50));
-      expect(runs, 1);
-
-      await controller.onClose();
+        time.elapse(const Duration(milliseconds: 19));
+        expect(calls, isEmpty);
+        time.elapse(const Duration(milliseconds: 1));
+        expect(calls, [2]);
+        expect(time.pendingTimers, isEmpty);
+        _close(controller, time);
+      });
     });
 
-    test('cancelTimer prevents execution', () async {
-      final controller = DebounceController();
-      controller.onInit();
-      int runs = 0;
+    test('cancelTimer prevents a pending callback', () {
+      fakeAsync((time) {
+        final controller = _TimeController()..onInit();
+        var runs = 0;
+        controller.debounce('id', delay, () => runs++);
+        controller.cancelTimer('id');
 
-      controller.debounce('id', const Duration(milliseconds: 20), () {
-        runs++;
+        expect(time.pendingTimers, isEmpty);
+        time.elapse(delay);
+        expect(runs, 0);
+        _close(controller, time);
       });
-
-      // Renamed API
-      controller.cancelTimer('id');
-
-      await Future.delayed(const Duration(milliseconds: 50));
-      expect(runs, 0);
-
-      await controller.onClose();
     });
 
-    test('onClose cancels pending debounce', () async {
-      final controller = DebounceController();
-      controller.onInit();
-      int runs = 0;
+    test('closing the controller cancels a pending callback', () {
+      fakeAsync((time) {
+        final controller = _TimeController()..onInit();
+        var runs = 0;
+        controller.debounce('id', delay, () => runs++);
 
-      controller.debounce('id', const Duration(milliseconds: 50), () {
-        runs++;
+        _close(controller, time);
+        time.elapse(delay);
+        expect(runs, 0);
       });
-
-      await controller.onClose();
-
-      await Future.delayed(const Duration(milliseconds: 100));
-      expect(runs, 0);
     });
   });
 }

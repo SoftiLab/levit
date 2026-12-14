@@ -1,3 +1,21 @@
+## 0.2.0
+
+- **Breaking** `didAttachToScope` now follows the same teardown rules as `onInit`.
+  Calling `delete` or `reset` on the instance's own registration from this hook
+  returns a future that fails with `StateError`. Calling `dispose` on its scope
+  throws `StateError` and aborts setup. Start teardown after the hook returns,
+  for example with `scheduleMicrotask`.
+- If `onInit` or `didAttachToScope` throws, report the original error immediately
+  and clean up the new factory result once. Other instances stay usable.
+  Await `waitForInitialization()` for cleanup to finish and await removal to
+  observe cleanup failures.
+- Reject a failed factory result's attempts to wait for its own registration
+  or scope from drain and close callbacks with `StateError`.
+- Clear cached singleton values after a failed hook. Lazy registrations keep
+  their aliases for retry. A failed `put` removes all its aliases before
+  notifying observers.
+- Report synchronous setup outcomes and pending registration work to inspectors.
+
 ## 0.1.1
 
 - Notify deletion observers for aliases retired by canonical deletion, reset and disposal. Aggregate observer failures without disposing aliases.

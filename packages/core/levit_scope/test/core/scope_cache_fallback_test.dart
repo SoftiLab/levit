@@ -6,6 +6,30 @@ import 'package:test/test.dart';
 
 void main() {
   group('Ancestor resolution and implicit scope zones', () {
+    test('empty borrowed scopes still enforce the ancestor lifetime', () async {
+      final root = LevitScope.root();
+      addTearDown(root.dispose);
+      root.put(() => 'default');
+      root.put(() => 'named', tag: 'name');
+      root.bindExisting<Object, String>(sourceTag: 'name', tag: 'alias');
+      final middle = root.createScope('middle');
+      final child = middle.createScope('child', ownedByParent: false);
+      addTearDown(child.dispose);
+      expect(child.find<String>(), 'default');
+      expect(child.find<String>(tag: 'name'), 'named');
+      expect(child.isRegistered<Object>(tag: 'alias'), isTrue);
+      expect(await child.findAsync<Object>(tag: 'alias'), 'named');
+      middle.put(() => 'local', tag: 'name');
+      expect(child.find<String>(tag: 'name'), 'local');
+      await middle.delete<String>(tag: 'name');
+      expect(child.find<String>(tag: 'name'), 'named');
+      await middle.dispose();
+      expect(() => child.find<String>(), throwsStateError);
+      expect(() => child.find<String>(tag: 'name'), throwsStateError);
+      await expectLater(
+          child.findAsync<Object>(tag: 'alias'), throwsStateError);
+    });
+
     test(
       'find(type) throws after parent deletes previously resolved dependency',
       () async {

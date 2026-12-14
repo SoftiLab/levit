@@ -28,6 +28,26 @@ final class _RecordingMiddleware extends LevitReactiveMiddleware {
 void main() {
   tearDown(Lx.clearMiddlewares);
 
+  test('listener changes during dispatch apply on the next write', () async {
+    final source = 0.lx;
+    addTearDown(source.close);
+    final events = <String>[];
+    void removed() => events.add('removed');
+    void added() => events.add('added');
+    source.addListener(() {
+      events.add('first');
+      source.removeListener(removed);
+      source.addListener(added);
+    });
+    source.addListener(removed);
+    source.addListener(() => events.add('last'));
+    source.value = 1;
+    expect(events, ['first', 'removed', 'last']);
+    events.clear();
+    source.value = 2;
+    expect(events, ['first', 'last', 'added']);
+  });
+
   test(
     'LxComputed recomputes after same-turn collection mutation before activation',
     () async {

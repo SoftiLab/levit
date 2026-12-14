@@ -33,8 +33,9 @@ final class LevitMcpSession {
 
   /// Conditional watches retained for this producer session by this MCP server.
   late final watchList = LevitWatchList(sessionId);
+  LevitSnapshotBaseline? _baseline;
 
-  // Bounded ring of recent error envelopes (`reactive_error` or error logs).
+  // Bounded ring of recent diagnostic errors.
   final ListQueue<Map<String, dynamic>> _recentErrors = ListQueue();
   final Set<Object> _connections = Set<Object>.identity();
 
@@ -102,10 +103,16 @@ final class LevitMcpSession {
   }
 
   /// Summarizes this session for `list_sessions` and `levit://sessions`.
+  /// `lastSeq` is the latest applied sequence (-1 before the first delta).
+  /// `historyCapacity` applies separately to timeline events and task history.
+  /// `baselineSeq` is present only while a local comparison baseline exists.
   Map<String, dynamic> toSummaryJson() => {
     'sessionId': sessionId,
     'appId': appId,
     'connected': connected,
+    'lastSeq': snapshot.lastSeq,
+    if (_baseline != null) 'baselineSeq': _baseline?.lastSeq,
+    'historyCapacity': snapshot.maxEvents,
     'createdAt': createdAt.toUtc().toIso8601String(),
     'lastActivityAt': lastActivityAt.toUtc().toIso8601String(),
     'eventCount': eventCount,
@@ -117,6 +124,34 @@ final class LevitMcpSession {
     'droppedHistoryEvents': snapshot.droppedHistoryEvents,
     'droppedVariables': snapshot.droppedVariables,
   };
+}
+
+/// Internal MCP operations for one baseline per retained session.
+extension SessionComparison on LevitMcpSession {
+  /// Captures a connected observation. Throws [StateError] on conflict.
+  LevitSnapshotBaseline captureBaseline() {
+    if (!connected) throw StateError('Connect the session before capture.');
+    if (_baseline != null) {
+      throw StateError(
+        'A baseline already exists. Compare it or call clear_baseline first.',
+      );
+    }
+    return _baseline = LevitSnapshotBaseline.capture(sessionId, snapshot);
+  }
+
+  /// Compares retained observations. Throws [StateError] without a baseline.
+  LevitSnapshotComparison compareSnapshot(int limit) {
+    final baseline = _baseline;
+    if (baseline == null) throw StateError('Call capture_baseline first.');
+    return baseline.compare(sessionId, snapshot, limit: limit);
+  }
+
+  /// Releases the baseline, returning whether one was present.
+  bool clearBaseline() {
+    final hadBaseline = _baseline != null;
+    _baseline = null;
+    return hadBaseline;
+  }
 }
 
 /// Multi-session bounded store backing [LevitWebSocketRelay] and MCP tools.
@@ -233,9 +268,8 @@ final class LevitSessionStore {
   /// entries in [LevitMcpSession.recentErrors].
   ///
   /// Increments [LevitMcpSession.eventCount], updates
-  /// [LevitMcpSession.lastActivityAt], and records `'reactive_error'` events as
-  /// well as `'log'` events with level `'error'` or `'fatal'` into
-  /// [LevitMcpSession.recentErrors].
+  /// [LevitMcpSession.lastActivityAt], and records failed setup, reactive
+  /// errors and error or fatal logs in [LevitMcpSession.recentErrors].
   ///
   /// Throws [StateError] if [sessionId] is new and [maxSessions] connected
   /// sessions are already active.
@@ -276,7 +310,11 @@ final class LevitSessionStore {
     }
 
     // Validate and apply envelope before committing new/evicted sessions.
+    final previousSeq = session.snapshot.lastSeq;
     session.snapshot.applyEnvelope(envelope);
+    if (isSnapshot && session.snapshot.lastSeq < previousSeq) {
+      session.clearBaseline();
+    }
 
     if (isNew) {
       if (evictKey != null) _sessions.remove(evictKey);
@@ -309,19 +347,12 @@ final class LevitSessionStore {
     session.eventCount++;
     session.lastActivityAt = now;
 
-    final isErrorEvent =
-        envelope.type == 'reactive_error' ||
-        (envelope.type == 'log' &&
-            (data['level'] == 'error' || data['level'] == 'fatal'));
-    if (isErrorEvent) {
+    final summary = LevitSnapshotDiagnostics.extractErrorSummary(envelope);
+    if (summary != null) {
       session.recordError({
-        if (data['seq'] != null) 'seq': data['seq'],
-        'type': envelope.type,
-        'timestamp': data['timestamp'],
-        if (data['reactiveId'] != null) 'reactiveId': data['reactiveId'],
-        if (data['name'] != null) 'name': data['name'],
-        if (data['error'] != null) 'error': data['error'],
-        if (data['data'] != null) 'message': data['data'],
+        ...summary,
+        // Older clients read log text from this field.
+        if (summary['data'] != null) 'message': summary['data'],
       });
     }
     return session;

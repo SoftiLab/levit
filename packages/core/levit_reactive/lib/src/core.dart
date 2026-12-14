@@ -497,8 +497,6 @@ class LevitReactiveNotifier {
   bool _isPendingPropagate = false;
   // Reused snapshot of listeners for stable notify loops.
   List<void Function()>? _notifySnapshot;
-  int _snapshotGeneration = 0;
-  int _setGeneration = 0;
 
   /// The distance of this notifier from the primary state sources.
   /// Used to ensure correct notification order.
@@ -532,13 +530,12 @@ class LevitReactiveNotifier {
       added = true;
     } else if (_setListeners != null) {
       if (_setListeners!.add(listener)) {
-        _setGeneration++;
+        _notifySnapshot = null;
         added = true;
       }
     } else if (_singleListener != listener) {
       _setListeners = {_singleListener!, listener};
       _singleListener = null;
-      _setGeneration++;
       added = true;
     }
 
@@ -566,12 +563,13 @@ class LevitReactiveNotifier {
     } else {
       final listeners = _setListeners;
       if (listeners != null && listeners.remove(listener)) {
-        _setGeneration++;
+        // An in-flight dispatch keeps its local snapshot. Release the field
+        // immediately so a quiet source cannot retain a detached listener.
+        _notifySnapshot = null;
         removed = true;
         if (listeners.length == 1) {
           _singleListener = listeners.first;
           _setListeners = null;
-          _notifySnapshot = null;
         }
       }
     }
@@ -714,12 +712,11 @@ class LevitReactiveNotifier {
 
     // Snapshot avoids concurrent modification while listeners mutate subscriptions.
     var snapshot = _notifySnapshot;
-    if (snapshot == null || _snapshotGeneration != _setGeneration) {
+    if (snapshot == null) {
       final listeners = _setListeners;
       if (listeners == null || listeners.isEmpty) return;
       snapshot = listeners.toList(growable: false);
       _notifySnapshot = snapshot;
-      _snapshotGeneration = _setGeneration;
     }
 
     final length = snapshot.length;
@@ -875,7 +872,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
   }
 
   void _notifyMetadata() {
-    for (final middleware in LevitReactiveMiddleware._middlewares.toList()) {
+    for (final middleware in LevitReactiveMiddleware._middlewareSnapshot) {
       if (middleware is LevitReactiveMetadataObserver) {
         (middleware as LevitReactiveMetadataObserver).onReactiveMetadata(this);
       }

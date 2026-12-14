@@ -1,3 +1,11 @@
+## 0.2.0
+
+- Update the Dart kit to `levit_dart` 0.2.0. Failed factory results now
+  release their resources, and lazy singleton retries resolve a fresh
+  instance through the original key or an alias.
+- Stop `LevitTimeMixin` timer and countdown callbacks as soon as their
+  controller starts closing.
+
 ## 0.1.1
 
 - Require levit_dart ^0.1.1 for the updated reactive helpers and task telemetry.

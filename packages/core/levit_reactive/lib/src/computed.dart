@@ -387,7 +387,7 @@ class LxComputed<T> extends _ComputedBase<T> {
     tracker.trackReactives = LevitReactiveMiddleware._hasGraphChangeMiddlewares;
     // Verify every read against the last successful order. A changed, repeated,
     // or reordered read falls back to normal dependency capture immediately.
-    tracker.expect(_orderedDependencies);
+    tracker.expect(_orderedDependencies, _multipleDependencies);
     final previousProxy = _LevitReactiveCore.proxy;
     try {
       _LevitReactiveCore.proxy = tracker;
@@ -1291,10 +1291,12 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
 /// Captures all dependencies into a set (for Sync Computed).
 class _DependencyTracker implements LevitReactiveObserver {
   // Small graphs use list storage; larger graphs switch to set semantics.
+  static const _listLimit = 8;
   final List<LevitReactiveNotifier> _listDeps = [];
   final Set<LevitReactiveNotifier> _setDeps = Set.identity();
   bool _useSet = false;
   List<LevitReactiveNotifier>? _expected;
+  Set<LevitReactiveNotifier>? _expectedSet;
   int _matched = 0;
 
   final Set<LxReactive> reactives =
@@ -1318,13 +1320,16 @@ class _DependencyTracker implements LevitReactiveObserver {
       if (_useSet) _setDeps.clear();
     }
     _expected = null;
+    _expectedSet = null;
     _matched = 0;
     _useSet = false;
     if (trackReactives) reactives.clear();
   }
 
-  void expect(List<LevitReactiveNotifier>? dependencies) {
+  void expect(List<LevitReactiveNotifier>? dependencies,
+      [Set<LevitReactiveNotifier>? subscriptions]) {
     _expected = dependencies;
+    _expectedSet = subscriptions;
   }
 
   bool matches(List<LevitReactiveNotifier>? dependencies) =>
@@ -1352,8 +1357,16 @@ class _DependencyTracker implements LevitReactiveObserver {
         _matched++;
         return;
       }
-      for (var i = 0; i < _matched; i++) {
-        if (identical(expected[i], dep)) return;
+      // Only after the entire order matches is every subscription a duplicate.
+      // A wide partial match switches to identity capture once, keeping a
+      // second pass over the same inputs linear even for pull-only reads.
+      if (_matched <= _listLimit) {
+        for (var i = 0; i < _matched; i++) {
+          if (identical(expected[i], dep)) return;
+        }
+      } else if (_matched == expected.length &&
+          (_expectedSet?.contains(dep) ?? false)) {
+        return;
       }
       _captureMatchedPrefix();
     }
@@ -1364,7 +1377,7 @@ class _DependencyTracker implements LevitReactiveObserver {
 
     if (_listDeps.contains(dep)) return;
 
-    if (_listDeps.length >= 8) {
+    if (_listDeps.length >= _listLimit) {
       _useSet = true;
       _setDeps.addAll(_listDeps);
       _setDeps.add(dep);
@@ -1386,15 +1399,14 @@ class _DependencyTracker implements LevitReactiveObserver {
 class _AsyncLiveTracker implements LevitReactiveObserver {
   final LxAsyncComputed _computed;
   final int _executionId;
-  final Set<LxReactive> reactives =
-      Set.identity(); // Graph reporting for middleware/monitoring.
+  final Set<LxReactive> reactives;
   final bool trackReactives;
 
   _AsyncLiveTracker(
     this._computed,
     this._executionId, {
     this.trackReactives = false,
-  });
+  }) : reactives = trackReactives ? Set.identity() : const {};
 
   bool get _isCurrent => _computed._executionId == _executionId;
 

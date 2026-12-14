@@ -1,0 +1,19 @@
+[
+  {"name":"list_sessions","arguments":{}},
+  {"name":"diagnose_runtime","arguments":{"sessionId":"field"}},
+  {"name":"inspect_dependencies","arguments":{"sessionId":"field","query":"quantity","limit":10}},
+  {"name":"inspect_reactive_graph","arguments":{"sessionId":"field","reactiveId":42}},
+  {"name":"inspect_dependencies","arguments":{"sessionId":"field","anchor":"reactive:42"}},
+  {"name":"query_timeline","arguments":{"sessionId":"field","reactiveId":42,"sinceSeq":1,"untilSeq":3}},
+  {"name":"capture_baseline","arguments":{"sessionId":"field"}},
+  {"name":"compare_snapshot","arguments":{"sessionId":"field","limit":10}},
+  {"name":"clear_baseline","arguments":{"sessionId":"field"}},
+  {"name":"inspect_scope_tree","arguments":{"sessionId":"field","rootScopeId":7}},
+  {"name":"query_timeline","arguments":{"sessionId":"field","scopeId":7,"category":"di","sinceSeq":-1,"limit":20}},
+  {"name":"inspect_task_tree","arguments":{"sessionId":"field","taskId":"export","limit":5}},
+  {"name":"inspect_task_execution","arguments":{"sessionId":"field","executionId":"run-a","sinceSeq":-1,"limit":50}},
+  {"name":"list_watches","arguments":{"sessionId":"field"}},
+  {"name":"create_watch","arguments":{"sessionId":"field","reactiveId":42,"operator":"<","value":0}},
+  {"name":"get_watch_hits","arguments":{"sessionId":"field","watchId":1}},
+  {"name":"remove_watch","arguments":{"sessionId":"field","watchId":1}}
+]

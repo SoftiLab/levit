@@ -163,6 +163,11 @@ LScopedView.put(
 );
 ```
 
+Keep stream wrappers on their owner with a field such as
+`late final count = lxStream(() => repository.counts);`. Each new wrapper
+returned by a getter creates a new observation. Treat names as diagnostic
+labels and keep the same object when you want to preserve a subscription.
+
 ### Reactions & external resources (`onInit()` and `own(...)`)
 
 When a controller needs a Flutter resource (like `TextEditingController`), a
@@ -546,5 +551,5 @@ extension AppContextDeps on LevitContext {
   - [levit_lints](../../packages/tools/levit_lints) — native Dart analyzer plugin (Dart 3.10+, 10 rules) catching lifecycle, ownership, lazy `LxWorker`, redundant `LWatch`, and unscoped overlay mistakes in your IDE and CI.
   - [levit_mcp](../../packages/tools/levit_mcp) — app-read-only MCP server (plus inspector-local conditional watches) for live runtime inspection by AI coding agents (Dart 3.7+).
 - **Reference & Compatibility:**
-  - [API Stability](STABILITY.md) · [SDK Compatibility](SDK_COMPATIBILITY.md)
+  - [Upgrading Levit](UPGRADING.md) · [API Stability](STABILITY.md) · [SDK Compatibility](SDK_COMPATIBILITY.md)
   - API Reference on pub.dev: [`levit_flutter`](https://pub.dev/documentation/levit_flutter/latest/) · [`levit`](https://pub.dev/documentation/levit/latest/)

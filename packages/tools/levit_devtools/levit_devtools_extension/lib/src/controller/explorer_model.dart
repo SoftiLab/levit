@@ -228,8 +228,8 @@ final class ExplorerModel {
               r.dependencies.isNotEmpty),
       ExplorerFilter.highListeners => r != null && r.listenerCount >= threshold,
       ExplorerFilter.closing => n.scope?.progress['isClosing'] == true,
-      ExplorerFilter.pending =>
-        (n.scope?.progress['pendingInitializations'] as int? ?? 0) > 0,
+      ExplorerFilter.pending => (n.scope?.pendingInitializations ?? 0) > 0 ||
+          (n.metadata?['pendingInitializations'] as int? ?? 0) > 0,
     };
   }
 

@@ -1,3 +1,9 @@
+## 0.2.0
+
+- Add an inspector SPI for comparing lifecycle metadata within one session, with bounded evidence and no retained application values.
+- Report synchronous dependency setup failures separately from readiness. Include pending registration work in scope diagnostics and share timeline paging across inspectors.
+- Remove aliases from live and replayed snapshots when eager registration fails.
+
 ## 0.1.1
 
 - Preserve task sensitivity and observed cleanup registrations in live and retained data. Expose local attachment and built-in WebSocket readiness.

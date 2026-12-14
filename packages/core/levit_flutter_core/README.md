@@ -35,7 +35,7 @@ Register dependencies in the owning `LScope.configure` callback with `scope.put<
 
 ```yaml
 dependencies:
-  levit_flutter_core: ^0.1.1
+  levit_flutter_core: ^0.2.0
 ```
 
 ```dart
@@ -71,6 +71,16 @@ void main() {
   );
 }
 ```
+
+## Keeping observations stable
+
+`LWatch` follows the object read on each build. Changing a name or owner ID
+only affects diagnostics. Switching between two live fields with the same
+label moves the subscription to the selected field.
+
+Create stream wrappers once on their owner, for example with
+`late final count = lxStream(() => repository.counts);`. Returning a new
+`LxStream` from a getter starts a new observation on every rebuild.
 
 ## Route-Aware Scoping & Overlay Capture
 

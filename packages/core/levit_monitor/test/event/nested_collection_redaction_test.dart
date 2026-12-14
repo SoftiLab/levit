@@ -3,8 +3,46 @@ import 'package:levit_monitor/spi.dart';
 import 'package:levit_reactive/levit_reactive.dart';
 import 'package:test/test.dart';
 
+class _CountedValue {
+  int reads = 0;
+
+  @override
+  String toString() => 'read ${++reads}';
+}
+
 void main() {
   group('Nested collection redaction in monitor events', () {
+    test('display and structured fields share a single collection preview',
+        () async {
+      final item = _CountedValue();
+      final value = [item];
+      final source = LxVar(value);
+      addTearDown(source.close);
+      final change = LevitReactiveChange(
+        valueType: List,
+        oldValue: const [],
+        newValue: value,
+      );
+      final init = LevitReactiveInitEvent(sessionId: 's', reactive: source);
+      final update = LevitReactiveChangeEvent(
+          sessionId: 's', reactive: source, change: change);
+      final batch = LevitReactiveBatchEvent(
+          sessionId: 's', change: LevitReactiveBatch([(source, change)]));
+      for (final event in [init, update, batch]) {
+        item.reads = 0;
+        final data = event.freeze().envelope.data;
+        final fields = event == batch ? (data['entries'] as List).single : data;
+        expect(fields[event == init ? 'initialValue' : 'newValue'], '[read 1]');
+        expect(fields['structuredValue']['value'], ['read 1']);
+        expect(item.reads, 1);
+      }
+      source.isSensitive = true;
+      final hidden = update.freeze().envelope.data;
+      expect(hidden['newValue'], '***');
+      expect(hidden, isNot(contains('structuredValue')));
+      expect(item.reads, 1);
+    });
+
     test(
       'LevitReactiveChangeEvent formats nested maps, iterables, nulls, sensitive reactives, and deep graphs without leaking secrets',
       () async {

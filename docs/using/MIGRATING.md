@@ -6,6 +6,9 @@ and **GetX** onto Levit's ownership-first runtime.
 If you are brand new to Levit, read [Getting Started](ONBOARDING.md) alongside
 this guide.
 
+If your app already uses Levit and you're changing versions, see
+[Upgrading Levit](UPGRADING.md).
+
 ---
 
 ## 1. Concept Mapping Cheat Sheet

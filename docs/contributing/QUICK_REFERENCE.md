@@ -42,6 +42,8 @@ Fast orientation for routine edits and reviews. For full detail on scopes, store
 - `Levit.find<T>()` in pure Dart; `context.levit.find<T>()` in Flutter widgets.
 - Optional lookups (`findOrNull` / `findOrNullAsync`) return `null` only on absence; builder and type errors propagate.
 - `tag` disambiguates same-type registrations; `isFactory: true` creates a fresh instance per lookup (registering scope owns disposable factory results; `await scope.releaseFactoryInstance(instance)` releases early).
+- Synchronous factory hook failures start rollback immediately. From outside drain and close, await the registering scope's `waitForInitialization()` for settlement and await removal to observe cleanup errors.
+- After a singleton hook fails, lazy registrations keep their aliases and rebuild on retry. A failed `put` removes the binding and its aliases.
 - `permanent: true` survives non-forced `reset()` only; `scope.dispose()` always force-clears all owned registrations.
 - `createScope('name')` owns child scopes by default (`ownedByParent: true`).
 - `LevitStore` / `LevitAsyncStore` — portable per-scope recipes (optional `name:` for diagnostics); resolve via `scope.findStore`, `ref.findStore`, or `context.levit.findStore`; inherit from ancestors by default (`localOnly: true` forces local state); override via `scope.applyOverrides([...])`.
@@ -78,7 +80,7 @@ void onInit() {
 
 ## Flutter Widgets
 
-- `LWatch` — implicit reactive rebuild (narrow subtrees or when `autoWatch: false`).
+- `LWatch` tracks sources by identity. Keep wrappers in stable owner fields such as `late final count = lxStream(() => repo.counts);`.
 - `LView` / `LScopedView` have `autoWatch: true` by default — read reactives directly in `buildView`/`builder`; do not wrap the entire return tree in `LWatch`.
 - `LBuilder` / `LSelectorBuilder` / `LStatusBuilder` — observe explicit `LxReadable<T>`.
 - `LView` / `LAsyncView` — consume an existing dependency (no `.put`; pass `args:` to re-resolve when inputs change).
@@ -97,7 +99,8 @@ void onInit() {
 - **Optional tools (`packages/tools/`):**
   - `levit_devtools` (Dart 3.4+) — read-only Flutter DevTools extension (`LevitDevTools.attach()`).
   - `levit_lints` (Dart 3.10+) — native analyzer plugin (10 lifecycle/scoping/overlay rules).
-  - `levit_mcp` (Dart 3.7+) — app-read-only live runtime MCP server with inspector-local watches (`levit_mcp`).
+  - `levit_mcp` (Dart 3.7+) — app-read-only live runtime MCP server with inspector-local watches and baselines (`levit_mcp`).
+  - For lifecycle checks, capture before the action and compare after teardown in DevTools **Diagnostics** or with `capture_baseline` and `compare_snapshot` in the same MCP session. Release your baseline with `clear_baseline`.
   - `skills/levit/` — portable Agent Skill.
 
 ---
@@ -128,4 +131,4 @@ melos run ci --no-select
 - Full architecture & patterns: [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md)
 - Setup, CI, test naming & release workflow: [Development & Testing](DEVELOPMENT_AND_TESTING.md)
 - DartDoc, README, and change-propagation rules: [Documentation Standards](DOCUMENTATION_STANDARDS.md)
-- User-facing guides: [Onboarding](../using/ONBOARDING.md) · [Migrating](../using/MIGRATING.md) · [Advanced Recipes](../using/ADVANCED.md)
+- User-facing guides: [Onboarding](../using/ONBOARDING.md) · [Migrating](../using/MIGRATING.md) · [Upgrading](../using/UPGRADING.md) · [Advanced Recipes](../using/ADVANCED.md)

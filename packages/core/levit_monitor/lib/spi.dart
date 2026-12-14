@@ -3,7 +3,8 @@
 /// Exposes [LevitMonitorMiddleware], [LevitStateSnapshot], [LevitEventEnvelope],
 /// shadow state models ([LevitScopeModel], [LevitDependencyModel],
 /// [LevitReactiveModel]), diagnostics ([LevitSnapshotDiagnostics],
-/// [LevitDiagnosticFinding], [LevitDiagnosticSeverity]), graph inspection and
+/// [LevitDiagnosticFinding], [LevitDiagnosticSeverity]), lifecycle comparisons
+/// ([LevitSnapshotBaseline], [LevitSnapshotComparison]), graph inspection and
 /// local watches ([LevitDependencyInspection], [LevitWatchList],
 /// [LevitConditionalWatch], [LevitTaskHistory]), and all granular
 /// [LevitMonitorEvent] subtypes for DevTools, custom inspectors, and benchmarks.
@@ -51,6 +52,8 @@ export 'src/monitor_library.dart'
         LevitScopeCreateEvent,
         LevitScopeDisposeEvent,
         LevitScopeModel,
+        LevitSnapshotBaseline,
+        LevitSnapshotComparison,
         LevitSnapshotDiagnostics,
         LevitSnapshotEvent,
         LevitTaskHistory,

@@ -1,3 +1,8 @@
+## 0.2.0
+
+- Capture and compare local baselines in Diagnostics. Explore lifecycle findings and include the last comparison in the redacted JSON export.
+- Keep errors arriving during refresh in Diagnostics. Include registration work in pending counts and expose forward paging and scope and reactive filters over the VM Service.
+
 ## 0.1.1
 
 - Show observed cleanup registrations separately from owner labels. Add a monitoring status query and opt-in native debug field-name inference.

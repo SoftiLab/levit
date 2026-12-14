@@ -128,9 +128,13 @@ void main() {
     });
 
     testWidgets(
-      'stabilizes logical dependency when getter recreates named reactive',
+      'an owner keeps the same stream subscription across rebuilds',
       (tester) async {
-        final source = _UnstableNamedStreamSource();
+        final scope = Levit.createScope('stream');
+        var listens = 0;
+        final events =
+            StreamController<int>.broadcast(onListen: () => listens++);
+        final source = scope.put(() => _StreamOwner(events.stream));
 
         await tester.pumpWidget(
           MaterialApp(
@@ -143,19 +147,26 @@ void main() {
 
         expect(find.text('Last: -1'), findsOneWidget);
 
-        source.add(1);
+        events.add(1);
         await tester.pump();
         await tester.pump();
         await tester.pump();
         expect(find.text('Last: 1'), findsOneWidget);
 
-        source.add(2);
+        events.add(2);
         await tester.pump();
         await tester.pump();
         await tester.pump();
         expect(find.text('Last: 2'), findsOneWidget);
 
-        await source.close();
+        expect(listens, 1);
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(events.hasListener, isFalse);
+        await tester.runAsync(() async {
+          await scope.dispose();
+          await events.close();
+        });
+        expect(source.mediaLibrary.isDisposed, isTrue);
       },
     );
   });
@@ -228,7 +239,8 @@ void main() {
       expect(find.text('1'), findsOneWidget);
     });
 
-    testWidgets('handles ambiguous logical keys in multi dependency mode', (
+    testWidgets(
+        'two identically named fields contribute independently to the sum', (
       tester,
     ) async {
       final left = 1.lx
@@ -251,28 +263,15 @@ void main() {
       await tester.pumpWidget(buildStage());
       expect(find.text('sum:3'), findsOneWidget);
 
-      // Rebuild the same element so resolveReactiveRead uses the logical index
-      // built from the previous multi-dependency subscription set.
       await tester.pumpWidget(buildStage());
       expect(find.text('sum:3'), findsOneWidget);
     });
   });
 }
 
-class _UnstableNamedStreamSource {
-  static const _ownerId = 'test-owner';
-  static const _name = 'mediaLibrary';
+class _StreamOwner extends LevitController {
+  _StreamOwner(this.events);
 
-  final StreamController<int> _controller = StreamController<int>.broadcast();
-
-  LxStream<int> get mediaLibrary {
-    final reactive = LxStream<int>(_controller.stream);
-    reactive.ownerId = _ownerId;
-    reactive.name = _name;
-    return reactive;
-  }
-
-  void add(int value) => _controller.add(value);
-
-  Future<void> close() => _controller.close();
+  final Stream<int> events;
+  late final mediaLibrary = lxStream(() => events, name: 'mediaLibrary');
 }

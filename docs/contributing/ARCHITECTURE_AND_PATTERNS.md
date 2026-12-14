@@ -100,6 +100,9 @@ Key contracts:
 - Child scopes created via `createScope('name')` are owned by their parent by default (`ownedByParent: true`) and close before parent dependencies.
 - Use `permanent: true` for dependencies that should survive a *non-forced* `reset()`. `scope.dispose()` always calls `reset(force: true)`, so permanents do not leak across disposed widget scopes or tests.
 - Use `isFactory: true` on `lazyPut` when each resolution should create a fresh instance. The registering scope owns disposable factory results (including async results arriving during removal); `await scope.releaseFactoryInstance(instance)` releases one early.
+- If a factory's `onInit` or `didAttachToScope` throws synchronously, preserve the lookup error and roll back only the newly admitted instance. Track its cleanup on the registration so removal waits and reports failures. Keep earlier instances available for independent release.
+- During factory rollback, guard drain and close against waiting for the same registration or its scope, including `waitForInitialization()`. Keep synchronous cancellation free to start deletion.
+- On singleton hook failure, evict cached values for the typed key and every alias. Preserve lazy bindings for retry. Remove eager bindings and their aliases before notifying deletion observers.
 - Do not replace an instantiated synchronous registration in place—`await Levit.delete<T>()` first.
 - Optional lookups (`findOrNull` / `findOrNullAsync`) return `null` only for missing registrations; builder and type errors propagate.
 - Scope cleanup is LIFO and best-effort; multiple cleanup failures aggregate into `LevitDisposalException`. Self-disposal from inside initialization throws `StateError`.
@@ -224,6 +227,7 @@ return LScopedView<CounterController>.put(
 ```
 
 - With `autoWatch: true` (default on `LView` / `LScopedView`), read reactives directly in `buildView`/`builder`; do not wrap the entire return in `LWatch`. Set `autoWatch: false` and wrap narrower subtrees in `LWatch` on larger screens.
+- Reconcile `LWatch` reads by object identity, including across factory instances with matching labels. Keep stream wrappers on the owner with `late final` and `lxStream`. Diagnostic metadata must never redirect a read.
 - Both **page-scoped** (`LScopedView` per route/sheet) and **root-permanent** (`permanent: true` on the root scope, consumed with `LView`) lifetime styles are supported.
 - See the [cold-start GoRouter example](../../examples/route_scopes/lib/academic_deep_link.dart) for an app-owned refresh adapter and destination-scoped lookup.
 - **GoRouter:** Shell route + shell `LScopedView`/`LView` + nested page scopes is supported; `LRouteScope`/`LAsyncRouteScope` bind lifetime to route identity (see [`examples/route_scopes`](../../examples/route_scopes)).
@@ -287,8 +291,9 @@ Use `levit_dart` utilities (re-exported by `levit` and `levit_flutter`) for cont
 - **Retries & conflict policies:** `LevitRetryPolicy(shouldRetry: ..., maxRetries: ...)` provides bounded exponential backoff + jitter (cancellation and deadline errors are never retried). Conflict policies: `reject` (default), `join`, `drop`, `restart`, `enqueue`, `coalesceLatest`.
 - **Isolates:** Use `ctx.offload(worker, input)` inside a running native task (reuses slot and cancellation, supports `progressStart`/`progressEnd`), or `scheduleIsolate` / `submitIsolate` / `runIsolateTask` for single-step isolate jobs. Import `tasks.dart` for `LevitIsolateTaskContext`.
 - **Keyed queries (`utilities.dart`):** Use `lxAsyncMap<K, T>` / `LevitAsyncMap<K, T>`; pass `map.entry(key)` to `LStatusBuilder` and await `fetch(key)` / `refresh(key)`.
-- **Timers & loops (`utilities.dart`):** `LevitTimeMixin` provides debounce, throttle, intervals, and elapsed-time `LevitCountdown`s. `LevitLoopMixin` / `LevitLoopEngine` manage periodic loops—always await `stopService`, `stopAllServices`, and `dispose`, and keep manual pause (`pauseService`) separate from lifecycle bulk pause (`pauseAllServices`).
+- **Timers & loops (`utilities.dart`):** `LevitTimeMixin` provides debounce, throttle, intervals, and elapsed-time `LevitCountdown`s. It stops them in `requestCancel`, before any work drains, so pending callbacks never reach a closing controller and mixin order does not matter. `LevitLoopMixin` / `LevitLoopEngine` manage periodic loops—always await `stopService`, `stopAllServices`, and `dispose`, and keep manual pause (`pauseService`) separate from lifecycle bulk pause (`pauseAllServices`).
 - **Selection state:** Keep selected IDs in a controller-owned `LxSet`; use `assignOne` for single selection.
+- For [debounced search and refresh](../../packages/kits/levit_flutter/example/lib/catalog_sync.dart), invalidate the previous request before the delay. Share one task ID and guard publication with a revision and `!isClosed`.
 
 ---
 
@@ -298,10 +303,39 @@ Levit exposes DI (`Levit.addDependencyMiddleware`), reactive (`Levit.addStateMid
 
 Because `levit_monitor` does not depend on `levit_dart`, bridge task transitions at app bootstrap using `LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent)` (from your kit's `tasks.dart` barrel).
 
+Keep inspector behavior in the monitor SPI. `LevitDependencyInitObserver`
+reports the outcome of both synchronous setup hooks. `LevitSnapshotDiagnostics`
+counts scope and registration work, including rollback. MCP and the VM Service
+use `LevitStateSnapshot.timelinePage` for whole batches, compact scope records
+and forward paging. Replay the [shared inspector events](../../test/fixtures/inspector_events.dart)
+in both consumers when changing these contracts.
+
+Keep comparison logic in the internal monitor SPI. Capture a
+`LevitSnapshotBaseline` on demand and compare only observations from the
+same producer session. Project scalar lifecycle metadata explicitly. Never
+retain models, previews, payloads or events in a baseline. Keep scope progress
+slots separate from DI event keys and distinguish cleanup registration from
+attribution. A finding describes the endpoints only. Keep it outside live
+health checks. Replay `editorGrowth` in both consumers and test the matching
+MCP follow-up and DevTools navigation when adding a finding.
+
+MCP investigations pin `sessionId` across calls. Keep `structuredContent`
+and JSON text equivalent. `diagnose_runtime.nextQueries` must point to
+read-only tools in that session. Scope timeline evidence with exclusive
+`sinceSeq` and inclusive `untilSeq`. Match graph instances by `reactiveId`.
+For task discovery and `inspect_task_execution`, combine
+`snapshot.taskHistory.events` with `activeIsolates` and deduplicate by
+sequence. Group by execution ID within a session. General history can roll
+over while the task transitions are still available.
+
+The [MCP workflow tests](../../packages/tools/levit_mcp/test/src/investigation_workflows_test.dart)
+execute the JSON call examples in the [Levit investigation guide](../../skills/levit/references/monitoring_and_mcp.md)
+against the registered server. Keep the examples and their fixture in sync.
+
 Optional tooling in `packages/tools/`:
 - **`levit_devtools`** (Dart 3.4+): Read-only Flutter DevTools extension host and `LevitVmServiceTransport` over `dart:developer` (UI source in `packages/tools/levit_devtools/levit_devtools_extension`).
 - **`levit_lints`** (Dart 3.10+): Native Dart analyzer plugin with 10 rules (`await_levit_lifecycle`, `avoid_global_levit_in_widgets`, `discarded_levit_future`, `must_call_super_levit_lifecycle`, `unowned_levit_resource`, `avoid_late_lx_worker`, `avoid_plain_lx_status_fields`, `avoid_preconstructed_levit_put`, `avoid_redundant_outer_lwatch`, `avoid_unscoped_overlay`).
-- **`levit_mcp`** (Dart 3.7+): App-read-only stdio MCP server (with inspector-local conditional watches) accepting authenticated loopback `LevitWebSocketTransport` telemetry.
+- **`levit_mcp`** (Dart 3.7+): App-read-only stdio MCP server with inspector-local conditional watches and lifecycle baselines, accepting authenticated loopback `LevitWebSocketTransport` telemetry.
 - **`skills/levit/`**: Portable Agent Skill for external repositories using Levit.
 
 ---
@@ -313,4 +347,4 @@ The core runtime stays storage-agnostic: persistence interfaces, codecs, storage
 - [Quick Reference](QUICK_REFERENCE.md)
 - [Development & Testing](DEVELOPMENT_AND_TESTING.md) (setup, CI checks, semantic test naming, release checklist)
 - [Documentation Standards](DOCUMENTATION_STANDARDS.md) (DartDoc rules, change-propagation matrix, `check_docs.dart`)
-- User docs: [Getting Started](../using/ONBOARDING.md) · [Migrating](../using/MIGRATING.md) · [Advanced Recipes](../using/ADVANCED.md) · [API Stability](../using/STABILITY.md) · [SDK Compatibility](../using/SDK_COMPATIBILITY.md)
+- User docs: [Getting Started](../using/ONBOARDING.md) · [Migrating](../using/MIGRATING.md) · [Upgrading](../using/UPGRADING.md) · [Advanced Recipes](../using/ADVANCED.md) · [API Stability](../using/STABILITY.md) · [SDK Compatibility](../using/SDK_COMPATIBILITY.md)

@@ -22,8 +22,8 @@ Add `levit_monitor` when you need:
 
 ```yaml
 dependencies:
-  levit: ^0.1.1
-  levit_monitor: ^0.1.1
+  levit: ^0.2.0
+  levit_monitor: ^0.2.0
 ```
 
 ```dart
@@ -117,6 +117,40 @@ emit complete scope records whenever ownership or initialization state changes,
 so dropped earlier frames never produce partial deltas. See the inline DartDoc
 in `package:levit_monitor/levit_monitor_protocol.dart` and
 `package:levit_monitor/spi.dart` for exact wire schemas and flag layouts.
+
+For dependencies with lifecycle hooks, `di_instance_init` means that both
+`onInit` and `didAttachToScope` returned without a synchronous exception.
+Async work can still be pending. A synchronous failure emits
+`di_instance_init_failed` with the registration key and remaining owned
+factory count. The event omits the exception text and the rejected instance.
+An earlier successful factory result stays active.
+
+The shared diagnostics add each registration's pending count to the scope's
+own count. These are tracked operations, including rollback and cleanup.
+A positive count alone does not establish that cleanup is stuck.
+
+## Compare lifecycle observations
+
+The inspector SPI in `package:levit_monitor/spi.dart` provides
+`LevitSnapshotBaseline.capture(sessionId, snapshot)` and
+`baseline.compare(sessionId, snapshot)`. DevTools and MCP run these on
+demand against their own shadow state. Capturing copies diagnostic IDs,
+scope names and lifecycle metadata. It retains no reactive values, previews,
+task payloads or event history. Repeated comparisons use the original baseline.
+
+Scope and reactive IDs identify instances. DI event keys and scope progress
+keys identify registration slots in separate tables. Aliases do not own
+additional instances. Stored progress rows are capped at `maxDependencies`.
+The result includes counts, signed deltas and ordered samples of added,
+removed and changed rows. Samples default to 10 per group, configurable
+from 1 to 50. Check `notes` for missing progress and retention limits.
+
+Use two different sequence numbers to investigate pending work, closing
+scopes, listener and factory growth, lost cleanup registrations and isolate
+starts observed at both endpoints. Only confirmed active starts count.
+Lifecycle findings are informational. Scope disposal prunes some reactive
+rows even without individual disposal events. A missing row cannot establish
+successful cleanup, and a retained row can have a longer intended lifetime.
 
 ## Design Principles
 

@@ -12,6 +12,8 @@ import 'package:levit_devtools_extension/src/controller/timeline_controller.dart
 import 'package:levit_flutter/levit_testing.dart';
 import 'package:levit_monitor/spi.dart';
 
+import '../../../../../test/fixtures/inspector_events.dart';
+
 class FakeDevToolsClient implements LevitDevToolsClient {
   LevitRemoteSnapshotResult snapshotResult;
   List<LevitEventEnvelope> history;
@@ -74,6 +76,210 @@ class _DelayedHistoryClient extends FakeDevToolsClient {
 
 void main() {
   group('Inspector scoped controllers', () {
+    test('comparison is frozen across live events and resets with the producer',
+        () async {
+      final harness = LevitTestScope();
+      addTearDown(harness.close);
+      final client = harness.put(() => FakeDevToolsClient(
+            snapshotResult: const LevitRemoteSnapshotResult(
+                attached: true, snapshot: {'sessionId': 'field', 'lastSeq': 0}),
+            history: [
+              LevitEventEnvelope(pendingFactory),
+              LevitEventEnvelope(quantityBatch)
+            ],
+          ));
+      configureInspectorScope(harness.scope, client: client);
+      final session = harness.find<InspectorSessionController>();
+      final diagnostics = harness.find<DiagnosticsController>();
+      await Future<void>.delayed(Duration.zero);
+      diagnostics.captureBaseline();
+      expect(diagnostics.baselineSeq, 2);
+      session.togglePause();
+      for (final row in editorGrowth) {
+        client.eventStream.add(LevitEventEnvelope(row));
+      }
+      await Future<void>.delayed(Duration.zero);
+      diagnostics.compareSnapshot();
+      expect(diagnostics.comparison, isNull);
+      session.togglePause();
+      diagnostics.compareSnapshot();
+      final report = diagnostics.comparison ?? fail('Expected report');
+      expect(report.totals['listeners']?['delta'], 1);
+      expect(report.totals['factoryInstances']?['delta'], 2);
+      expect(report.findings, hasLength(3));
+      expect(diagnostics.findings, hasLength(1));
+      client.eventStream
+          .add(LevitEventEnvelope({...editorGrowth.first, 'seq': 5}));
+      await Future<void>.delayed(Duration.zero);
+      expect(diagnostics.comparison?.lastSeq, 4);
+      diagnostics.compareSnapshot();
+      expect(diagnostics.comparison?.totals['listeners']?['delta'], 2);
+      expect(
+          session.exportRedactedJson(diagnostics.findings,
+              comparison: diagnostics.comparison),
+          contains('listener_growth'));
+      client.history = [];
+      await session.refresh();
+      expect(diagnostics.baselineSeq, isNull);
+      diagnostics.captureBaseline();
+      diagnostics.compareSnapshot();
+      client.snapshotResult = const LevitRemoteSnapshotResult(
+          attached: true, snapshot: {'sessionId': 'second', 'lastSeq': 20});
+      await session.refresh();
+      expect(diagnostics.baselineSeq, isNull);
+      expect(diagnostics.comparison, isNull);
+      expect(diagnostics.findingSelection.value, isNull);
+      diagnostics.captureBaseline();
+      client.snapshotResult = const LevitRemoteSnapshotResult(
+        attached: true,
+        snapshot: {'lastSeq': 30},
+      );
+      await session.refresh();
+      expect(diagnostics.baselineSeq, isNull);
+      expect(diagnostics.canObserve, isFalse);
+    });
+
+    test('pending work and related events match the producer records',
+        () async {
+      final harness = LevitTestScope();
+      addTearDown(harness.close);
+      final client = harness.put(_DelayedHistoryClient.new);
+      configureInspectorScope(harness.scope, client: client);
+      final session = harness.find<InspectorSessionController>();
+      final diagnostics = harness.find<DiagnosticsController>();
+      await client.historyRequested.future;
+      client.historyResponse.complete([
+        LevitEventEnvelope(pendingFactory),
+        LevitEventEnvelope(quantityBatch),
+      ]);
+      await Future<void>.delayed(Duration.zero);
+      final finding = diagnostics.findings.single;
+      expect(finding.code, 'pending_initializations');
+      expect(finding.details['scopes'].single['registrations'].single['key'],
+          'Editor#default');
+      final model = session.explorer;
+      expect(
+          model.objects.values
+              .where((n) => model.matches(n, ExplorerFilter.pending, 50))
+              .map((n) => n.id),
+          ['scope:7', 'registration:7:Editor']);
+      expect(
+          ExplorerModel.related(session.snapshot.events.first, {'scope:7'},
+              includeChildren: false),
+          isTrue);
+      expect(
+          ExplorerModel.related(session.snapshot.events.last, {'reactive:42'},
+              includeChildren: false),
+          isTrue);
+    });
+
+    test(
+        'errors during refresh appear once in diagnostics and respect redaction',
+        () async {
+      final harness = LevitTestScope();
+      addTearDown(harness.close);
+      final client = harness.put(_DelayedHistoryClient.new);
+      client.snapshotResult = const LevitRemoteSnapshotResult(
+        attached: true,
+        snapshot: {'sessionId': 'field', 'lastSeq': 1},
+        recentErrors: [
+          {'seq': 1, 'type': 'log', 'data': 'snapshot error'}
+        ],
+      );
+      configureInspectorScope(harness.scope, client: client);
+      final session = harness.find<InspectorSessionController>();
+      final diagnostics = harness.find<DiagnosticsController>();
+      await client.historyRequested.future;
+      LevitEventEnvelope log(int seq) => LevitEventEnvelope({
+            'sessionId': 'field',
+            'seq': seq,
+            'type': 'log',
+            'category': 'log',
+            'level': 'error',
+            'data': 'error during refresh',
+          });
+      final buffered = log(2);
+      client.eventStream
+        ..add(buffered)
+        ..add(LevitEventEnvelope({
+          'sessionId': 'field',
+          'seq': 3,
+          'type': 'reactive_error',
+          'category': 'state',
+          'reactiveId': '42',
+          'ownerId': '7:Editor',
+          'error': 'hide me',
+        }))
+        ..add(LevitEventEnvelope({
+          'sessionId': 'field',
+          'seq': 4,
+          'type': 'reactive_metadata',
+          'category': 'state',
+          'reactiveId': 42,
+          'isSensitive': true,
+        }));
+      await Future<void>.delayed(Duration.zero);
+      client.historyResponse.complete([log(1), buffered]);
+      await Future<void>.delayed(Duration.zero);
+      expect(session.snapshot.events.map((e) => e.seq), [1, 2, 3, 4]);
+      expect(session.recentErrors.map((e) => e['seq']), [1, 2, 3]);
+      expect(session.recentErrors.last['error'], '***');
+      expect(
+          diagnostics.findings.single.details['recent'], session.recentErrors);
+    });
+
+    test('a first history error after an empty snapshot reaches Diagnostics',
+        () async {
+      final harness = LevitTestScope();
+      addTearDown(harness.close);
+      final client = harness.put(_DelayedHistoryClient.new);
+      client.snapshotResult = const LevitRemoteSnapshotResult(
+        attached: true,
+        snapshot: {'sessionId': 'field', 'lastSeq': -1},
+      );
+      configureInspectorScope(harness.scope, client: client);
+      final session = harness.find<InspectorSessionController>();
+      await client.historyRequested.future;
+      client.historyResponse.complete([LevitEventEnvelope(failedEditor)]);
+      await Future<void>.delayed(Duration.zero);
+      expect(session.recentErrors, [failedEditorSummary]);
+      expect(session.snapshot.lastSeq, 3);
+    });
+
+    test('the newest errors survive a busy refresh and stay in order',
+        () async {
+      final harness = LevitTestScope();
+      addTearDown(harness.close);
+      final client = harness.put(_DelayedHistoryClient.new);
+      client.snapshotResult = LevitRemoteSnapshotResult(
+        attached: true,
+        snapshot: const {'sessionId': 'field', 'lastSeq': 55},
+        recentErrors: [
+          for (var seq = 1; seq <= 55; seq++) {'seq': seq, 'type': 'log'},
+        ],
+      );
+      configureInspectorScope(harness.scope, client: client);
+      final session = harness.find<InspectorSessionController>();
+      await client.historyRequested.future;
+      for (var seq = 55;
+          seq <= 56 + InspectorSessionController.maxTimelineEvents;
+          seq++) {
+        client.eventStream.add(LevitEventEnvelope({
+          'sessionId': 'field',
+          'seq': seq,
+          'type': 'log',
+          'category': 'log',
+          'level': seq <= 56 ? 'error' : 'info',
+        }));
+      }
+      await Future<void>.delayed(Duration.zero);
+      client.historyResponse.complete([]);
+      await Future<void>.delayed(Duration.zero);
+      expect(session.recentErrors.map((e) => e['seq']),
+          [for (var n = 7; n <= 56; n++) n]);
+      expect(session.snapshot.events.first.seq, 57);
+    });
+
     test(
         'a task arriving during refresh survives overflow of the live event queue',
         () async {

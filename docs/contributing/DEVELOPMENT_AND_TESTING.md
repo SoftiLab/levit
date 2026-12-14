@@ -18,7 +18,7 @@ Use FVM to select the repository's Flutter version from `.fvmrc` and Melos `6.3.
 | Use `levit_flutter` in a Flutter app | Flutter 3.16.0 | Bundles Dart 3.2.0 and provides the bottom-sheet sizing API used by the Flutter kit. |
 | Build the DevTools extension UI on its own | Flutter 3.22.0 | Provides the Material surface colors the UI uses and bundles Dart 3.4.0 for `levit_monitor`. |
 | Start a new app with all Levit tools (recommended) | **Dart 3.10.0** (pure Dart) or **Flutter 3.38.1** (Flutter) | `levit_lints` requires Dart 3.10.0; Flutter 3.38.1 is the first stable release bundling Dart 3.10.0. |
-| Run all repository checks | **Flutter 3.44.9** (Dart 3.12.0, pinned in `.fvmrc`) | The workspace runs Flutter tests, `examples/field_desk` (`sdk: ^3.12.0`), and `levit_lints` with Flutter's bundled Dart SDK. |
+| Run all repository checks | **Flutter 3.44.9** (Dart 3.12.2, pinned in `.fvmrc`) | The workspace runs Flutter tests, `examples/field_desk` (`sdk: ^3.12.0`), and `levit_lints` with Flutter's bundled Dart SDK. |
 
 ### Standalone Workspace Projects
 
@@ -113,6 +113,8 @@ Because missing types can occasionally cause misleading lints, confirmed false p
 
 ## Testing & Semantic Naming Rules
 
+- Edit the [shared inspector events](../../test/fixtures/inspector_events.dart) in the workspace first. Copy the file unchanged into `test/fixtures/` in `levit_monitor`, `levit_devtools` and `levit_mcp`. The workspace tests check that the copies match and that relative imports in published tests resolve inside each package.
+- When changing [MCP examples](../../skills/levit/references/monitoring_and_mcp.md), keep the [packaged queries](../../packages/tools/levit_mcp/test/fixtures/investigation_queries.json) in the same order as the JSON blocks in the guide.
 - **Semantic naming:** Name test files, groups, and cases after the **behavior and expected outcome** they verify (e.g., `middleware_token_removal_test.dart` and `'removing middleware clears its tokens'`). Avoid generic names like `test_utils.dart` or source-line-number labels.
 - **Forbidden terms:** Never use `coverage` (any casing), `regression`, `final`, or `gap` (e.g., `Final Gaps`) in test filenames, group/test labels, or unrelated comments. CI enforces test naming statically via:
 
@@ -201,13 +203,13 @@ Each of the four Pana groups shares a temporary workspace registry across its pa
 
 ### Release a package
 
-1. For `0.1.1` and the next few releases, bump all public packages together.
+1. For `0.2.0` and the next few releases, bump all public packages together.
    Update their pubspec versions, changelogs, and sibling constraints, including
    constraints in examples and benchmarks. Keep the DevTools extension pubspec,
    `extension/devtools/config.yaml`, and the MCP handshake default in sync.
 2. Merge to `main`. Once **Main CI gate** passes, **main_push** pushes one tag
    per unpublished package version at the tested commit. For example, the
-   Flutter kit gets the tag `levit_flutter-v0.1.1`.
+   Flutter kit gets the tag `levit_flutter-v0.2.0`.
 3. The tag run checks the commit's successful **Main CI gate** and publishes the
    matching package using OIDC. If a required sibling version is pending, the
    run waits up to 25 minutes and reports the missing tags on timeout. After

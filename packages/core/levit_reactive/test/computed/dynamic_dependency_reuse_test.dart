@@ -48,6 +48,11 @@ void main() {
       // Reordered same set, repeated non-adjacent reads, shorter prefix, empty
       // suffix, replacement, then growth across the small-graph threshold.
       for (final next in [
+        // Re-read a complete wide graph, then repeat a partial prefix before
+        // finishing the same set and finally skipping some inputs.
+        [...order, ...order],
+        [...order.take(12), 3, ...order.skip(12)],
+        [...order.take(12), 3, 16, 14, 16],
         List.generate(20, (i) => 19 - i),
         [19, 18, 19, 18],
         [19],

@@ -30,7 +30,7 @@ This package owns:
 
 ```yaml
 dependencies:
-  levit_dart_core: ^0.1.1
+  levit_dart_core: ^0.2.0
 ```
 
 ```dart
@@ -89,10 +89,14 @@ final class SessionService extends LevitController {
   Always delegate to `super.onInit()`, `await super.onBeforeClose()`, and
   `await super.onClose()`.
 - **Self-disposal guard:** Captured async initializers cannot dispose their own
-  owner or containing scope (`StateError`); request cancellation inside the
-  initializer and await disposal externally.
+  owner or containing scope (`StateError`). Request cancellation inside the
+  initializer and await disposal externally. During failed factory cleanup,
+  drain and close callbacks also get a `StateError` if they await their own
+  registration's removal or the registering scope's initialization or disposal.
 - **Aliases:** Use `Levit.bindExisting<Port, Implementation>()` to bind multiple
-  interfaces to one owned singleton.
+  interfaces to one owned singleton. If a setup hook throws, lazy bindings
+  retain their aliases and retry with a fresh instance. A failed `put` removes
+  the binding and its aliases together.
 
 ## Stores & Scoped Overrides
 

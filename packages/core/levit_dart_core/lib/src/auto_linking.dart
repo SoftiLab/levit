@@ -354,7 +354,9 @@ class _LiveCaptureList extends ListBase<LxReactive> {
 ///
 /// {@category SPI}
 abstract final class LevitAutoLinkSpi {
-  static final _cleanupObservers =
+  // Registration is rare. Replace the set on mutation so in-flight reports
+  // keep their snapshot without copying it for every resource.
+  static var _cleanupObservers =
       <void Function(LevitController, LxReactive, bool)>{};
 
   /// Internal, unstable. Observe direct registration, path reconciliation
@@ -363,14 +365,14 @@ abstract final class LevitAutoLinkSpi {
     void Function(LevitController owner, LxReactive resource, bool registered)
         listener,
   ) {
-    _cleanupObservers.add(listener);
-    return () => _cleanupObservers.remove(listener);
+    _cleanupObservers = {..._cleanupObservers, listener};
+    return () => _cleanupObservers = {..._cleanupObservers}..remove(listener);
   }
 
   static void _report(
       LevitController owner, LxReactive resource, bool registered) {
     if (_cleanupObservers.isEmpty) return;
-    for (final listener in _cleanupObservers.toList(growable: false)) {
+    for (final listener in _cleanupObservers) {
       try {
         listener(owner, resource, registered);
       } catch (_) {

@@ -21,6 +21,7 @@ class LevitMonitorMiddleware
     implements
         LevitReactiveMiddleware,
         LevitScopeMiddleware,
+        LevitDependencyInitObserver,
         LevitScopeProgressObserver,
         LevitReactiveMetadataObserver {
   bool _enabled = false;
@@ -677,20 +678,34 @@ class LevitMonitorMiddleware
     LevitScope scope,
     String key,
     LevitDependency info,
-  ) {
-    return () {
-      _addToBuffer(
-        LevitDependencyInstanceReadyEvent(
-          sessionId: sessionId,
-          scopeId: scope.id,
-          scopeName: scope.name,
-          key: key,
-          info: info,
-          instance: instance,
-        ),
-      );
-      onInit();
-    };
+  ) =>
+      onInit;
+
+  @override
+  void onDependencyInitResult(
+    LevitScope scope,
+    String key,
+    LevitDependency info,
+    LevitScopeDisposable? initialized, {
+    required int ownedFactoryInstances,
+  }) {
+    _addToBuffer(initialized == null
+        ? _DependencyInitFailedEvent(
+            sessionId: sessionId,
+            scopeId: scope.id,
+            scopeName: scope.name,
+            key: key,
+            info: info,
+            ownedInstances: ownedFactoryInstances,
+          )
+        : LevitDependencyInstanceReadyEvent(
+            sessionId: sessionId,
+            scopeId: scope.id,
+            scopeName: scope.name,
+            key: key,
+            info: info,
+            instance: initialized,
+          ));
   }
 
   /// Stops event admission, drains queued delivery, cancels internal

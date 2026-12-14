@@ -1,3 +1,11 @@
+## 0.2.0
+
+- Reuse computed subscriptions when a calculation reads many dependencies
+  repeatedly. Dynamic reads still follow changes in dependency order and membership.
+- Notify the affected index directly when a list edit changes one position.
+  Length and membership observers still receive relevant changes.
+- Reuse listener and middleware snapshots until registrations change.
+
 ## 0.1.1
 
 - Apply names and diagnostic sensitivity before initialization in stream, future and computed constructors. Add `lxVarNullable` for nullable scalars with optional names and sensitivity.

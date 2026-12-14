@@ -39,7 +39,9 @@ abstract final class LevitDevToolsProtocol {
   /// VM Service extension returning filtered [LevitMonitor.history] envelopes.
   ///
   /// Accepts optional query parameters: `limit` (`1..2000`, default `200`),
-  /// `category`, `type`, and `sinceSeq` (returns envelopes with `seq > sinceSeq`).
+  /// `category`, `type`, `scopeId`, `reactiveId`, and `sinceSeq`. Omit the cursor
+  /// for recent events or use `nextSinceSeq` to page forward through retained
+  /// history while `hasMore` is true. Batches are returned intact.
   static const String getHistoryExtension = 'ext.levit.getHistory';
 
   /// VM Service extension returning deterministic [LevitSnapshotDiagnostics]
@@ -248,29 +250,21 @@ class LevitVmServiceTransport extends LevitTransport {
     final sinceSeq = int.tryParse(parameters['sinceSeq'] ?? '');
 
     final allHistory = active._readHistory();
-    final filtered = <Map<String, dynamic>>[];
-    for (final envelope in allHistory) {
-      if (sinceSeq != null && envelope.seq <= sinceSeq) continue;
-      if (category != null &&
-          category.isNotEmpty &&
-          envelope.category != category) {
-        continue;
-      }
-      if (type != null && type.isNotEmpty && envelope.type != type) continue;
-      filtered.add(envelope.toJson());
-    }
-
-    final sliced = filtered.length > limit
-        ? filtered.sublist(filtered.length - limit)
-        : filtered;
-
     return developer.ServiceExtensionResponse.result(
       jsonEncode({
         'attached': true,
         'protocolVersion': LevitDevToolsProtocol.protocolVersion,
         'totalRetained': allHistory.length,
         'droppedEvents': active._readDroppedEvents(),
-        'events': sliced,
+        ...LevitStateSnapshot.timelinePage(
+          allHistory,
+          limit: limit,
+          sinceSeq: sinceSeq,
+          category: category == '' ? null : category,
+          type: type == '' ? null : type,
+          scopeId: int.tryParse(parameters['scopeId'] ?? ''),
+          reactiveId: int.tryParse(parameters['reactiveId'] ?? ''),
+        ),
       }),
     );
   }
