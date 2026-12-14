@@ -536,7 +536,9 @@ class QuizController extends LevitController with LevitTimeMixin {
 
 Control the countdown with `timer.pause()`, `resume()`, `stop()`, and `start()`.
 Countdown and timer callbacks are synchronous; launch async work through
-`LevitTasksMixin`. See
+`LevitTasksMixin`. The two mixins can be declared in either order. Pending
+callbacks are dropped as soon as the controller starts closing, before its
+tasks drain. See
 [countdown semantics](../../packages/kits/levit_dart/README.md#elapsed-time-countdowns).
 
 ### Selection state & managed background loops

@@ -1,5 +1,9 @@
 ## 0.2.0
 
+- Stop `LevitTimeMixin` debounce, interval and countdown callbacks as soon as
+  their controller starts closing. Callbacks could previously run while other
+  work drained, and starting a task from one threw `StateError`. The order of
+  `LevitTimeMixin` and `LevitTasksMixin` does not matter.
 - Skip task event construction when no observers are listening and avoid
   scheduling queue work when the queue is empty.
 - Prune task history on completion while retaining active executions.

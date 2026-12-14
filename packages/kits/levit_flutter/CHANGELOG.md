@@ -5,6 +5,8 @@
 - Release owned controller resources after failed factory setup and retry
   failed lazy singletons through their aliases.
 - Add a tested catalog example coordinating initial load, search and refresh.
+- Stop `LevitTimeMixin` timer and countdown callbacks as soon as their
+  controller starts closing.
 
 ## 0.1.1
 

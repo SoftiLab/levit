@@ -230,6 +230,8 @@ countdown.start();  // Start a fresh run.
 
 - Delayed ticks catch up rather than replaying missed callbacks, and the
   deadline tick always publishes `Duration.zero` and calls `onFinish` once.
+- A countdown created with `startCountdown` stops as soon as its controller
+  starts closing, without calling `onTick` or `onFinish`.
 - Callbacks are synchronous; use the task engine for async work. Pass a custom
   `Stopwatch` to standalone `LevitCountdown` for deterministic tests, and own
   or await `dispose()` on standalone instances.

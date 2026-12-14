@@ -8,8 +8,11 @@ part of '../kit_library.dart';
 /// that ID. [cancelTimer] and [cancelAllTimers] affect only those timers, not
 /// countdowns created with [startCountdown].
 ///
-/// Timers and countdowns are cleaned up automatically during [onBeforeClose].
-/// Subclasses overriding [onBeforeClose] must await `super.onBeforeClose()`.
+/// Timers and countdowns stop synchronously in [requestCancel], as soon as
+/// closing begins. Pending callbacks are dropped, so none runs while other
+/// mixins or sibling controllers drain. The order of mixins does not matter.
+/// [onBeforeClose] then releases countdown resources. Subclasses overriding
+/// either hook must call `super`, and await `super.onBeforeClose()`.
 ///
 /// ```dart
 /// class SearchController extends LevitController with LevitTimeMixin {
@@ -140,6 +143,18 @@ mixin LevitTimeMixin on LevitController {
       timer.cancel();
     }
     _timers.clear();
+  }
+
+  @override
+  void requestCancel() {
+    super.requestCancel();
+    // Draining other work can take several event loop turns before
+    // onBeforeClose reaches this mixin. Admission is already closed, so
+    // stopping here guarantees no timer callback observes a closing owner.
+    cancelAllTimers();
+    for (final countdown in _countdowns) {
+      countdown._halt();
+    }
   }
 
   @override
@@ -376,6 +391,17 @@ class LevitCountdown implements LevitDisposable {
     remaining.value = totalDuration;
   }
 
+  // Ends the current run without publishing. [remaining] stays open so work
+  // that is still draining can read it until disposal.
+  void _halt() {
+    _generation++;
+    _timer?.cancel();
+    _timer = null;
+    _stopwatch.stop();
+    _isRunning = false;
+    _isPaused = false;
+  }
+
   /// Cancels timing immediately and awaits reactive cleanup. Repeated calls
   /// return the same completion; the source is closed even when never started.
   @override
@@ -383,12 +409,7 @@ class LevitCountdown implements LevitDisposable {
     if (_closing != null) return _closing!;
     final completion = Completer<void>();
     _closing = completion.future;
-    _generation++;
-    _timer?.cancel();
-    _timer = null;
-    _stopwatch.stop();
-    _isRunning = false;
-    _isPaused = false;
+    _halt();
     _onDispose?.call();
     completion.complete(Future<void>.sync(remaining.close));
     return _closing!;
