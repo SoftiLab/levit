@@ -14,6 +14,10 @@ The [minimum SDK versions](SDK_COMPATIBILITY.md#minimums-by-package) are unchang
 recreate reactive wrappers. You can move those wrappers to their owner
 before updating from `0.1.x`.
 
+**Breaking change for custom `didAttachToScope` overrides.** Check for
+overrides that delete their own registration or dispose their scope. See
+[Move teardown out of `didAttachToScope`](#move-teardown-out-of-didattachtoscope).
+
 ### Keep reactive wrappers on their owner
 
 `LWatch` and views with `autoWatch` now subscribe to the exact object read
@@ -50,6 +54,34 @@ when creating the wrapper. By default, completion closes it.
 **Verify the change** by switching a row between two controllers with the
 same field name. The row should show the second controller's value immediately
 and ignore later updates from the first.
+
+### Move teardown out of `didAttachToScope`
+
+This hook now has the same restriction as `onInit`. An instance cannot remove
+its own registration or dispose its scope while it is being set up. In `0.1.x`
+these calls succeeded from `didAttachToScope`.
+
+- `delete` and `reset` return a future that fails with `StateError`. The
+  registration stays in place.
+- `dispose` throws `StateError`. If the hook does not catch it, setup fails
+  and the lookup reports the error.
+
+If the hook decides that the instance should not stay registered, start the
+teardown after setup returns.
+
+```dart
+@override
+void didAttachToScope(LevitScope scope, {String? key}) {
+  super.didAttachToScope(scope, key: key);
+  if (isExpired) {
+    scheduleMicrotask(() => scope.delete<SessionController>());
+  }
+}
+```
+
+Import `dart:async` for `scheduleMicrotask`. The caller still receives the
+instance before it is removed. To reject the instance instead, throw from the
+hook and let the scope clean it up.
 
 ### Let the scope clean up failed factory results
 

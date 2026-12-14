@@ -1,5 +1,9 @@
 ## 0.2.0
 
+- **Breaking** Controllers that override `didAttachToScope` can no longer delete
+  or reset their own registration or dispose their scope from that hook. These
+  calls fail with `StateError`, as they already do in `onInit`. Start teardown
+  after the hook returns.
 - Use `levit_scope` 0.2.0 to close failed factory controllers and release
   their owned and auto-linked resources. A failed lazy singleton lookup can
   retry through the original key or an alias.

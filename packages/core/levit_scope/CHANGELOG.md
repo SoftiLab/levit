@@ -1,5 +1,10 @@
 ## 0.2.0
 
+- **Breaking** `didAttachToScope` now follows the same teardown rules as `onInit`.
+  Calling `delete` or `reset` on the instance's own registration from this hook
+  returns a future that fails with `StateError`. Calling `dispose` on its scope
+  throws `StateError` and aborts setup. Start teardown after the hook returns,
+  for example with `scheduleMicrotask`.
 - If `onInit` or `didAttachToScope` throws, report the original error immediately
   and clean up the new factory result once. Other instances stay usable.
   Await `waitForInitialization()` for cleanup to finish and await removal to
