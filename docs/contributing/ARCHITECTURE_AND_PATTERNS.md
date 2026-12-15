@@ -31,6 +31,7 @@ skills/levit/        portable Agent Skill
 - [`examples/route_scopes`](../../examples/route_scopes) — `LRouteScope`, `LAsyncRouteScope`, `LScope.put`
 - [`examples/scope_playground`](../../examples/scope_playground) — scope boundaries, DI exploration, serialized session replacement, [late responses across visits](../../examples/scope_playground/lib/session_requests.dart)
 - [`examples/async_catalog`](../../examples/async_catalog) — keyed queries (`lxAsyncMap`), pagination, optimistic updates, `LAsyncView`
+- [`examples/pocket_player`](../../examples/pocket_player) — `LevitStateMixin` in ordinary `State`s (tickers, keep-alive, `didUpdateWidget`, `LxWorker` driving an `AnimationController`), `LStateBuilder` for local UI state
 - [`examples/nexus_studio`](../../examples/nexus_studio) — full multi-package app (Flutter client + Dart server + shared pure-Dart domain)
 
 ---
@@ -242,14 +243,16 @@ return LScopedView<CounterController>.put(
 | `LBuilder` | Observe one explicit `LxReadable<T>` |
 | `LSelectorBuilder` | Small local derived values in hot UI paths |
 | `LStatusBuilder` | `LxStatus<T>` waiting/error/success rendering |
+| `LStateBuilder` | Local state for one subtree. Unmount closes local allocations and leaves explicitly owned fields with their owners, including lazy fields. |
 | `LView` / `LAsyncView` | Consume an existing sync/async dependency from the nearest scope |
 | `LScopedView` | Create a child scope and own a synchronous dependency (`.put`, `.store`, or subclass + `onConfigureScope`) |
 | `LScope` / `LAsyncScope` | Subtree-owned sync/async lifetimes |
 | `LRouteScope` / `LAsyncRouteScope` | Route-identity ownership boundaries and route visibility |
 | `LScope.capture` | Carry nearest scope into imperative overlays (prefer `showLevitDialog` / `showLevitModalBottomSheet`) |
 
+- **Widget ownership** follows allocation. In a `LevitStateMixin` state, `unowned_levit_resource` checks new resources such as `0.lx` and treats direct field reads such as `widget.controller.count` as borrowed. Observe cleanup futures for errors without blocking unmount.
 - **Flutter interop:** `lxValueListenable(source)` / `source.asValueListenable()` creates a borrowing `ValueListenable<T>` adapter from any `LxReadable<T>`. Own it outside `build`; disposing the adapter only unsubscribes and never closes the source.
-- **Flutter kit extras (`levit_flutter`):** `showLevitDialog`, `showLevitModalBottomSheet`, `LevitAppLifecycleMixin`, and `LevitLoopLifecycleMixin` (`utilities.dart`). For mount/unmount hooks, use a local `StatefulWidget`.
+- **Flutter kit extras (`levit_flutter`):** `showLevitDialog`, `showLevitModalBottomSheet`, `LevitAppLifecycleMixin`, and `LevitLoopLifecycleMixin` (`utilities.dart`). For mount/unmount hooks, vsync, keep-alive or restoration, use an ordinary `StatefulWidget` and add `LevitStateMixin` (after ticker mixins) for `own(...)` / `lx*` ownership released in `dispose`. Levit adds to Flutter's `State`; it does not replace it.
 
 ---
 
@@ -334,7 +337,7 @@ against the registered server. Keep the examples and their fixture in sync.
 
 Optional tooling in `packages/tools/`:
 - **`levit_devtools`** (Dart 3.4+): Read-only Flutter DevTools extension host and `LevitVmServiceTransport` over `dart:developer` (UI source in `packages/tools/levit_devtools/levit_devtools_extension`).
-- **`levit_lints`** (Dart 3.10+): Native Dart analyzer plugin with 10 rules (`await_levit_lifecycle`, `avoid_global_levit_in_widgets`, `discarded_levit_future`, `must_call_super_levit_lifecycle`, `unowned_levit_resource`, `avoid_late_lx_worker`, `avoid_plain_lx_status_fields`, `avoid_preconstructed_levit_put`, `avoid_redundant_outer_lwatch`, `avoid_unscoped_overlay`).
+- **`levit_lints`** (Dart 3.10+): Native Dart analyzer plugin with 12 rules (`await_levit_lifecycle`, `avoid_global_levit_in_widgets`, `discarded_levit_future`, `must_call_super_levit_lifecycle`, `unowned_levit_resource`, `avoid_late_lx_worker`, `avoid_plain_lx_status_fields`, `avoid_preconstructed_levit_put`, `avoid_void_levit_put`, `avoid_redundant_outer_lwatch`, `avoid_unscoped_overlay`, `avoid_inline_reactive_in_builder`).
 - **`levit_mcp`** (Dart 3.7+): App-read-only stdio MCP server with inspector-local conditional watches and lifecycle baselines, accepting authenticated loopback `LevitWebSocketTransport` telemetry.
 - **`skills/levit/`**: Portable Agent Skill for external repositories using Levit.
 

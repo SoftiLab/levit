@@ -112,3 +112,12 @@ controller owns a five-second elapsed-time countdown and a borrowing adapter.
 Flutter's ValueListenableBuilder displays its value; Pause, Resume, Stop and Restart
 exercise explicit timing controls. Unmounting the feature closes both resources.
 The adapter never takes ownership of its source, and this example uses no storage.
+
+## Local widget state
+
+Run `flutter run -t lib/local_state.dart` from this directory. `HoverCard`
+keeps hover and tap state inline with `LStateBuilder`: no scope, no controller,
+and every reactive it creates closes when the card unmounts. `Spinner` is an
+ordinary `StatefulWidget` that keeps Flutter's ticker and lifecycle and adds
+Levit ownership with `LevitStateMixin`, so its `AnimationController` and
+reactives are released in `dispose`.

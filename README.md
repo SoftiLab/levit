@@ -308,7 +308,7 @@ Most apps only need **one runtime kit** (`levit_flutter` or `levit`), plus which
 | **Flutter application** | [`levit_flutter`](packages/kits/levit_flutter) | Single import for Flutter widgets, scopes, reactivity, tasks, and `levit_testing.dart`. |
 | **Pure Dart / shared domain** | [`levit`](packages/kits/levit) | Recommended single import for servers, CLIs, and shared pure-Dart packages (re-exports `levit_dart`). |
 | **Flutter DevTools extension** | [`levit_devtools`](packages/tools/levit_devtools) | Optional read-only DevTools tab over Dart VM Service (Dart 3.4+). |
-| **Analyzer rules** | [`levit_lints`](packages/tools/levit_lints) | Optional native Dart analyzer plugin with 10 rules (Dart 3.10+). |
+| **Analyzer rules** | [`levit_lints`](packages/tools/levit_lints) | Optional native Dart analyzer plugin with 12 rules (Dart 3.10+). |
 | **Live MCP server** | [`levit_mcp`](packages/tools/levit_mcp) | Optional app-read-only stdio MCP server (with inspector-local watches) for AI agents (Dart 3.7+). |
 | **Runtime telemetry** | [`levit_monitor`](packages/core/levit_monitor) | Opt-in redaction, snapshots, and custom transports (never bundled into kits). |
 | **Agent authoring skill** | [`skills/levit`](skills/levit/SKILL.md) | Portable Agent Skill (agents start at [`AGENTS.md`](AGENTS.md)). |
@@ -383,6 +383,7 @@ flowchart LR
 - **[Nexus Studio](examples/nexus_studio)** — Shared pure-Dart domain logic running across a Flutter client and Dart server.
 - **[Task Board](examples/task_board)** — Cancellable multi-step save/upload workflows and teardown draining.
 - **[Async Catalog](examples/async_catalog)** — Keyed query caching (`lxAsyncMap`), pagination, and optimistic rollback.
+- **[Pocket Player](examples/pocket_player)** — Levit alongside Flutter `StatefulWidget`s: `LevitStateMixin` with tickers, keep-alive and `didUpdateWidget`, plus `LStateBuilder` for local UI state.
 - **[Route Scopes](examples/route_scopes)** & **[Scope Playground](examples/scope_playground)** — Route-bound scopes, route visibility, serialized session replacement, [authenticated GoRouter deep links](examples/route_scopes/lib/academic_deep_link.dart), and [late responses across child switches](examples/scope_playground/lib/session_requests.dart).
 
 **Documentation:**
@@ -409,8 +410,8 @@ Levit stands on the shoulders of ideas proven across Dart, Flutter, and other ec
 
 ## Beta Status & Contributing
 
-Levit `0.2.0` is in **public beta**. Upgrade all direct Levit dependencies
-together. In Flutter, `LWatch` and automatically watched views now follow
+Levit `0.2.1` is in **public beta**. Upgrade all direct Levit dependencies
+together. Since `0.2.0`, `LWatch` and automatically watched views follow
 the identity of each reactive object. If a getter creates a new wrapper on
 every read, [move it to the controller](docs/using/UPGRADING.md#upgrading-to-levit-020)
 to preserve its subscription across builds. See [API Stability](docs/using/STABILITY.md)

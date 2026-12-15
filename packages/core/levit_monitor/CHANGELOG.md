@@ -1,3 +1,8 @@
+## 0.2.1
+
+- Require `levit_dart_core` ^0.2.1 and its siblings, aligned with the
+  coordinated 0.2.1 release. No API changes.
+
 ## 0.2.0
 
 - Add an inspector SPI for comparing lifecycle metadata within one session, with bounded evidence and no retained application values.

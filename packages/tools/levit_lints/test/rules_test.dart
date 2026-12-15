@@ -21,6 +21,24 @@ abstract class LevitController {
 }
 ''';
 
+const _stateOwnerStub = '''
+class Widget {}
+class StatefulWidget extends Widget {}
+class Panel extends StatefulWidget {}
+abstract class State<W extends StatefulWidget> {}
+class AnimationController {}
+class LxReactive<T> {}
+class LxComputed<T> extends LxReactive<T> {}
+class LxWorker<T> extends LxReactive<T> {}
+extension ReactiveExtension<T> on T {
+  LxReactive<T> get lx => LxReactive<T>();
+}
+mixin LevitStateMixin<W extends StatefulWidget> on State<W> {
+  T own<T>(T resource) => resource;
+  LxComputed<T> lxComputed<T>(T Function() compute) => LxComputed<T>();
+}
+''';
+
 @reflectiveTest
 class AvoidPlainLxStatusFieldsTest extends AnalysisRuleTest {
   @override
@@ -331,6 +349,81 @@ class Controller extends LevitController {
       lint(source.indexOf('state ='), 'state'.length),
       lint(source.indexOf('rawMap ='), 'rawMap'.length),
       lint(source.indexOf('rawListenable ='), 'rawListenable'.length),
+    ]);
+  }
+
+  Future<void> test_flagsUnownedFieldsAndTimersInLevitStateMixinStates() async {
+    const source =
+        '''
+import 'dart:async';
+$_stateOwnerStub
+class _PanelState extends State<Panel> with LevitStateMixin {
+  final eager = 0.lx;
+  late final lazy = 1.lx;
+  final worker = LxWorker<int>();
+  late final owned = own(2.lx);
+  late final derived = lxComputed(() => 3);
+  final animation = AnimationController();
+
+  void start() {
+    Timer(Duration.zero, () {});
+    own(Timer(Duration.zero, () {}));
+  }
+}
+''';
+
+    await assertDiagnostics(source, [
+      lint(source.indexOf('eager ='), 'eager'.length),
+      lint(source.indexOf('lazy ='), 'lazy'.length),
+      lint(source.indexOf('worker ='), 'worker'.length),
+      lint(
+        source.indexOf('Timer(Duration.zero, () {});'),
+        'Timer(Duration.zero, () {})'.length,
+      ),
+    ]);
+  }
+
+  Future<void> test_ignoresStatesWithoutLevitStateMixin() async {
+    await assertNoDiagnostics('''
+import 'dart:async';
+$_stateOwnerStub
+class _PlainState extends State<Panel> {
+  final eager = 0.lx;
+  late final lazy = 1.lx;
+
+  void start() {
+    Timer(Duration.zero, () {});
+  }
+}
+''');
+  }
+
+  Future<void> test_borrowedFieldsStayWithTheirOriginalOwner() async {
+    const source =
+        '''
+$_stateOwnerStub
+class Controller {
+  final count = 0.lx;
+}
+class Page extends StatefulWidget {
+  final controller = Controller();
+}
+extension NullableExtension<T> on T {
+  LxReactive<T?> get lxNullable => LxReactive<T?>();
+}
+final shared = Controller();
+final sharedCount = shared.count;
+class PageState extends State<Page> with LevitStateMixin {
+  late Page widget;
+  late final first = widget.controller.count;
+  final second = shared.count;
+  final third = sharedCount;
+  final fourth = (shared.count)..hashCode;
+  final created = 0.lxNullable;
+}
+''';
+    await assertDiagnostics(source, [
+      lint(source.indexOf('created ='), 'created'.length),
     ]);
   }
 

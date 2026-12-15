@@ -6,8 +6,16 @@ part of '../levit_flutter_core.dart';
 /// avoiding the overhead of proxy-tracking in [LWatch]. Bridges the nearest
 /// [LScope] synchronously during [builder].
 ///
+/// **[x] is borrowed:** [LBuilder] observes it but never closes it. Create it
+/// in an owner (a controller, a store, [LStateBuilder], or a [State] with
+/// [LevitStateMixin]), never inline: `LBuilder(false.lx, ...)` creates a new
+/// reactive on every parent rebuild, resets the observed value, and leaves
+/// the previous one unclosed. The `avoid_inline_reactive_in_builder` rule in
+/// `levit_lints` flags this.
+///
 /// **See also:** [LWatch] for multi-source proxy tracking, [LSelectorBuilder]
-/// for a locally computed projection, and [LStatusBuilder] for [LxStatus].
+/// for a locally computed projection, [LStatusBuilder] for [LxStatus], and
+/// [LStateBuilder] for state owned by this subtree.
 ///
 /// ```dart
 /// LBuilder(counter, (value) {
@@ -198,6 +206,9 @@ class _LSelectBuilderElement<T> extends ComponentElement
 /// during callbacks. Inside [onWaiting], [onError], or [onIdle], check
 /// `status.hasLastValue` (rather than `status.lastValue != null`) when `T` is
 /// nullable to distinguish retained `null` data from absent data.
+///
+/// Like [LBuilder], the observed source is borrowed and never closed: keep it
+/// on an owner such as a controller field rather than creating it inline.
 ///
 /// ```dart
 /// LStatusBuilder(

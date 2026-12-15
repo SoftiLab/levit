@@ -3,6 +3,32 @@
 If your app already uses Levit, follow the sections for each version you cross.
 For a move from Riverpod, Bloc, Cubit or GetX, see [Migrating to Levit](MIGRATING.md).
 
+## Upgrading to Levit 0.2.1
+
+`0.2.1` adds features and fixes without breaking changes. Change every direct
+Levit dependency to `^0.2.1` together and run `flutter pub get` or
+`dart pub get`.
+
+- **Local widget state:** `LStateBuilder` owns state for one subtree without a
+  scope or controller, and `LevitStateMixin` adds `own(...)` and the `lx*`
+  shorthands to an ordinary Flutter `State`. See
+  [Local widget state](ADVANCED.md#local-widget-state-lstatebuilder--levitstatemixin).
+- **`own(AnimationController)`** now works without a `dispose:` callback.
+- **Overlays:** `showLevitDialog` and `showLevitModalBottomSheet` accept
+  `awaitRemoval: true` to complete after the overlay has left the tree rather
+  than at pop time.
+- **`lxAsyncMap(..., metadata:)`** attaches `LevitTaskMetadata` to every load,
+  for example `sensitive: true` to mask task identifiers and redact results
+  and errors in reactive monitoring. Diagnostic labels stay visible.
+- **`levit_lints`:** the new `avoid_void_levit_put` rule flags registrations
+  inferred as `void`, such as `configure: (scope) => scope.put(C.new)`. The
+  new `avoid_inline_reactive_in_builder` rule flags
+  `LBuilder(false.lx, ...)`, and `unowned_levit_resource` now also checks
+  `State` classes that use `LevitStateMixin`. Enable the new rules under
+  `diagnostics:` in `analysis_options.yaml`. Existing code with those
+  patterns will then report them, and so will `LevitStateMixin` states with
+  unowned fields if `unowned_levit_resource` is already enabled.
+
 ## Upgrading to Levit 0.2.0
 
 Change every direct Levit dependency to `^0.2.0` together, including any

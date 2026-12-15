@@ -1,4 +1,4 @@
-# Structured Tasks, Async Maps & Loops (Levit 0.2.0)
+# Structured Tasks, Async Maps & Loops (Levit 0.2.1)
 
 ## Choosing an entry point
 
@@ -39,7 +39,7 @@ class SaveController extends LevitController with LevitReactiveTasksMixin {
 ### 0.2.0 Task Contracts
 
 - **Task outcomes.** Handle `LevitTaskDroppedException` when a duplicate `runDrop` call is expected. `runLatestOrNull` maps cancellation and supersession to `null`, which is unambiguous for a non-nullable result.
-- **Search and refresh.** Use one task ID for requests that update the same results. Invalidate the revision before debouncing, forward cancellation to the transport and check `task.throwIfCancelled()` after I/O. Publish only if the revision still matches and the owner is open.
+- **Search and refresh.** Use one task ID for requests that update the same results. Invalidate the revision before debouncing, forward cancellation to the transport and check `task.throwIfCancelled()` after I/O. Publish only if the revision still matches and the owner is open. See the [catalog sync example](../../../packages/kits/levit_flutter/example/lib/catalog_sync.dart) for the full sequence, and the [append feed example](../../../examples/async_catalog/lib/feed.dart) for load-more pagination.
 - **Retries:** Configure retries explicitly via `LevitRetryPolicy` with an application error classifier and capped delays; cancellation/deadline exceptions bypass retry.
 - **Concurrency & limits:** Controller mixins default to `maxConcurrentTasks = 8` and pending capacity `256`.
 - **Workflow groups:** Use `controller.taskGroup.runGroup(...)` for coordinated child tasks (cancels siblings on error by default). Group deadlines include queue time.
@@ -50,6 +50,7 @@ class SaveController extends LevitController with LevitReactiveTasksMixin {
 
 ```dart
 import 'package:levit_flutter/levit_flutter.dart';
+import 'package:levit_flutter/tasks.dart';
 import 'package:levit_flutter/utilities.dart';
 
 class CatalogController extends LevitController with LevitTasksMixin {
@@ -58,8 +59,16 @@ class CatalogController extends LevitController with LevitTasksMixin {
     (id, ctx) => api.fetchProduct(id),
   );
 
+  // For private reads, mark every load sensitive so task telemetry uses
+  // opaque identifiers and monitoring redacts results and errors.
+  // Keep private keys out of debugKey and metadata.debugName.
+  late final grades = lxAsyncMap<String, Grades>(
+    (id, ctx) => api.fetchGrades(id),
+    metadata: const LevitTaskMetadata(sensitive: true),
+  );
+
   Future<Product> ensureLoaded(String id) => items.fetch(id);
-  Future<Product> reload(String id) => items.refresh(id);
+  Future<void> reload(String id) => items.refresh(id);
 }
 
 // In Flutter widget:

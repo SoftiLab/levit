@@ -1,3 +1,10 @@
+## 0.2.1
+
+- Add `LevitAutoLinkSpi.runCapturing` and `releaseFromCapture` (SPI). Local
+  capture leaves explicitly owned reactives with their owner, including on
+  failed builds. Add `LevitResourceDisposerSpi.canDispose` /
+  `disposeResource` (SPI) for owners outside `LevitController`.
+
 ## 0.2.0
 
 - **Breaking** Controllers that override `didAttachToScope` can no longer delete

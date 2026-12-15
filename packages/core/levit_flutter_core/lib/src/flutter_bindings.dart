@@ -19,6 +19,7 @@ part of '../levit_flutter_core.dart';
 /// {@category Flutter Widgets & Interop}
 abstract final class LevitFlutter {
   static final Object _changeNotifierAdapterToken = Object();
+  static final Object _animationControllerAdapterToken = Object();
 
   /// Ensures Flutter-specific Levit integrations are registered.
   ///
@@ -27,8 +28,10 @@ abstract final class LevitFlutter {
   ///   opted out via [Levit.disableAutoLinking].
   /// - Registers a [ChangeNotifier] disposal adapter so [LevitController.own]
   ///   and [LevitRef.own] dispose `TextEditingController`, `FocusNode`,
-  ///   `ScrollController`, `AnimationController`, `ValueNotifier`, and custom
-  ///   [ChangeNotifier] subclasses without an explicit `dispose:` callback.
+  ///   `ScrollController`, `ValueNotifier`, and custom [ChangeNotifier]
+  ///   subclasses without an explicit `dispose:` callback.
+  /// - Registers an [AnimationController] disposal adapter (an
+  ///   [AnimationController] is not a [ChangeNotifier]).
   static void ensureInitialized() {
     LevitAutoLinkSpi.ensureDefaultAutoLinking();
     if (!LevitResourceDisposerSpi.hasAdapter(_changeNotifierAdapterToken)) {
@@ -36,6 +39,15 @@ abstract final class LevitFlutter {
         token: _changeNotifierAdapterToken,
         matches: (resource) => resource is ChangeNotifier,
         dispose: (resource) => (resource as ChangeNotifier).dispose(),
+      );
+    }
+    if (!LevitResourceDisposerSpi.hasAdapter(
+      _animationControllerAdapterToken,
+    )) {
+      LevitResourceDisposerSpi.registerAdapter(
+        token: _animationControllerAdapterToken,
+        matches: (resource) => resource is AnimationController,
+        dispose: (resource) => (resource as AnimationController).dispose(),
       );
     }
   }

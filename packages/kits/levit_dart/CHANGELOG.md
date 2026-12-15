@@ -1,3 +1,13 @@
+## 0.2.1
+
+- Require `levit_dart_core` ^0.2.1, which adds capture and resource-disposal
+  SPI helpers.
+- Add `metadata` to `LevitAsyncMap` and both `lxAsyncMap` helpers. Every
+  load, refresh and retry is submitted with it, so
+  `LevitTaskMetadata(sensitive: true)` gives private reads opaque telemetry
+  identifiers and redacts results, retained values and errors in reactive
+  monitoring from the first event. The default is unchanged.
+
 ## 0.2.0
 
 - Stop `LevitTimeMixin` debounce, interval and countdown callbacks as soon as

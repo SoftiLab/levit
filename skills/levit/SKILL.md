@@ -19,6 +19,7 @@ Check the project's resolved kit and tooling versions before changing APIs.
 | Computed state, collections, workers and Flutter bindings | [Reactive state](references/reactive_state.md) |
 | Conflicts, retries, isolates, async maps and loops | [Tasks and loops](references/tasks_and_loops.md) |
 | Reproduce a bug, verify cleanup or resolve an analyzer warning | [Tests and lints](references/testing_and_lints.md) |
+| Upgrade from 0.2.0 to 0.2.1 | No breaking changes. Update constraints together; adopt `LStateBuilder` / `LevitStateMixin` for widget-local state ([reactive state](references/reactive_state.md#flutter-reactive-widgets)). |
 | Upgrade from 0.1.x to 0.2.0 | Update all direct Levit constraints together, then check [wrapper identity](references/reactive_state.md#flutter-reactive-widgets) and [failed setup](references/scopes_and_di.md). |
 | Upgrade a pre-0.1 application | [0.1 migration](references/migration_0.1.0.md) |
 

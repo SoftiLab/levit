@@ -1,3 +1,7 @@
+## 0.2.1
+
+- Align the version with the coordinated 0.2.1 release. No API changes.
+
 ## 0.2.0
 
 - **Breaking** `didAttachToScope` now follows the same teardown rules as `onInit`.

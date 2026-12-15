@@ -7,6 +7,7 @@ void main() {
   defineReflectiveSuite(() {
     defineReflectiveTests(RedundantOuterLWatchTest);
     defineReflectiveTests(UnscopedOverlayTest);
+    defineReflectiveTests(InlineReactiveInBuilderTest);
   });
 }
 
@@ -34,8 +35,53 @@ Future<T?> showModalBottomSheet<T>({
   required Widget Function(BuildContext) builder,
 }) async => null;
 ''');
+    newPackage('levit_reactive').addFile('lib/levit_reactive.dart', '''
+abstract class LxReactive {}
+abstract class LxReadable<T> implements LxReactive {
+  T get value;
+}
+class LxVar<T> implements LxReadable<T> {
+  LxVar(this.value);
+  @override
+  T value;
+}
+class LxComputed<T> implements LxReadable<T> {
+  LxComputed(T Function() compute);
+  @override
+  T get value => throw UnimplementedError();
+}
+class LxStatus<T> {}
+extension LxExtension<T> on T {
+  LxVar<T> get lx => LxVar<T>(this);
+  LxVar<T> lxVar({String? name}) => LxVar<T>(this);
+}
+extension LxNamingExtension<R extends LxReactive> on R {
+  R named(String name) => this;
+  R sensitive() => this;
+}
+''');
     newPackage('levit_flutter_core').addFile('lib/levit_flutter_core.dart', '''
+export 'package:levit_reactive/levit_reactive.dart';
 import 'package:flutter/widgets.dart';
+import 'package:levit_reactive/levit_reactive.dart';
+
+class LBuilder<T> extends Widget {
+  const LBuilder(LxReadable<T> x, Widget Function(T value) builder);
+}
+
+class LStatusBuilder<T> extends Widget {
+  const LStatusBuilder(
+    LxReadable<LxStatus<T>> source, {
+    Widget Function(T value)? onSuccess,
+  });
+}
+
+class LStateBuilder<S> extends Widget {
+  const LStateBuilder({
+    required S Function() create,
+    required Widget Function(BuildContext context, S state) builder,
+  });
+}
 
 class LWatch extends Widget {
   const LWatch(Widget Function() builder);
@@ -258,6 +304,64 @@ class PlainPage extends StatelessWidget {
     );
   }
 }
+''');
+  }
+}
+
+@reflectiveTest
+class InlineReactiveInBuilderTest extends AnalysisRuleTest
+    with FlutterRuleFixtures {
+  @override
+  void setUp() {
+    rule = AvoidInlineReactiveInBuilder();
+    installFlutterApis();
+    super.setUp();
+  }
+
+  Future<void> test_flagsReactivesCreatedInlineInBuilderSources() async {
+    const source = '''
+import 'package:flutter/widgets.dart';
+import 'package:levit_flutter/levit_flutter.dart';
+
+Widget extension() => LBuilder(false.lx, (v) => const Text('a'));
+Widget constructor() => LBuilder(LxVar(0), (v) => const Text('b'));
+Widget named() => LBuilder(0.lx.named('n'), (v) => const Text('c'));
+Widget method() => LBuilder(1.lxVar(), (v) => const Text('d'));
+Widget computed() => LBuilder(LxComputed(() => 2), (v) => const Text('e'));
+Widget cascade() => LBuilder(3.lx..named('x'), (v) => const Text('f'));
+Widget status() => LStatusBuilder(LxStatus<int>().lx);
+''';
+    await assertDiagnostics(source, [
+      lint(source.indexOf('false.lx'), 'false.lx'.length),
+      lint(source.indexOf('LxVar(0)'), 'LxVar(0)'.length),
+      lint(source.indexOf("0.lx.named('n')"), "0.lx.named('n')".length),
+      lint(source.indexOf('1.lxVar()'), '1.lxVar()'.length),
+      lint(source.indexOf('LxComputed(() => 2)'), 'LxComputed(() => 2)'.length),
+      lint(source.indexOf("3.lx..named('x')"), "3.lx..named('x')".length),
+      lint(source.indexOf('LxStatus<int>().lx'), 'LxStatus<int>().lx'.length),
+    ]);
+  }
+
+  Future<void> test_allowsBorrowedSourcesAndLStateBuilder() async {
+    await assertNoDiagnostics('''
+import 'package:flutter/widgets.dart';
+import 'package:levit_flutter/levit_flutter.dart';
+
+class Controller {
+  final expanded = false.lx;
+  LxVar<int> makeCount() => 0.lx;
+}
+
+final shared = 0.lx;
+
+Widget field(Controller controller) =>
+    LBuilder(controller.expanded, (v) => const Text('a'));
+Widget variable() => LBuilder(shared, (v) => const Text('b'));
+Widget local() => LStateBuilder(
+      create: () => false.lx,
+      builder: (context, expanded) => const Text('c'),
+    );
+Widget helper(Controller c) => LBuilder(c.makeCount(), (v) => const Text('d'));
 ''');
   }
 }

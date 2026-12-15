@@ -1,3 +1,8 @@
+## 0.2.1
+
+- Default the MCP handshake version to `0.2.1` and require `levit_monitor`
+  ^0.2.1. No tool changes.
+
 ## 0.2.0
 
 - Add `capture_baseline`, `compare_snapshot` and `clear_baseline` for session-local lifecycle investigations with bounded samples and follow-up queries.

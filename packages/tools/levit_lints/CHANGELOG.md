@@ -1,3 +1,19 @@
+## 0.2.1
+
+- Add `avoid_inline_reactive_in_builder`, which flags an `LBuilder` or
+  `LStatusBuilder` whose source is created inline (`LBuilder(false.lx, ...)`).
+  Such a reactive is recreated on every parent rebuild and never closed; use
+  `LStateBuilder` or an owner field instead.
+- `unowned_levit_resource` now checks Flutter `State` classes that apply
+  `LevitStateMixin`. Because a `State` is never auto-linked, it reports
+  unowned Levit fields there whether or not they are `late`, including
+  `LxWorker` fields, plus discarded timers and subscriptions. Direct references
+  to existing fields and variables count as borrowed.
+- Add `avoid_void_levit_put`, which flags a Levit `put` whose type was
+  inferred as `void` from an arrow-bodied `void` callback, such as
+  `configure: (scope) => scope.put(CounterController.new)`. The instance was
+  registered under `void` and every lookup of its real type failed.
+
 ## 0.2.0
 
 - Align the plugin and installation examples with Levit 0.2.0. The lint

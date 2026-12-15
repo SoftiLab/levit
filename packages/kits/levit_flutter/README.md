@@ -28,7 +28,7 @@ strictly opt-in.
 
 ```yaml
 dependencies:
-  levit_flutter: ^0.2.0
+  levit_flutter: ^0.2.1
 ```
 
 ```dart
@@ -78,7 +78,9 @@ leaves the tree, and `lxComputed` registers `doubled` for cleanup too. Use
 - **Imperative overlays:** Use `showLevitDialog` and `showLevitModalBottomSheet`
   so dialogs and bottom sheets automatically inherit the caller's `LScope`
   (via `LScope.capture`) and can resolve page-local dependencies with
-  `context.levit.find`.
+  `context.levit.find`. Their future completes at pop; pass
+  `awaitRemoval: true` to wait until the overlay has left the tree, for
+  example before replacing a scope it still reads.
 - **Mount hooks:** For widget-lifetime mount/unmount callbacks, use a local
   `StatefulWidget` as shown in the
   [MountObserver example](https://github.com/softilab/levit/blob/main/packages/kits/levit_flutter/example/lib/mount_observer.dart).
@@ -93,6 +95,11 @@ The catalog controller in `example/lib/catalog_sync.dart` shares one task ID
 between search and refresh. It advances a revision before debouncing so a
 late response cannot overwrite a newer query, even when the user types the
 same text again.
+
+For ephemeral UI state owned by one subtree, use `LStateBuilder` (inline) or
+`LevitStateMixin` (on an ordinary `State` that also needs tickers or lifecycle
+hooks) instead of a controller. Run `flutter run -t lib/local_state.dart` from
+`example/` to try both.
 
 `LBuilder`, `LSelectorBuilder`, and `LStatusBuilder` observe `LxReadable<T>`.
 Pass a `LevitAsyncMap` entry directly so mounted widgets stay connected across
@@ -143,7 +150,7 @@ ValueListenableBuilder<int>(
 ## Companion Tooling
 
 - [`levit_devtools`](https://pub.dev/packages/levit_devtools) — read-only Flutter DevTools tab over Dart VM Service.
-- [`levit_lints`](https://pub.dev/packages/levit_lints) — native Dart 3.10+ analyzer plugin with 10 lifecycle and scoping rules.
+- [`levit_lints`](https://pub.dev/packages/levit_lints) — native Dart 3.10+ analyzer plugin with 12 lifecycle and scoping rules.
 - [`levit_mcp`](https://pub.dev/packages/levit_mcp) — read-only live runtime MCP server for AI coding agents.
 - [`levit_monitor`](https://pub.dev/packages/levit_monitor) — opt-in runtime telemetry, redaction, and custom transports.
 

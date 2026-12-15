@@ -1,3 +1,7 @@
+## 0.2.1
+
+- Align the version with the coordinated 0.2.1 release. No API changes.
+
 ## 0.2.0
 
 - Reuse computed subscriptions when a calculation reads many dependencies

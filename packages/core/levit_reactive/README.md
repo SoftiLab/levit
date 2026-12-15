@@ -28,7 +28,7 @@ Dependency injection lives in `levit_scope`; Flutter bindings live in
 
 ```yaml
 dependencies:
-  levit_reactive: ^0.2.0
+  levit_reactive: ^0.2.1
 ```
 
 ```dart

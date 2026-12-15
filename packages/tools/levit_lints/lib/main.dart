@@ -18,10 +18,11 @@ final plugin = LevitLintsPlugin();
 
 /// Native Dart analyzer plugin registering all Levit diagnostics.
 ///
-/// Registers ten rules when loaded by the analysis server:
+/// Registers twelve rules when loaded by the analysis server:
 /// - [AvoidLateLxWorker] (`avoid_late_lx_worker`)
 /// - [AvoidPlainLxStatusFields] (`avoid_plain_lx_status_fields`)
 /// - [AvoidPreconstructedLevitPut] (`avoid_preconstructed_levit_put`)
+/// - [AvoidVoidLevitPut] (`avoid_void_levit_put`)
 /// - [MustCallSuperLevitLifecycle] (`must_call_super_levit_lifecycle`)
 /// - [UnownedLevitResource] (`unowned_levit_resource`)
 /// - [AwaitLevitLifecycle] (`await_levit_lifecycle`)
@@ -29,6 +30,7 @@ final plugin = LevitLintsPlugin();
 /// - [DiscardedLevitFuture] (`discarded_levit_future`)
 /// - [AvoidRedundantOuterLWatch] (`avoid_redundant_outer_lwatch`)
 /// - [AvoidUnscopedOverlay] (`avoid_unscoped_overlay`)
+/// - [AvoidInlineReactiveInBuilder] (`avoid_inline_reactive_in_builder`)
 ///
 /// Individual diagnostics are toggled under `plugins.levit_lints.diagnostics`
 /// in the consuming project's root `analysis_options.yaml`.
@@ -48,12 +50,14 @@ class LevitLintsPlugin extends Plugin {
       ..registerLintRule(AvoidLateLxWorker())
       ..registerLintRule(AvoidPlainLxStatusFields())
       ..registerLintRule(AvoidPreconstructedLevitPut())
+      ..registerLintRule(AvoidVoidLevitPut())
       ..registerLintRule(MustCallSuperLevitLifecycle())
       ..registerLintRule(UnownedLevitResource())
       ..registerLintRule(AwaitLevitLifecycle())
       ..registerLintRule(AvoidGlobalLevitInWidgets())
       ..registerLintRule(DiscardedLevitFuture())
       ..registerLintRule(AvoidRedundantOuterLWatch())
-      ..registerLintRule(AvoidUnscopedOverlay());
+      ..registerLintRule(AvoidUnscopedOverlay())
+      ..registerLintRule(AvoidInlineReactiveInBuilder());
   }
 }

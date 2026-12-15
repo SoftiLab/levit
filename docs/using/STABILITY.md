@@ -13,9 +13,9 @@ Levit packages follow [Dart's semantic versioning for 0.x releases](https://dart
   Each one is listed under **Breaking** in the package's `CHANGELOG.md` with
   migration notes.
 
-All public Levit packages share version `0.2.0`. Each package still has its
+All public Levit packages share version `0.2.1`. Each package still has its
 own tag and pub.dev listing. Use a caret constraint such as
-`levit_flutter: ^0.2.0` and update your direct Levit dependencies together.
+`levit_flutter: ^0.2.1` and update your direct Levit dependencies together.
 
 **Compatibility exception in 0.1.1** — Custom implementations of `LevitRef`
 and overrides of the affected `LevitController` helpers must accept the new
@@ -47,6 +47,7 @@ while we collect feedback.
 | Area | Entry points | What may change |
 | --- | --- | --- |
 | Advanced tasks | `LevitTaskContext.offload` and each kit's `tasks.dart`: `LevitTaskEngine`, `LevitTaskGroup`, isolate scheduling, task caching, `LevitTaskMiddleware`, `LevitTaskTelemetry`, `LevitTaskTracker` | Group policies, isolate worker APIs, event fields and telemetry attributes |
+| Local widget state | `LStateBuilder`, `LevitStateMixin` | Constructor parameters, the set of `lx*` shorthands on the mixin and disposal-order details |
 | Utilities | Each kit's `utilities.dart`: `LevitAsyncMap`, `lxAsyncMap`, loops, timers and countdowns | Eviction and freshness options |
 | Middleware | `Levit.addDependencyMiddleware`, `Levit.addStateMiddleware` and the middleware classes | Callback signatures and event payloads |
 | Runtime telemetry | `levit_monitor`, including its event schema and `levit_monitor_protocol.dart` | Event names, payload fields and transport options |

@@ -22,8 +22,8 @@ Add `levit_monitor` when you need:
 
 ```yaml
 dependencies:
-  levit: ^0.2.0
-  levit_monitor: ^0.2.0
+  levit: ^0.2.1
+  levit_monitor: ^0.2.1
 ```
 
 ```dart

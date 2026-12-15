@@ -1,3 +1,8 @@
+## 0.2.1
+
+- Require `levit_monitor` ^0.2.1 and align the extension version with the
+  coordinated 0.2.1 release. No feature changes.
+
 ## 0.2.0
 
 - Capture and compare local baselines in Diagnostics. Explore lifecycle findings and include the last comparison in the redacted JSON export.

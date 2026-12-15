@@ -27,7 +27,7 @@ For library and tool requirements, see [minimums by package](../using/SDK_COMPAT
 | Standalone workspace project | Minimum Dart | Minimum Flutter | Reason |
 | :--- | :--- | :--- | :--- |
 | Nexus Studio shared | 3.2.0 | — | Depends on the Dart core runtime. |
-| Bundled widget examples, task board, async catalog, scope playground, stress tests | 3.2.0 | 3.16.0 | Depend on the Flutter runtime. |
+| Bundled widget examples, task board, async catalog, pocket player, scope playground, stress tests | 3.2.0 | 3.16.0 | Depend on the Flutter runtime. |
 | Nexus Studio server | 3.5.0 | — | Uses `shelf_web_socket` 3.x. |
 | Route scopes and Nexus Studio app | 3.6.0 | 3.27.0 | Use Flutter's `Color.withValues` API. |
 | Benchmarks | 3.9.0 | 3.35.0 | `fl_chart` requires `vector_math` 2.2, first pinned in Flutter 3.35. |

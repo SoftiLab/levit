@@ -155,13 +155,7 @@ class _PreconstructedPutVisitor extends SimpleAstVisitor<void> {
     if (enclosingName != 'Levit' && node.target?.toSource() != 'Levit') {
       return;
     }
-    Expression? firstPositional;
-    for (final Object arg in node.argumentList.arguments) {
-      if (arg is Expression && arg.beginToken.next?.lexeme != ':') {
-        firstPositional = arg;
-        break;
-      }
-    }
+    final firstPositional = _firstPositionalArgument(node.argumentList);
     if (firstPositional is! FunctionExpression ||
         firstPositional.parameters?.parameters.isNotEmpty == true) {
       return;
@@ -177,6 +171,105 @@ class _PreconstructedPutVisitor extends SimpleAstVisitor<void> {
     }
     if (!_isResourceOwnerType(returned.staticType)) return;
     rule.reportAtNode(returned);
+  }
+}
+
+/// Flags Levit `put` registrations whose type argument was inferred as `void`
+/// (`avoid_void_levit_put`).
+///
+/// `put<S>` returns `S`. In an arrow-bodied `void` callback, such as
+/// `LScope.configure` or an `onConfigureScope` override, Dart infers `S` from
+/// the `void` return context. The instance is then registered under `void`:
+/// analysis passes, but every lookup of the real type fails at runtime.
+///
+/// **Bad:**
+/// ```dart
+/// LScope(
+///   configure: (scope) => scope.put(CounterController.new),
+///   child: const CounterPage(),
+/// )
+/// ```
+///
+/// **Good:**
+/// ```dart
+/// LScope(
+///   configure: (scope) => scope.put<CounterController>(CounterController.new),
+///   child: const CounterPage(),
+/// )
+/// ```
+///
+/// A block body (`(scope) { scope.put(CounterController.new); }`) also infers
+/// the controller type. Calls with an explicit type argument, results that are
+/// assigned or returned with a non-`void` type, and `put` methods outside Levit
+/// packages are not reported.
+/// Suppress with `// ignore: levit_lints/avoid_void_levit_put`.
+///
+/// {@category Lifecycle Rules}
+class AvoidVoidLevitPut extends AnalysisRule {
+  /// Diagnostic code reported for a `put` registered under `void`.
+  static const LintCode code = LintCode(
+    'avoid_void_levit_put',
+    'This registration uses the type void, inferred from the callback\'s void '
+        'context.',
+    correctionMessage:
+        'Add an explicit type argument, as in put<CounterController>(...), or '
+        'use a block body.',
+  );
+
+  /// Creates the `avoid_void_levit_put` analysis rule.
+  AvoidVoidLevitPut()
+    : super(
+        name: 'avoid_void_levit_put',
+        description:
+            'Avoid Levit put calls that register an instance under void.',
+      );
+
+  @override
+  LintCode get diagnosticCode => code;
+
+  @override
+  void registerNodeProcessors(
+    RuleVisitorRegistry registry,
+    RuleContext context,
+  ) {
+    registry.addMethodInvocation(this, _VoidPutVisitor(this));
+  }
+}
+
+class _VoidPutVisitor extends SimpleAstVisitor<void> {
+  final AnalysisRule rule;
+
+  _VoidPutVisitor(this.rule);
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    if (node.methodName.name != 'put' || node.typeArguments != null) return;
+    if (!_isLevitMember(node)) return;
+    final inferred = node.typeArgumentTypes;
+    if (inferred == null ||
+        inferred.length != 1 ||
+        inferred.single is! VoidType) {
+      return;
+    }
+    final builder = _firstPositionalArgument(node.argumentList);
+    if (builder == null || !_buildsValue(_unwrapParentheses(builder))) return;
+    rule.reportAtNode(node.methodName);
+  }
+
+  /// Whether [builder] produces a non-`void` value, even though the
+  /// registration inferred `void`.
+  static bool _buildsValue(Expression builder) {
+    if (builder is FunctionExpression) {
+      // The literal itself is typed from the void context, so check what its
+      // body actually returns.
+      final returned = _singleReturnedExpression(builder.body);
+      final type = returned?.staticType;
+      return type != null && type is! VoidType && !type.isDartCoreNull;
+    }
+    final type = builder.staticType;
+    return type is FunctionType &&
+        type.returnType is! VoidType &&
+        !type.returnType.isDartCoreNull;
   }
 }
 
@@ -378,7 +471,8 @@ class _LateWorkerFieldVisitor extends SimpleAstVisitor<void> {
 /// Flags unowned subscriptions, timers, and `late` reactive/disposable fields
 /// inside Levit resource owners (`unowned_levit_resource`).
 ///
-/// Reports two resource-leak patterns inside `LevitController` subtypes:
+/// Reports two resource-leak patterns inside `LevitController` subtypes and
+/// Flutter `State` classes that apply `LevitStateMixin`:
 /// 1. Statement-level discarded `StreamSubscription` or `Timer` expressions not
 ///    wrapped in `own(...)`.
 /// 2. Non-static `late` fields initialized with an `LxReactive`/`LxBase`,
@@ -386,11 +480,18 @@ class _LateWorkerFieldVisitor extends SimpleAstVisitor<void> {
 ///    outside `own(...)` or an `lx*` shorthand (`lxComputed`,
 ///    `lxAsyncComputed`, `lxStream`, `lxFuture`, `lxAsyncMap`,
 ///    `lxValueListenable`), since lazy initialization runs after constructor
-///    auto-linking finishes.
+///    auto-linking finishes. In a `LevitStateMixin` state, non-`late` fields
+///    and `LxWorker` fields are reported too: a `State` is never created
+///    inside an auto-link capture zone, so nothing owns them implicitly.
 ///
-/// **Behavior & limits:** Local AST check inside `LevitController` subtypes;
-/// `late` `LxWorker` fields are handled by [AvoidLateLxWorker], and cascade
-/// statements targeting an existing identifier/property are ignored.
+/// **Behavior & limits:** Local AST check inside `LevitController` subtypes
+/// and `LevitStateMixin` states. In controllers, `late` `LxWorker` fields are
+/// handled by [AvoidLateLxWorker]. Cascade statements targeting an existing
+/// identifier/property are ignored. Flutter controllers (`AnimationController`,
+/// `TextEditingController`) are not checked, since states commonly dispose
+/// them manually in `dispose`. References to existing fields and variables
+/// are borrowed. The allocating extension getters `.lx` and `.lxNullable`
+/// still require ownership.
 ///
 /// **Bad:**
 /// ```dart
@@ -464,7 +565,9 @@ class _UnownedResourceVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitExpressionStatement(ExpressionStatement node) {
-    if (!_isInsideResourceOwner(node)) return;
+    if (!_isInsideResourceOwner(node) && !_isInsideStateResourceOwner(node)) {
+      return;
+    }
     final expression = _unwrapParentheses(node.expression);
     if (expression is AssignmentExpression || _isOwnedExpression(expression)) {
       return;
@@ -486,9 +589,13 @@ class _UnownedResourceVisitor extends SimpleAstVisitor<void> {
 
   @override
   void visitFieldDeclaration(FieldDeclaration node) {
-    if (node.isStatic ||
-        node.fields.lateKeyword == null ||
-        !_isInsideResourceOwner(node)) {
+    if (node.isStatic) return;
+    // A State is never created inside an auto-link capture zone, so every
+    // new resource needs explicit ownership, late or not. LxWorker fields
+    // are included because AvoidLateLxWorker only covers controllers.
+    final inState = _isInsideStateResourceOwner(node);
+    if (!inState &&
+        (node.fields.lateKeyword == null || !_isInsideResourceOwner(node))) {
       return;
     }
     for (final variable in node.fields.variables) {
@@ -497,12 +604,36 @@ class _UnownedResourceVisitor extends SimpleAstVisitor<void> {
         continue;
       }
       final type = initializer.staticType;
-      if (_isTypeNamed(type, 'LxWorker') || !_isLateOwnedResourceType(type)) {
+      if ((!inState && _isTypeNamed(type, 'LxWorker')) ||
+          !_isLateOwnedResourceType(type)) {
         continue;
       }
+      final source = _resourceSource(initializer);
+      if (_isBorrowedReference(source)) continue;
       rule.reportAtToken(variable.name);
     }
   }
+}
+
+bool _isBorrowedReference(Expression source) {
+  final identifier = switch (source) {
+    PropertyAccess(:final propertyName) => propertyName,
+    PrefixedIdentifier(:final identifier) => identifier,
+    SimpleIdentifier() => source,
+    _ => null,
+  };
+  if (identifier == null) return false;
+  return !((identifier.name == 'lx' || identifier.name == 'lxNullable') &&
+      identifier.element?.enclosingElement is ExtensionElement);
+}
+
+Expression? _firstPositionalArgument(ArgumentList arguments) {
+  for (final Object argument in arguments.arguments) {
+    if (argument is Expression && argument.beginToken.next?.lexeme != ':') {
+      return argument;
+    }
+  }
+  return null;
 }
 
 Expression _unwrapParentheses(Expression expression) {
@@ -513,32 +644,42 @@ Expression _unwrapParentheses(Expression expression) {
   return current;
 }
 
-bool _isOwnedExpression(Expression expression) {
+// Follow fluent metadata and cascades back to the original resource.
+Expression _resourceSource(Expression expression) {
   var current = _unwrapParentheses(expression);
   while (true) {
     if (current is CascadeExpression) {
       current = _unwrapParentheses(current.target);
       continue;
     }
-    if (current is MethodInvocation) {
-      final name = current.methodName.name;
-      if (name == 'own' ||
-          name == 'lxComputed' ||
-          name == 'lxAsyncComputed' ||
-          name == 'lxStream' ||
-          name == 'lxFuture' ||
-          name == 'lxAsyncMap' ||
-          name == 'lxValueListenable') {
-        return true;
-      }
+    if (current is MethodInvocation &&
+        const {
+          'named',
+          'sensitive',
+          'ownedBy',
+        }.contains(current.methodName.name)) {
       final target = current.target;
-      if (target != null && (name == 'named' || name == 'sensitive')) {
+      if (target != null) {
         current = _unwrapParentheses(target);
         continue;
       }
     }
-    return false;
+    return current;
   }
+}
+
+bool _isOwnedExpression(Expression expression) {
+  final source = _resourceSource(expression);
+  return source is MethodInvocation &&
+      const {
+        'own',
+        'lxComputed',
+        'lxAsyncComputed',
+        'lxStream',
+        'lxFuture',
+        'lxAsyncMap',
+        'lxValueListenable',
+      }.contains(source.methodName.name);
 }
 
 bool _endsInStatusRead(Expression expression) {
@@ -584,6 +725,14 @@ InterfaceElement? _enclosingInterfaceElement(AstNode node) {
 
 bool _isResourceOwnerType(DartType? type) {
   return _isTypeNamed(type, 'LevitController');
+}
+
+/// Whether [node] is inside a Flutter `State` that applies `LevitStateMixin`.
+/// Kept separate from [_isInsideResourceOwner] so controller-only rules
+/// (lifecycle `super` calls, preconstructed puts) do not apply to widgets.
+bool _isInsideStateResourceOwner(AstNode node) {
+  final element = _enclosingInterfaceElement(node);
+  return element != null && _isTypeNamed(element.thisType, 'LevitStateMixin');
 }
 
 bool _isLateOwnedResourceType(DartType? type) =>
