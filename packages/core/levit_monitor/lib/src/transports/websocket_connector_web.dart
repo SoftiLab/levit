@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:typed_data';
 
 import 'websocket_connection.dart';
 
@@ -26,7 +27,7 @@ extension type _JsMessageEvent._(JSObject _) implements JSObject {
   external JSAny? get data;
 }
 
-final class _WebWebSocketConnection implements LevitWebSocketConnection {
+final class _WebWebSocketConnection implements LevitBinaryWebSocketConnection {
   final StreamController<Object?> _incoming = StreamController<Object?>();
   final Completer<void> _ready = Completer<void>();
   late final _JsWebSocket _socket;
@@ -74,11 +75,16 @@ final class _WebWebSocketConnection implements LevitWebSocketConnection {
   Future<void> get ready => _ready.future;
 
   @override
-  void send(String data) {
+  void send(String data) => _send(data.toJS);
+
+  @override
+  void sendBinary(Uint8List data) => _send(data.toJS);
+
+  void _send(JSAny data) {
     if (_closed || !_open) {
       throw StateError('WebSocket connection is not open.');
     }
-    _socket.send(data.toJS);
+    _socket.send(data);
   }
 
   @override

@@ -52,7 +52,7 @@ final class LevitMcpConfig {
   /// Maximum concurrent active WebSocket producer connections.
   final int maxConnections;
 
-  /// Maximum UTF-8 byte length accepted for a single incoming event frame.
+  /// Maximum bytes accepted per frame, including all grouped updates.
   final int maxMessageBytes;
 
   /// Maximum number of recent events retained per session snapshot.

@@ -106,6 +106,44 @@ LevitMonitor.emitCustomEvent(
   to [levit_mcp](https://github.com/softilab/levit/blob/main/packages/tools/levit_mcp/README.md)
   for read-only scope, reactive graph, timeline, task tree, and diagnostic tools.
 
+## High-frequency updates
+
+JSON remains the default. The built-in transports share the JSON text of a
+frozen event during fan-out. File output stays newline-delimited JSON and
+counts the encoded bytes, including the newline, against `maxBytes`.
+
+To reduce WebSocket traffic during bursts, opt in on the producer.
+
+```dart
+import 'package:levit_monitor/levit_monitor.dart';
+
+Future<void> startInspection(String token) => LevitMonitor.attach(
+  transport: LevitWebSocketTransport.connect(
+    'ws://127.0.0.1:9200/ws',
+    token: token,
+    preferBinary: true,
+  ),
+);
+```
+
+Each connection starts with JSON. A compatible relay confirms the version
+and byte limit in its first acknowledgement. Older relays, text-only sockets
+and connections with acknowledgements disabled continue using JSON. Custom
+connectors can implement `LevitBinaryWebSocketConnection`.
+
+When attached directly, the WebSocket transport groups up to 64 consecutive
+small scalar updates already waiting for delivery. Each frame respects the
+relay byte limit and transport capacity. The last sequence acknowledges the
+whole group. Capacity, history and drop counts still count individual events.
+With `LevitMultiTransport`, each destination receives each event separately.
+Sensitive changes, stack traces, non-ASCII fields, large values and other
+event types use JSON. Application batches retain their own event semantics.
+
+Grouping happens when the monitor drains its queue. A synchronous burst can
+still exceed `maxPendingEvents` (default 1,024) before the first send.
+Check `LevitMonitor.droppedEvents` when sizing the queue for your workload.
+Call `await LevitMonitor.detach()` when inspection ends.
+
 ## Wire Protocol & Snapshots
 
 `LevitMonitor.snapshot` returns an immutable `Map<String, dynamic>?` snapshot

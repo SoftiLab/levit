@@ -75,6 +75,7 @@ class _LWatchElement extends ComponentElement implements LevitReactiveObserver {
   List<LevitReactiveNotifier>? _orderedNotifiers;
   bool _expectingOrdered = false;
   int _matchedCount = 0;
+  int _repeatIndex = 0;
 
   // Reusable capture storage used only when dependencies change.
   List<LevitReactiveNotifier>? _newNotifiers;
@@ -127,6 +128,14 @@ class _LWatchElement extends ComponentElement implements LevitReactiveObserver {
       if (_matchedCount < expected.length &&
           identical(expected[_matchedCount], notifier)) {
         _matchedCount++;
+        return;
+      }
+      // After a complete pass, repeated passes in the same order can skip
+      // the identity set. A partial repeat still keeps the full first pass.
+      if (_matchedCount == expected.length &&
+          identical(expected[_repeatIndex], notifier)) {
+        _repeatIndex++;
+        if (_repeatIndex == expected.length) _repeatIndex = 0;
         return;
       }
       // Bound prefix scans for repeated reads. Until the order is complete,
@@ -214,6 +223,7 @@ class _LWatchElement extends ComponentElement implements LevitReactiveObserver {
     _singleMatched = false;
     _expectingOrdered = !_usingSinglePath && _orderedNotifiers != null;
     _matchedCount = 0;
+    _repeatIndex = 0;
 
     final previousProxy = LxSpi.proxy;
     if (identical(previousProxy, this)) {

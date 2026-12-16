@@ -2,13 +2,13 @@ part of '../monitor_library.dart';
 
 /// Bounded WebSocket delivery to a local MCP relay or inspector.
 ///
-/// Only one event is in flight at a time. When [requireAcknowledgement] is
+/// Only one frame is in flight at a time. When [requireAcknowledgement] is
 /// `true`, the transport waits for a relay `{"ack": seq}` frame within
 /// [acknowledgementTimeout]; a missing ack disconnects the socket, drops all
 /// in-flight and queued events (recording them in [droppedEvents]), and
 /// reconnects with exponential backoff (`1s` up to `32s`). Queue overflow
 /// evicts the oldest queued event (or drops the incoming event when
-/// `capacity == 1` and one event is in flight). Calls to [send] while
+/// the in-flight frame fills [capacity]). Calls to [send] while
 /// disconnected drop immediately and resolve normally; upon reconnect,
 /// [onConnect] fires so the monitor transmits a fresh snapshot without
 /// claiming complete history.
@@ -37,11 +37,22 @@ class LevitWebSocketTransport extends LevitTransport {
   /// Maximum number of queued and in-flight events retained before dropping.
   final int capacity;
 
-  /// Deadline for connection readiness and per-event relay acknowledgements.
+  /// Deadline for connection readiness and per-frame relay acknowledgements.
   final Duration acknowledgementTimeout;
 
-  /// Whether each event waits for a relay `{"ack": seq}` before pumping next.
+  /// Whether each frame waits for a relay `{"ack": seq}` before pumping next.
   final bool requireAcknowledgement;
+
+  /// Requests compact, grouped scalar updates. Defaults to false.
+  ///
+  /// Requires [requireAcknowledgement], a [LevitBinaryWebSocketConnection]
+  /// and a compatible relay acknowledgement. Until negotiated on each
+  /// connection, all events use JSON. Each group contains at most 64 events
+  /// and waits for the last sequence number. Unsupported events use JSON.
+  final bool preferBinary;
+  int _binaryBytes = 0;
+
+  bool get _requestBinary => preferBinary && requireAcknowledgement;
 
   /// Whether cleartext `ws://` connections to non-loopback hosts are permitted.
   final bool allowInsecureRemote;
@@ -63,6 +74,8 @@ class LevitWebSocketTransport extends LevitTransport {
   ///
   /// Because no server URL is configured, transports created with this
   /// constructor never auto-reconnect after disconnection.
+  /// For [preferBinary], the supplied connection must request version 1
+  /// from its peer and support binary sends. Otherwise JSON is used.
   ///
   /// Throws [RangeError] if [capacity] is less than `1`, or [ArgumentError] if
   /// [acknowledgementTimeout] is `<= Duration.zero`.
@@ -71,6 +84,7 @@ class LevitWebSocketTransport extends LevitTransport {
     this.capacity = 256,
     this.acknowledgementTimeout = const Duration(seconds: 5),
     this.requireAcknowledgement = true,
+    this.preferBinary = false,
   })  : _url = null,
         _appId = null,
         _token = null,
@@ -93,6 +107,7 @@ class LevitWebSocketTransport extends LevitTransport {
     this.acknowledgementTimeout,
     this.requireAcknowledgement,
     this.allowInsecureRemote,
+    this.preferBinary,
   ) {
     _validate();
     _connect();
@@ -145,6 +160,9 @@ class LevitWebSocketTransport extends LevitTransport {
   /// - On web (`dart:js_interop`) or when a custom [connectionBuilder] is
   ///   supplied, [token] is appended as a `?token=<token>` URL query parameter.
   /// - [appId] (when non-empty) is always appended as `?appId=<appId>`.
+  /// - [preferBinary] defaults to false. When enabled with acknowledgements,
+  ///   requests `levitBinary=1` and waits for relay confirmation before using
+  ///   compact frames. Older relays continue to receive JSON.
   /// - On unsupported stub platforms (neither `dart:io` nor `dart:js_interop`),
   ///   connecting without [connectionBuilder] throws [UnsupportedError].
   ///
@@ -165,6 +183,7 @@ class LevitWebSocketTransport extends LevitTransport {
     Duration acknowledgementTimeout = const Duration(seconds: 5),
     bool requireAcknowledgement = true,
     bool allowInsecureRemote = false,
+    bool preferBinary = false,
   }) =>
       LevitWebSocketTransport._(
         serverUrl,
@@ -177,6 +196,7 @@ class LevitWebSocketTransport extends LevitTransport {
         acknowledgementTimeout,
         requireAcknowledgement,
         allowInsecureRemote,
+        preferBinary,
       );
 
   @override
@@ -191,12 +211,13 @@ class LevitWebSocketTransport extends LevitTransport {
       var uri = Uri.parse(_url!);
       final includeQueryToken =
           _connectionBuilder != null && _token != null && _token.isNotEmpty;
-      if (_appId != null || includeQueryToken) {
+      if (_appId != null || includeQueryToken || _requestBinary) {
         uri = uri.replace(
           queryParameters: {
             ...uri.queryParameters,
             if (_appId != null) 'appId': _appId,
             if (includeQueryToken) 'token': _token,
+            if (_requestBinary) 'levitBinary': '${LevitBinaryFrame.version}',
           },
         );
       }
@@ -220,7 +241,15 @@ class LevitWebSocketTransport extends LevitTransport {
             final inFlight = _inFlight;
             if (inFlight != null &&
                 data is Map &&
-                data['ack'] == inFlight.event.seq) {
+                data['ack'] == inFlight.ack) {
+              final limit = data['maxMessageBytes'];
+              if (_requestBinary &&
+                  connection is LevitBinaryWebSocketConnection &&
+                  data['levitBinary'] == LevitBinaryFrame.version &&
+                  limit is int &&
+                  limit >= 1024) {
+                _binaryBytes = limit;
+              }
               _acknowledge();
             }
           } catch (_) {
@@ -266,6 +295,7 @@ class LevitWebSocketTransport extends LevitTransport {
     if (!identical(_connection, connection)) return;
     _connection = null;
     _ready = false;
+    _binaryBytes = 0;
     _ackTimer?.cancel();
     final subscription = _subscription;
     _subscription = null;
@@ -294,7 +324,7 @@ class LevitWebSocketTransport extends LevitTransport {
     final inFlight = _inFlight;
     _inFlight = null;
     if (inFlight != null) {
-      _dropped++;
+      _dropped += inFlight.count;
       inFlight.complete.complete();
     }
     while (_queue.isNotEmpty) {
@@ -313,30 +343,69 @@ class LevitWebSocketTransport extends LevitTransport {
   }
 
   @override
-  Future<void> send(LevitMonitorEvent event) {
+  Future<void> send(LevitMonitorEvent event) => _send(event);
+
+  Future<void> _send(LevitMonitorEvent event,
+      [ListQueue<LevitFrozenMonitorEvent>? pending]) {
     if (_closing) return Future.value();
     final frozen = event.freeze();
     if (_connection == null) {
       _dropped++;
       return Future.value();
     }
-    if (_queue.length + (_inFlight == null ? 0 : 1) >= capacity) {
+    if (_queue.length + (_inFlight?.count ?? 0) >= capacity) {
       _dropped++;
       if (_queue.isEmpty) return Future.value();
       _queue.removeFirst().complete.complete();
     }
-    final delivery = _SocketDelivery(frozen.envelope);
+    final delivery = _SocketDelivery(frozen);
     _queue.add(delivery);
-    _pump();
+    _pump(pending);
     return delivery.complete.future;
   }
 
-  void _pump() {
+  // The monitor normally awaits each send. Borrow its next contiguous
+  // updates only when they can be sent immediately in this frame. Inspect
+  // the queue lazily so a JSON fallback only visits the first event.
+  bool _sendBinary(
+    LevitBinaryWebSocketConnection connection,
+    _SocketDelivery delivery,
+    ListQueue<LevitFrozenMonitorEvent>? pending,
+  ) {
+    final fromMonitor = pending != null && _queue.isEmpty;
+    final rest = fromMonitor
+        ? pending.map((event) => event.envelope)
+        : _queue.map((next) => next.event.envelope);
+    final frame = LevitBinaryFrame.encode(
+      [delivery.event.envelope].followedBy(rest),
+      maxBytes: _binaryBytes,
+      maxCount: min(capacity, rest.length + 1),
+    );
+    if (frame == null) return false;
+    delivery.count = frame.count;
+    delivery.ack = frame.lastSeq;
+    for (var i = 1; i < frame.count; i++) {
+      if (fromMonitor) {
+        pending.removeFirst();
+      } else {
+        _queue.removeFirst().complete.complete(delivery.complete.future);
+      }
+    }
+    connection.sendBinary(frame.bytes);
+    return true;
+  }
+
+  void _pump([ListQueue<LevitFrozenMonitorEvent>? pending]) {
     if (!_ready || _inFlight != null || _queue.isEmpty) return;
     final delivery = _queue.removeFirst();
     _inFlight = delivery;
     try {
-      _connection!.send(delivery.event.encode());
+      final connection = _connection!;
+      final sentBinary = _binaryBytes > 0 &&
+          connection is LevitBinaryWebSocketConnection &&
+          _sendBinary(connection, delivery, pending);
+      if (!sentBinary) connection.send(delivery.event.encode());
+      if (!identical(_inFlight, delivery)) return;
       if (!requireAcknowledgement) {
         scheduleMicrotask(() {
           if (identical(_inFlight, delivery)) _acknowledge();
@@ -405,7 +474,9 @@ class LevitWebSocketTransport extends LevitTransport {
 }
 
 final class _SocketDelivery {
-  final LevitEventEnvelope event;
+  final LevitFrozenMonitorEvent event;
   final complete = Completer<void>();
-  _SocketDelivery(this.event);
+  int count = 1;
+  int ack;
+  _SocketDelivery(this.event) : ack = event.seq;
 }

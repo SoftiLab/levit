@@ -385,8 +385,8 @@ class LxComputed<T> extends _ComputedBase<T> {
 
     final tracker = _getTracker();
     tracker.trackReactives = LevitReactiveMiddleware._hasGraphChangeMiddlewares;
-    // Verify every read against the last successful order. A changed, repeated,
-    // or reordered read falls back to normal dependency capture immediately.
+    // Verify reads against the last successful order, including repeated
+    // passes. A change in membership falls back to full dependency capture.
     tracker.expect(_orderedDependencies, _multipleDependencies);
     final previousProxy = _LevitReactiveCore.proxy;
     try {
@@ -1168,10 +1168,12 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
     }
   }
 
-  void _recalculateGraphDepth(Iterable<LevitReactiveNotifier> dependencies) {
+  // Both stable and changed captures already own an ordered list. Scan it
+  // directly after subscribing, when upstream graph depths are current.
+  void _recalculateGraphDepth(List<LevitReactiveNotifier> dependencies) {
     var nextDepth = 0;
-    for (final dependency in dependencies) {
-      final dependencyDepth = dependency.graphDepth + 1;
+    for (var i = 0; i < dependencies.length; i++) {
+      final dependencyDepth = dependencies[i].graphDepth + 1;
       if (dependencyDepth > nextDepth) {
         nextDepth = dependencyDepth;
       }
@@ -1220,8 +1222,9 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
     for (final dep in newDependencies) {
       _subscribeTo(dep);
     }
-    _recalculateGraphDepth(_subscriptions);
-    _orderedDependencies = newDependencies.toList(growable: false);
+    final ordered = newDependencies.toList(growable: false);
+    _recalculateGraphDepth(ordered);
+    _orderedDependencies = ordered;
 
     // Emit graph event after subscriptions match the new dependency set.
     if (reactives != null) {
@@ -1298,6 +1301,7 @@ class _DependencyTracker implements LevitReactiveObserver {
   List<LevitReactiveNotifier>? _expected;
   Set<LevitReactiveNotifier>? _expectedSet;
   int _matched = 0;
+  int _repeatIndex = 0;
 
   final Set<LxReactive> reactives =
       Set.identity(); // Graph reporting for middleware/monitoring.
@@ -1322,6 +1326,7 @@ class _DependencyTracker implements LevitReactiveObserver {
     _expected = null;
     _expectedSet = null;
     _matched = 0;
+    _repeatIndex = 0;
     _useSet = false;
     if (trackReactives) reactives.clear();
   }
@@ -1350,11 +1355,30 @@ class _DependencyTracker implements LevitReactiveObserver {
     }
   }
 
+  // Keep the common ordered read small enough to inline. Repeated or changed
+  // reads still go through the full identity checks.
+  @pragma('vm:prefer-inline')
   void _add(LevitReactiveNotifier dep) {
     final expected = _expected;
+    if (expected != null &&
+        _matched < expected.length &&
+        identical(expected[_matched], dep)) {
+      _matched++;
+      return;
+    }
+    _addUnmatched(dep);
+  }
+
+  void _addUnmatched(LevitReactiveNotifier dep) {
+    final expected = _expected;
     if (expected != null) {
-      if (_matched < expected.length && identical(expected[_matched], dep)) {
-        _matched++;
+      // Once every dependency has been seen, another pass in the same
+      // order needs only an identity check. Other reads fall back below.
+      if (_matched == expected.length &&
+          _repeatIndex < expected.length &&
+          identical(expected[_repeatIndex], dep)) {
+        _repeatIndex++;
+        if (_repeatIndex == expected.length) _repeatIndex = 0;
         return;
       }
       // Only after the entire order matches is every subscription a duplicate.

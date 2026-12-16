@@ -487,8 +487,15 @@ class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
     Map<K, V> other, {
     String? name,
     bool isSensitive = false,
+  }) : this._standard(Map<K, V>.of(other),
+            name: name, isSensitive: isSensitive);
+
+  LxMap._standard(
+    Map<K, V> initial, {
+    String? name,
+    bool isSensitive = false,
   }) : super(
-          Map<K, V>.of(other),
+          initial,
           defaultBacking: true,
           name: name,
           isSensitive: isSensitive,

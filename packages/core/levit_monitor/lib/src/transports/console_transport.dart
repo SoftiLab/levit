@@ -334,7 +334,7 @@ class LevitConsoleTransport extends LevitTransport {
 
     return switch (event) {
       _ScopeProgressEvent e => jsonEncode(e.toJson()),
-      LevitFrozenMonitorEvent e => jsonEncode(e.toJson()),
+      LevitFrozenMonitorEvent e => e.encode(),
       LevitReactiveMetadataEvent e => 'METADATA: ${e.reactive.name}',
       LevitReactiveChangeEvent e =>
         'VAL: ${e.reactive.name ?? '[anon]'} <${e.change.valueType}> -> ${safeValue(e.change.newValue, sensitive: e.reactive.isSensitive)}',

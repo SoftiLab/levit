@@ -57,6 +57,12 @@ Future<void> stopInspection() async {
 }
 ```
 
+For bursts of scalar updates, set `preferBinary: true` on
+`LevitWebSocketTransport.connect` with acknowledgements enabled. The relay
+negotiates support on each connection. Older relays continue using JSON.
+Attach the socket directly for grouped delivery. With multiple destinations
+each event is still delivered separately.
+
 The task bridge reports execution metadata across engines in this isolate.
 Set `LevitTaskMetadata(sensitive: true)` on private tasks. Reattach the bridge
 when the user changes to rotate opaque identifiers. Mark sensitive reactives

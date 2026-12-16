@@ -154,6 +154,11 @@ Key scheduling and lifecycle guarantees:
   `taskEngine.taskTree`, or subscribe to `LevitTaskMiddleware` in your
   composition layer to bridge events to `LevitMonitor.emitCustomEvent` without
   coupling domain code to `levit_monitor`.
+  The tracker keeps active executions plus `maxHistory` completed summaries
+  (100 by default). When over the limit, it evicts completed executions in
+  their original insertion order. Its default backing map indexes completed
+  executions and keeps a count for `hasBlockingTasks`. Replacing
+  `executions.value` with your own map falls back to scanning that map.
 
 ### Inspecting task transitions
 

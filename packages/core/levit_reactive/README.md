@@ -56,7 +56,8 @@ Future<void> main() async {
 - **Read vs. write:** `count()` and `count.value` read; assign with
   `count.value = next` (including for nullable values).
 - **Dynamic tracking by default:** `LxComputed` tracks dependencies dynamically
-  and automatically reuses subscriptions when read order stays stable. Opt into
+  and reuses subscriptions when read order stays stable, including repeated
+  passes over the same inputs. Opt into
   `staticDeps: true` only when every evaluation reads the exact same reactive
   inputs; inactive/closed computations release subscriptions and reconnect when
   observation resumes.
@@ -172,6 +173,10 @@ void teardown() {
 Runtime tooling can read the cached slot of a built-in reactive with
 `LxSpi.cachedValue` from `package:levit_reactive/spi.dart`. Reading this slot
 leaves dependency tracking, subscription counts and deferred sources alone.
+The internal, unstable `LxSpi.wrapStandardMap` hook lets Levit packages wrap
+an indexed backing map with ordinary Dart key equality. It preserves targeted
+key notifications. A replacement backing map may define custom equality, so
+observation switches to checking all watched keys.
 
 ## Metadata on the first event
 

@@ -26,6 +26,7 @@ library;
 
 export 'src/monitor_library.dart'
     show
+        LevitBinaryWebSocketConnection,
         LevitConsoleTransport,
         LevitDependencyEvent,
         LevitEventEnvelope,

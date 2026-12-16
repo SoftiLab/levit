@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:levit_monitor/spi.dart';
 
@@ -135,6 +136,9 @@ final class LevitWebSocketRelay {
       send: socket.add,
       closeConnection: ([code]) => socket.close(code),
       appId: appId,
+      binary:
+          request.uri.queryParameters['levitBinary'] ==
+          '${LevitBinaryFrame.version}',
     );
   }
 
@@ -146,11 +150,15 @@ final class LevitWebSocketRelay {
   /// Wire-protocol handling for each incoming frame:
   /// - Calling [attachProducerStream] after [close] immediately closes the
   ///   stream with `WebSocketStatus.goingAway` (`1001`).
-  /// - Non-`String` frames close the connection with
+  /// - [binary] defaults to false. When requested via `levitBinary=1`, the
+  ///   first JSON acknowledgement advertises the version and byte limit.
+  ///   Only then are compact scalar frames accepted. The relay validates
+  ///   the entire frame and acknowledges its last sequence after applying
+  ///   all records in order. Unsupported frames close with
   ///   `WebSocketStatus.unsupportedData` (`1003`).
-  /// - UTF-8 payloads exceeding [LevitMcpConfig.maxMessageBytes] close with
+  /// - Binary or UTF-8 payloads exceeding [LevitMcpConfig.maxMessageBytes] close with
   ///   `WebSocketStatus.messageTooBig` (`1009`).
-  /// - Malformed JSON, non-object envelopes, session-capacity errors, or
+  /// - Malformed frames, non-object envelopes, session-capacity errors, or
   ///   attempts to switch `sessionId` mid-connection (each connection is pinned
   ///   to its first `sessionId`) close with
   ///   `WebSocketStatus.policyViolation` (`1008`).
@@ -165,6 +173,7 @@ final class LevitWebSocketRelay {
     required void Function(String payload) send,
     required Future<void> Function([int? code]) closeConnection,
     String? appId,
+    bool binary = false,
   }) {
     if (_closed) {
       _safeClose(closeConnection, WebSocketStatus.goingAway);
@@ -174,6 +183,7 @@ final class LevitWebSocketRelay {
     _activeConnections[connectionKey] = closeConnection;
     String? boundSessionId;
     var released = false;
+    var negotiated = false;
 
     late final StreamSubscription<dynamic> sub;
     void release([int? code]) {
@@ -191,23 +201,46 @@ final class LevitWebSocketRelay {
     sub = stream.listen(
       (message) {
         if (released) return;
-        if (message is! String) {
+        if (message is! String && !(negotiated && message is Uint8List)) {
           release(WebSocketStatus.unsupportedData);
           return;
         }
         if (message.length > config.maxMessageBytes ||
-            utf8.encode(message).length > config.maxMessageBytes) {
+            (message is String &&
+                utf8.encode(message).length > config.maxMessageBytes)) {
           release(WebSocketStatus.messageTooBig);
           return;
         }
         try {
-          final decoded = jsonDecode(message);
-          if (decoded is! Map) {
+          if (message is Uint8List) {
+            final events = LevitBinaryFrame.decode(message);
+            // The decoder checks that all records share one session.
+            final id = events.first.sessionId;
+            if (id != boundSessionId) {
+              throw const FormatException(
+                'Connection cannot switch sessionId.',
+              );
+            }
+            for (final event in events) {
+              store.applyEnvelope(
+                id,
+                event,
+                appId: appId,
+                connectionToken: connectionKey,
+              );
+            }
+            _safeSend(
+              send,
+              closeConnection,
+              jsonEncode({'ack': events.last.seq}),
+            );
+            return;
+          }
+          final decoded = jsonDecode(message as String);
+          if (decoded is! Map<String, dynamic>) {
             throw const FormatException('Envelope must be a JSON object.');
           }
-          final envelope = LevitEventEnvelope(
-            Map<String, dynamic>.from(decoded),
-          );
+          final envelope = LevitEventEnvelope(decoded);
           final incomingSessionId = envelope.data['sessionId'];
           final String resolvedId;
           if (incomingSessionId is String && incomingSessionId.isNotEmpty) {
@@ -231,7 +264,17 @@ final class LevitWebSocketRelay {
 
           final seq = envelope.data['seq'];
           if (seq is int) {
-            _safeSend(send, closeConnection, jsonEncode({'ack': seq}));
+            final offer = binary && !negotiated;
+            negotiated = binary;
+            _safeSend(
+              send,
+              closeConnection,
+              jsonEncode({
+                'ack': seq,
+                if (offer) 'levitBinary': LevitBinaryFrame.version,
+                if (offer) 'maxMessageBytes': config.maxMessageBytes,
+              }),
+            );
           }
         } catch (_) {
           release(WebSocketStatus.policyViolation);

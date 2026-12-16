@@ -271,6 +271,25 @@ void main() {
       expect(entry.isClosed, true);
     },
   );
+  test('indexed map observations follow a replacement with custom equality',
+      () async {
+    final backing = <String, int>{};
+    final map = LxSpi.wrapStandardMap(backing);
+    addTearDown(map.close);
+    final hits = <int?>[];
+    final score = map.entry('Score');
+    score.addListener(() => hits.add(score.value));
+    map.entry('other').addListener(() => fail('Unrelated key changed'));
+    map['Score'] = 1;
+    expect(backing['Score'], 1);
+    map.value = LinkedHashMap<String, int>(
+      equals: (a, b) => a.toLowerCase() == b.toLowerCase(),
+      hashCode: (k) => k.toLowerCase().hashCode,
+    );
+    map['score'] = 2;
+    expect(hits, [1, null, 2]);
+  });
+
   test('custom equality and partially failing bulk writes', () async {
     final backing = LinkedHashMap<String, int>(
       equals: (a, b) => a.toLowerCase() == b.toLowerCase(),

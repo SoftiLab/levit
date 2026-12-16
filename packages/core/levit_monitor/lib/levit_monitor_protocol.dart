@@ -1,11 +1,16 @@
 /// Platform-independent, immutable wire format for the local Levit inspector.
 ///
-/// Exports [LevitEventEnvelope] (deeply frozen JSON wire payloads) and
-/// [isLevitScalar] (lossless JSON scalar classification).
+/// Exports [LevitEventEnvelope] (deeply frozen JSON wire payloads),
+/// [isLevitScalar] (lossless JSON scalar classification) and the internal
+/// [LevitBinaryFrame] codec for negotiated WebSocket delivery.
 library;
 
 import 'dart:convert';
 import 'dart:collection';
+import 'dart:math' show min;
+import 'dart:typed_data';
+
+part 'src/binary_frame.dart';
 
 /// A deeply immutable JSON-only envelope. No live reactive, dependency, or
 /// application object is retained. Redaction must happen before construction,
@@ -138,7 +143,10 @@ final class LevitEventEnvelope {
   Map<String, dynamic> toJson() => data;
 
   /// Serializes this envelope to a JSON string.
-  String encode() => jsonEncode(data);
+  String encode() {
+    final fields = data;
+    return fields is _StateChangeFields ? fields._encode() : jsonEncode(fields);
+  }
 
   static const int _maxNestingDepth = 64;
 
@@ -198,6 +206,56 @@ bool isLevitScalar(Object? value) =>
     value is num && value.isFinite;
 
 final class _StateChangeFields extends UnmodifiableMapBase<String, dynamic> {
+  // Use the same key order as the map. Precompute punctuation and quoting
+  // once per layout instead of serializing the keys on every update.
+  static final _prefixes = {
+    for (final layout in [_plainKeys, _stackKeys, _typedKeys, _typedStackKeys])
+      layout: [
+        for (var i = 0; i < layout.length; i++)
+          '${i == 0 ? '{' : ','}${jsonEncode(layout[i])}:',
+      ],
+  };
+
+  String _encode() {
+    final prefixes = _prefixes[keys]!;
+    final out = StringBuffer();
+    for (var i = 0; i < _values.length; i++) {
+      out.write(prefixes[i]);
+      final value = _values[i];
+      if (value is _ScalarPreview) {
+        out.write('{"value":');
+        _writeScalar(out, value._value);
+        out.write('}');
+      } else if (value is Map) {
+        // A truncated preview contains both a value and a truncation flag.
+        out.write(jsonEncode(value));
+      } else {
+        _writeScalar(out, value);
+      }
+    }
+    out.write('}');
+    return out.toString();
+  }
+
+  static void _writeScalar(StringBuffer out, Object? value) {
+    if (value is! String) {
+      // Only null, booleans and finite numbers reach this branch.
+      out.write(value);
+      return;
+    }
+    // Delegate escaping and surrogate handling to the SDK.
+    for (var i = 0; i < value.length; i++) {
+      final code = value.codeUnitAt(i);
+      if (code < 0x20 || code == 0x22 || code == 0x5c || code >= 0xd800) {
+        out.write(jsonEncode(value));
+        return;
+      }
+    }
+    out.write('"');
+    out.write(value);
+    out.write('"');
+  }
+
   static const _plainKeys = [
     'seq',
     'timestamp',

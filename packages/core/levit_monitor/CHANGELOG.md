@@ -1,3 +1,10 @@
+## Unreleased
+
+- Reuse JSON across transports, streamline scalar encoding and write each
+  UTF-8 file record once.
+- Add opt-in `preferBinary` WebSocket delivery for grouped scalar updates
+  with a compatible relay. JSON remains the default.
+
 ## 0.2.1
 
 - Require `levit_dart_core` ^0.2.1 and its siblings, aligned with the
