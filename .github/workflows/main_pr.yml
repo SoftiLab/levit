@@ -71,7 +71,7 @@ jobs:
       - coverage
       - pana
       - publish-dry-run
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       - name: Require every check to pass
         env:

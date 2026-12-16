@@ -9,7 +9,7 @@ permissions:
 jobs:
   package-minimums:
     name: Package minimums (Flutter ${{ matrix.flutter }})
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     strategy:
       fail-fast: false
       matrix:
@@ -25,7 +25,7 @@ jobs:
           - flutter: '3.29.0' # Dart 3.7.0
             dart_packages: packages/tools/levit_mcp
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: useblacksmith/checkout@v1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-levit

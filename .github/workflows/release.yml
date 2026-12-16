@@ -12,7 +12,7 @@ jobs:
   verify-ci:
     name: Verify main CI for tagged commit
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     permissions:
       actions: read
     steps:
