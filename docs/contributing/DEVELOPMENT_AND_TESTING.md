@@ -47,6 +47,11 @@ melos bootstrap
 
 If you manage Flutter directly, set `MELOS_SDK_PATH` to your Flutter SDK directory and place its `bin` directory on `PATH` before bootstrapping.
 
+Keep `updateMelosSettings` disabled in `.fvmrc` so FVM leaves local SDK
+paths out of `melos.yaml`. The coverage and Pana jobs run
+`dart run melos list --no-private --json` in a checkout without `.fvm/`
+and use the SDK on `PATH`.
+
 ### Pre-push formatting
 
 Enable the repository hooks once per clone. If you already use custom hooks,
