@@ -1,8 +1,11 @@
 part of 'dart_core_library.dart';
 
 final class _CaptureState {
-  _CaptureState(this.ownerId);
+  _CaptureState(this.ownerId, [this.localCapture]);
   final String? ownerId;
+  // Only a local capture defers to explicit owners. DI registrations keep
+  // their own adoption and rollback rules.
+  final List<LxReactive>? localCapture;
   bool active = true;
 }
 
@@ -24,6 +27,7 @@ class _AutoLinkScope {
     void Function(List<LxReactive> captured, dynamic result) processor, {
     String? ownerId,
     void Function(Future<void> operation)? onSettled,
+    List<LxReactive>? localCapture,
   }) {
     R core() {
       if (_activeCaptureScopes == 0 && !LxSpi.hasInitMiddlewares) {
@@ -38,10 +42,10 @@ class _AutoLinkScope {
 
       // A nested registration owns its allocations even when another owner's
       // builder is the first caller to resolve it.
-      final captured = <LxReactive>[];
+      final captured = localCapture ?? <LxReactive>[];
       final inheritedOwnerId = ownerId ??
           (Zone.current[_captureStateKey] as _CaptureState?)?.ownerId;
-      final state = _CaptureState(inheritedOwnerId);
+      final state = _CaptureState(inheritedOwnerId, localCapture);
 
       _activeCaptureScopes++;
       try {
@@ -53,6 +57,9 @@ class _AutoLinkScope {
         if (result is Future) {
           final processing = result.then<void>(
             (resolvedResult) {
+              // A local builder must be synchronous, even when a Future
+              // implementation calls its continuations synchronously.
+              if (localCapture != null) return _disposeCaptured(captured);
               processor(captured, resolvedResult);
             },
             onError: (Object _, StackTrace __) async {
@@ -395,6 +402,61 @@ abstract final class LevitAutoLinkSpi {
       (captured, result) {},
       ownerId: ownerId,
     );
+  }
+
+  /// Internal, unstable. Runs [builder] inside an auto-link capture zone and
+  /// returns its result together with the unclaimed [LxReactive] objects
+  /// created during the call, in creation order. Explicit ownership through
+  /// [LevitController.own] or [LevitRef.own] takes precedence, including
+  /// when first reading a lazy field inside [builder].
+  ///
+  /// The caller takes ownership of the returned reactives: nothing is adopted
+  /// or closed on its behalf. [ownerId], when given, is assigned to captured
+  /// reactives that have no owner yet (for diagnostics).
+  ///
+  /// The returned list is empty when auto-linking is disabled via
+  /// [Levit.disableAutoLinking], matching controller semantics where ownership
+  /// is then fully manual.
+  ///
+  /// If [builder] throws, reactives it already created are closed in reverse
+  /// order and the error is rethrown. [builder] must be synchronous: a
+  /// [Future] result throws an [ArgumentError], and reactives captured by that
+  /// future are closed once it settles.
+  static (R, List<LxReactive>) runCapturing<R>(
+    R Function() builder, {
+    String? ownerId,
+  }) {
+    final captured = <LxReactive>[];
+    final result = _AutoLinkScope.runCaptured(
+      builder,
+      (_, __) {},
+      ownerId: ownerId,
+      localCapture: captured,
+    );
+    if (result is Future) {
+      throw ArgumentError.value(
+        result,
+        'builder',
+        'runCapturing requires a synchronous builder',
+      );
+    }
+    return (result, captured);
+  }
+
+  /// Internal, unstable. Removes [resource] by identity from the current
+  /// [runCapturing] call when another owner has accepted cleanup. Returns
+  /// whether the new owner should replace the capture's diagnostic ID.
+  /// Has no effect outside the active local builder.
+  static bool releaseFromCapture(LxReactive resource) {
+    if (_AutoLinkScope._activeCaptureScopes == 0) return false;
+    final state =
+        Zone.current[_AutoLinkScope._captureStateKey] as _CaptureState?;
+    final captured = state?.localCapture;
+    if (captured == null || !state!.active) return false;
+    final index = captured.indexWhere((item) => identical(item, resource));
+    if (index < 0) return false;
+    captured.removeAt(index);
+    return resource.ownerId == state.ownerId;
   }
 
   /// Enables auto-linking unless the application explicitly opted out via

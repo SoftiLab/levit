@@ -29,6 +29,10 @@ Welcome to Levit! This directory is the single source of truth for **both human 
 - Open a new issue with the **enhancement** label.
 - Explain the problem clearly and why the change benefits Levit users without bloating the core runtime.
 
+Contributors can also add a Markdown proposal in [`docs/proposals/`](../proposals/).
+Describe the problem, show how the change would work, and explain the tradeoffs
+and impact on existing applications.
+
 ### Pull Request Checklist
 
 1. Fork the repository and create your branch from `main`.

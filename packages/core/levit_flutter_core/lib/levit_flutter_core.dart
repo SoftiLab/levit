@@ -25,13 +25,19 @@
 /// * [LSelectorBuilder]: Build from a local derived value for a small subtree.
 /// * [LStatusBuilder]: Render waiting, error, and success states for
 ///   [LxStatus].
+/// * [LStateBuilder]: Create and own ephemeral reactive state for a subtree,
+///   without a scope or controller.
+/// * [LevitStateMixin]: Add `own(...)` and `lx*` shorthands to an ordinary
+///   Flutter [State], released on `dispose`.
 /// * [LevitValueListenable] (`asValueListenable()` and `lxValueListenable(...)`):
 ///   Borrowing [ValueListenable] adapter for Flutter APIs.
 /// * [LevitFlutter]: Idempotent Flutter binding initialization (registers
-///   automatic `ChangeNotifier` disposal with `own(...)`).
+///   automatic `ChangeNotifier` and `AnimationController` disposal with
+///   `own(...)`).
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -51,3 +57,5 @@ part 'src/watch.dart';
 part 'src/builder.dart';
 part 'src/scoped_view.dart';
 part 'src/value_listenable.dart';
+part 'src/state_mixin.dart';
+part 'src/state_builder.dart';

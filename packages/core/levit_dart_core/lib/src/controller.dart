@@ -193,7 +193,9 @@ abstract class LevitController extends LevitScopeDisposable
       );
     }
 
-    if (object is LxReactive && object.ownerId == null) {
+    if (object is LxReactive &&
+        (LevitAutoLinkSpi.releaseFromCapture(object) ||
+            object.ownerId == null)) {
       object.ownerId = ownerPath;
     }
     if (added && object is LxReactive) {

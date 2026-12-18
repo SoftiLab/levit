@@ -23,7 +23,10 @@ void main() {
 
       for (final next in [
         [...all, ...all],
+        [...all, ...all, ...all.take(5)],
+        [...all, ...all, 17, 2],
         [...all.take(12), 3, 22, 20, 22],
+        [...all.take(12), 3, 22, 20, 22, ...all.take(12), 16],
         [...all.take(10), 23, 21],
         [0],
         all.reversed.toList(),

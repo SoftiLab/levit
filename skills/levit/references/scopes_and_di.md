@@ -1,4 +1,4 @@
-# Scopes, Dependency Injection & Stores (Levit 0.2.0)
+# Scopes, Dependency Injection & Stores (Levit 0.3.0)
 
 ## Scope Registration & Resolution
 
@@ -37,7 +37,7 @@ final maybeAuth = context.levit.findOrNull<AuthService>();
 - **`LScope` / `LAsyncScope`**: Provides a scope to a subtree (`configure:` / `LScope.put(...)`).
 - **`LView<T>` / `LAsyncView<T>`**: Consumes an existing dependency from the nearest scope. Pass captured inputs in `args: [id]` — a new resolver closure alone does not trigger re-resolution.
 - **`LRouteScope` / `LAsyncRouteScope`**: Binds scope lifetime to route identity (works with Navigator and GoRouter).
-- **Overlays:** Use `showLevitDialog` / `showLevitModalBottomSheet` (from `levit_flutter`) or `LScope.capture(context, child: ...)` so dialogs/sheets inherit the caller's scope.
+- **Overlays:** Use `showLevitDialog` / `showLevitModalBottomSheet` (from `levit_flutter`) or `LScope.capture(context, child: ...)` so dialogs/sheets inherit the caller's scope. Their future completes at pop, while the exit transition still shows the content. Pass `awaitRemoval: true` to complete only after the overlay has left the tree, for example before replacing a scope the overlay still reads. Waiting never keeps the borrowed scope alive.
 - **Scope replacement:** Changing ownership args drains and disposes the previous scope generation before creating the next. `LevitScopeLifecycleController` exposes loading/failure/retry state.
 
 ## Portable State Recipes (`LevitStore`)

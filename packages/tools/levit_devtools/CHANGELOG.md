@@ -1,3 +1,8 @@
+## 0.3.0
+
+- Require `levit_monitor` at `^0.3.0`.
+- Update the DevTools extension to `0.3.0`.
+
 ## 0.2.0
 
 - Capture and compare local baselines in Diagnostics. Explore lifecycle findings and include the last comparison in the redacted JSON export.

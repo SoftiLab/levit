@@ -220,7 +220,8 @@ class ProfileBadge extends StatelessWidget {
   automatically disposed when the flow exits.
 - **Dialogs & bottom sheets:** Use `showLevitDialog` or
   `showLevitModalBottomSheet`—they automatically carry the caller's `LScope`
-  into the overlay.
+  into the overlay. Pass `awaitRemoval: true` to resume only after the
+  overlay's exit animation, for example before switching workspaces.
 
 ### Lightweight state recipes with `LevitStore`
 
@@ -343,7 +344,9 @@ testWidgets('unmounting disposes the session scope cleanly', (tester) async {
     MaterialApp(
       home: LScope(
         lifecycle: lifecycle,
-        configure: (scope) => scope.put(() => SessionController()),
+        // The explicit type stops Dart from inferring put<void> from the
+        // void callback, which would register under the wrong key.
+        configure: (scope) => scope.put<SessionController>(() => SessionController()),
         child: const SessionView(),
       ),
     ),
@@ -543,12 +546,12 @@ extension AppContextDeps on LevitContext {
   offloading (`ctx.offload`), keyed caching (`lxAsyncMap`), session/route scope
   switching, aliases, `lxValueListenable` interop, and diagnostics.
 - **[Runnable Examples](../../examples):** Complete reference apps
-  (`field_desk`, `nexus_studio`, `task_board`, `async_catalog`, `route_scopes`,
-  `scope_playground`). Try [GoRouter deep links](../../examples/route_scopes/lib/academic_deep_link.dart) and [A → B → A cancellation](../../examples/scope_playground/lib/session_requests.dart).
+  (`field_desk`, `nexus_studio`, `task_board`, `async_catalog`, `pocket_player`,
+  `route_scopes`, `scope_playground`). Try [GoRouter deep links](../../examples/route_scopes/lib/academic_deep_link.dart) and [A → B → A cancellation](../../examples/scope_playground/lib/session_requests.dart).
 - **Optional Diagnostics & Developer Tooling:**
   - [levit_monitor](../../packages/core/levit_monitor) — opt-in runtime telemetry and redaction.
   - [levit_devtools](../../packages/tools/levit_devtools) — read-only Flutter DevTools extension (Scopes, Reactives, Tasks, Timeline, Diagnostics) over Dart VM Service.
-  - [levit_lints](../../packages/tools/levit_lints) — native Dart analyzer plugin (Dart 3.10+, 10 rules) catching lifecycle, ownership, lazy `LxWorker`, redundant `LWatch`, and unscoped overlay mistakes in your IDE and CI.
+  - [levit_lints](../../packages/tools/levit_lints) — native Dart analyzer plugin (Dart 3.10+, 12 rules) catching lifecycle, ownership, lazy `LxWorker`, `void` registration, redundant `LWatch`, unscoped overlay, and inline builder-source mistakes in your IDE and CI.
   - [levit_mcp](../../packages/tools/levit_mcp) — app-read-only MCP server (plus inspector-local conditional watches) for live runtime inspection by AI coding agents (Dart 3.7+).
 - **Reference & Compatibility:**
   - [Upgrading Levit](UPGRADING.md) · [API Stability](STABILITY.md) · [SDK Compatibility](SDK_COMPATIBILITY.md)

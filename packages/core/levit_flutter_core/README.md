@@ -25,6 +25,8 @@ Register dependencies in the owning `LScope.configure` callback with `scope.put<
 | `LBuilder` | You already know the exact `LxReadable` / `LxReactive` to observe. | The subtree depends on several reactive reads discovered during build; prefer `LWatch`. |
 | `LSelectorBuilder` | You want a small derived value local to one subtree without promoting it to controller state. | The derived value is shared across widgets or long-lived; move it into a controller/store computed. |
 | `LStatusBuilder` | You are rendering an `LxStatus<T>` with waiting, error, idle, and success branches. | You are not working with `LxStatus`; prefer `LBuilder` or `LWatch`. |
+| `LStateBuilder` | Ephemeral UI state (hover, expanded, a local draft) belongs to one subtree only: no scope, no controller. | The state is shared, holds business logic, or the widget needs vsync or lifecycle hooks; use a controller or `LevitStateMixin`. |
+| `LevitStateMixin` | An ordinary `StatefulWidget` (tickers, keep-alive, restoration, lifecycle hooks) should own Levit reactives and Flutter controllers. | No Flutter `State` features are needed; prefer `LStateBuilder`. |
 | `LView` | The controller/service already exists in the nearest scope and you only need to render it. | The widget should create and own a child scope; prefer `LScopedView`. |
 | `LAsyncView` | The dependency resolves asynchronously from the current scope. | You also need to create a new scope boundary; compose `LScope` or `LAsyncScope` with `LView` / `LAsyncView`. |
 | `LScopedView` | One widget should create a child scope, register a dependency, and render it. | The scope already exists (`LView`) or needs async initialization (`LAsyncScope` + `LView` / `LAsyncView`). |
@@ -35,7 +37,7 @@ Register dependencies in the owning `LScope.configure` callback with `scope.put<
 
 ```yaml
 dependencies:
-  levit_flutter_core: ^0.2.0
+  levit_flutter_core: ^0.3.0
 ```
 
 ```dart
@@ -163,6 +165,50 @@ LAsyncScope(
   and reports failures via `FlutterError.reportError` (and through awaited
   `lifecycle.close()`). Scope factories run inside `scope.runInitialization` and
   throw `StateError` if they attempt to await their own scope's disposal.
+
+## Local Widget State
+
+Levit adds to Flutter's `State` rather than replacing it. Ephemeral UI state
+does not need a scope or a controller:
+
+```dart
+// Inline: Flutter's StatefulBuilder, but reactive.
+LStateBuilder(
+  create: () => (hovered: false.lx, taps: 0.lx),
+  builder: (context, s) => MouseRegion(
+    onEnter: (_) => s.hovered.value = true,
+    onExit: (_) => s.hovered.value = false,
+    child: Text('${s.hovered() ? 'Hovered' : 'Idle'} (${s.taps()})'),
+  ),
+);
+
+// Full widget: keep Flutter's State, add Levit ownership.
+class _SpinnerState extends State<Spinner>
+    with SingleTickerProviderStateMixin, LevitStateMixin {
+  late final spin = own(
+    AnimationController(vsync: this, duration: const Duration(seconds: 1)),
+  );
+  late final hovered = own(false.lx);
+
+  @override
+  Widget build(BuildContext context) => RotationTransition(
+        turns: spin,
+        child: LWatch(() => Icon(Icons.star, size: hovered() ? 48 : 32)),
+      );
+}
+```
+
+- **`LStateBuilder`** runs `create` once per mount and closes local reactives
+  on unmount (records included). Explicitly owned fields stay with their
+  controller, store or parent state even on first read. Use `dispose:` for
+  non-reactive resources. Cleanup starts before local reactives close.
+  Flutter continues unmounting while futures settle and reports failures
+  through `FlutterError.reportError`. Use a new `Key` to reset the state.
+- **`LevitStateMixin`** adds `own(...)` and the `lx*` shorthands to any
+  `State` and releases owned resources synchronously, in reverse order, before
+  `super.dispose()`. Wrap fields explicitly (`late final x = own(0.lx)`): a
+  `State` is never inside an auto-link capture zone. Apply it after ticker
+  mixins so owned `AnimationController`s are disposed before the ticker check.
 
 ## Status Builders & ValueListenable Interoperability
 

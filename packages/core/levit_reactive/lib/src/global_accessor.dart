@@ -167,6 +167,16 @@ abstract final class LxSpi {
   static Object? cachedValue(LxReactive reactive) =>
       reactive is LxBase ? reactive._value : null;
 
+  /// Internal, unstable hook for indexed maps owned by higher Levit layers.
+  ///
+  /// Wraps [backing] by reference, initially unnamed and non-sensitive.
+  /// The backing must use ordinary Dart key equality and hash codes so that
+  /// writes can notify only observers of equal keys. A replacement backing
+  /// automatically restores conservative observation. Use [LxMap.new] for
+  /// maps with unknown or custom key equality.
+  static LxMap<K, V> wrapStandardMap<K, V>(Map<K, V> backing) =>
+      LxMap<K, V>._standard(backing);
+
   static List<(LxReactive, void Function())>? _construction;
 
   /// Runs a synchronous factory whose returned object has an explicit owner.

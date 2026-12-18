@@ -1,3 +1,7 @@
+## 0.3.0
+
+- Align with the Levit 0.3.0 release.
+
 ## 0.2.0
 
 - **Breaking** `didAttachToScope` now follows the same teardown rules as `onInit`.

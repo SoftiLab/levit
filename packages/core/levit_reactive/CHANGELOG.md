@@ -1,3 +1,10 @@
+## 0.3.0
+
+- Match repeated passes over computed inputs by identity while preserving
+  dynamic subscription changes.
+- Add the internal `LxSpi.wrapStandardMap` hook for framework-owned maps
+  that use ordinary Dart key equality.
+
 ## 0.2.0
 
 - Reuse computed subscriptions when a calculation reads many dependencies

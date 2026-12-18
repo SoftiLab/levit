@@ -1023,6 +1023,102 @@ class LevitTaskExecutionSummary {
   }
 }
 
+final class _TaskSlot {
+  final int order;
+  LevitTaskExecutionSummary summary;
+  _TaskSlot(this.order, this.summary);
+}
+
+// Keep indexes in the backing map so direct edits, bulk updates and
+// synchronous observers all see the same state as the tracker. A task
+// finishing late keeps its original insertion position for eviction.
+final class _TaskExecutions extends MapBase<String, LevitTaskExecutionSummary> {
+  final _entries = <String, _TaskSlot>{};
+  final _completed = SplayTreeMap<int, String>();
+  int _nextOrder = 0;
+  int _blocking = 0;
+
+  // onTaskEvent reads a summary immediately before writing the same key.
+  // Keep one live slot so the write can skip a second hash table lookup.
+  String? _lastKey;
+  _TaskSlot? _lastSlot;
+
+  @pragma('vm:prefer-inline')
+  _TaskSlot? _lookup(Object? key) {
+    if (identical(key, _lastKey)) return _lastSlot;
+    final slot = _entries[key];
+    if (slot != null && key is String) {
+      _lastKey = key;
+      _lastSlot = slot;
+    }
+    return slot;
+  }
+
+  @override
+  Iterable<String> get keys => _entries.keys;
+
+  @override
+  bool containsKey(Object? key) => _entries.containsKey(key);
+
+  @override
+  LevitTaskExecutionSummary? operator [](Object? key) => _lookup(key)?.summary;
+
+  @override
+  void operator []=(String key, LevitTaskExecutionSummary value) {
+    final slot = _lookup(key);
+    final int order;
+    if (slot == null) {
+      order = _nextOrder++;
+      _entries[key] = _TaskSlot(order, value);
+    } else {
+      final previous = slot.summary;
+      slot.summary = value;
+      // Progress updates typically change neither index.
+      if (previous.phase == value.phase &&
+          identical(previous.metadata, value.metadata)) {
+        return;
+      }
+      order = slot.order;
+      _unindex(order, previous);
+    }
+    if (value.phase == LevitTaskPhase.completed) {
+      _completed[order] = key;
+    } else if (value.metadata.blocksUserInteraction) {
+      _blocking++;
+    }
+  }
+
+  void _unindex(int order, LevitTaskExecutionSummary value) {
+    if (value.phase == LevitTaskPhase.completed) {
+      _completed.remove(order);
+    } else if (value.metadata.blocksUserInteraction) {
+      _blocking--;
+    }
+  }
+
+  @override
+  LevitTaskExecutionSummary? remove(Object? key) {
+    final previous = _entries.remove(key);
+    if (previous == null) return null;
+    if (identical(_lastSlot, previous)) {
+      _lastSlot = null;
+      _lastKey = null;
+    }
+    _unindex(previous.order, previous.summary);
+    return previous.summary;
+  }
+
+  @override
+  void clear() {
+    _entries.clear();
+    _completed.clear();
+    _lastKey = null;
+    _lastSlot = null;
+    _nextOrder = 0;
+    _blocking = 0;
+  }
+}
+
 /// Optional reactive middleware for application-level aggregate task UI.
 ///
 /// Registration is explicit:
@@ -1030,18 +1126,21 @@ class LevitTaskExecutionSummary {
 ///
 /// {@category Tasks & Concurrency}
 class LevitTaskTracker extends LevitTaskMiddleware implements LevitDisposable {
-  /// Maximum number of terminal summaries retained.
+  /// Maximum number of terminal summaries retained. Eviction follows initial
+  /// insertion order, skipping active executions even if they started earlier.
   final int maxHistory;
 
   /// Summaries keyed by execution ID.
-  final executions = LxMap<String, LevitTaskExecutionSummary>().named(
+  final executions = LxSpi.wrapStandardMap(_TaskExecutions()).named(
     'taskExecutions',
   );
 
   /// Reactive flag that is `true` while any non-completed tracked execution
   /// has `metadata.blocksUserInteraction == true`.
   late final LxComputed<bool> hasBlockingTasks = (() {
-    return executions.values.any(
+    final summaries = executions.value;
+    if (summaries is _TaskExecutions) return summaries._blocking != 0;
+    return summaries.values.any(
       (summary) =>
           summary.phase != LevitTaskPhase.completed &&
           summary.metadata.blocksUserInteraction,
@@ -1085,6 +1184,22 @@ class LevitTaskTracker extends LevitTaskMiddleware implements LevitDisposable {
 
   void _prune() {
     final summaries = executions.value;
+    if (summaries is _TaskExecutions) {
+      final completed = summaries._completed;
+      final count = completed.length - maxHistory;
+      if (count == 1) {
+        executions.remove(completed.values.first);
+      } else if (count > 1) {
+        // External edits may have added several completed tasks. Snapshot
+        // their IDs before remove() can synchronously notify observers.
+        final ids = completed.values.take(count).toList(growable: false);
+        for (final id in ids) {
+          executions.remove(id);
+        }
+      }
+      return;
+    }
+    // The public reactive map allows replacement with arbitrary backing maps.
     final excess = summaries.length - maxHistory;
     if (excess <= 0) return;
     // Retain only possible eviction candidates, in original insertion order.

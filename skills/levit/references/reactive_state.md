@@ -1,4 +1,4 @@
-# Reactive State & Flutter Bindings (Levit 0.2.0)
+# Reactive State & Flutter Bindings (Levit 0.3.0)
 
 ## Core Reactive Primitives
 
@@ -37,7 +37,22 @@ final active = Levit.isBatching;
 
 - **`LWatch(() => Widget)`** tracks reads by object identity. Keep wrappers on the owner with `late final count = lxStream(() => repo.counts);`. Names and owner IDs are for diagnostics.
 - **`LView` / `LScopedView` (`autoWatch`)**: Defaults to `autoWatch: true`. For small screens, read reactives directly in `buildView` and omit outer `LWatch`. For large screens, set `autoWatch: false` and place focused `LWatch` widgets around dynamic leaves.
+- **Deferred reads are not tracked.** `autoWatch` and `LWatch` track only reads made while their builder runs. A read inside a callback that runs later (`LayoutBuilder`, `Builder`, a `SliverChildBuilderDelegate` item builder) is not tracked and goes stale after a source-only change. Read the value before returning the deferred builder, or wrap that leaf in its own `LWatch`:
+
+```dart
+LayoutBuilder(
+  builder: (context, constraints) => Row(
+    children: [
+      LWatch(() => Text('${controller.count()}')), // Tracked at the leaf.
+      if (constraints.maxWidth > 600) const Sidebar(),
+    ],
+  ),
+)
+```
+
+  Test it by changing only the reactive source, then pumping once.
 - **`LBuilder` / `LSelectorBuilder`**: Explicit or selector-based rebuild boundaries.
+- **`LStateBuilder` / `LevitStateMixin`** support local state without a scope or controller. `LStateBuilder` runs `create` once per mount and closes local reactives on unmount. Explicitly owned lazy fields stay open. Use `dispose:` for other resources. Cleanup futures report errors through `FlutterError` without delaying unmount. Apply `LevitStateMixin` after ticker mixins to use `own(...)` and `lx*` on an ordinary `State`.
 - **`LStatusBuilder<T>`**: Renders `LxStatus<T>` (`LxIdle`, `LxWaiting`, `LxSuccess`, `LxError`):
 
 ```dart

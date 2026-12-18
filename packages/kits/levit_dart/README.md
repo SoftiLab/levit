@@ -26,7 +26,7 @@ recommended app-level single import, use [`levit`](https://pub.dev/packages/levi
 
 ```yaml
 dependencies:
-  levit_dart: ^0.2.0
+  levit_dart: ^0.3.0
 ```
 
 ```dart
@@ -154,6 +154,11 @@ Key scheduling and lifecycle guarantees:
   `taskEngine.taskTree`, or subscribe to `LevitTaskMiddleware` in your
   composition layer to bridge events to `LevitMonitor.emitCustomEvent` without
   coupling domain code to `levit_monitor`.
+  The tracker keeps active executions plus `maxHistory` completed summaries
+  (100 by default). When over the limit, it evicts completed executions in
+  their original insertion order. Its default backing map indexes completed
+  executions and keeps a count for `hasBlockingTasks`. Replacing
+  `executions.value` with your own map falls back to scanning that map.
 
 ### Inspecting task transitions
 
@@ -180,6 +185,8 @@ controllers) for keyed, task-backed loading with freshness and bounded
 retention:
 
 ```dart
+import 'package:levit_dart/utilities.dart';
+
 late final results = lxAsyncMap<String, List<Item>>(
   (search, task) => repository.search(search, cancelled: task.cancelled),
 );
@@ -191,6 +198,10 @@ await results.refresh('flutter');             // Force reload and await result.
 
 - Waiting and error statuses retain previous data (`status.hasLastValue`);
   `peek` reads without starting a load.
+- For private reads, pass `metadata: const LevitTaskMetadata(sensitive: true)`
+  from `package:levit_dart/tasks.dart`. This masks task and owner identifiers
+  and redacts results, retained values and errors in reactive monitoring.
+  Labels stay visible. Keep private data out of `name`, `debugKey` and `debugName`.
 - Freshness and inactive grace each default to 30 seconds (up to 128 inactive
   entries); active observers and in-flight `fetch`/`refresh` calls pin entries
   against eviction.

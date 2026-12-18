@@ -1,3 +1,14 @@
+## 0.3.0
+
+- Add `metadata` to `LevitAsyncMap` and both `lxAsyncMap` helpers. Every
+  load, refresh and retry is submitted with it, so
+  `LevitTaskMetadata(sensitive: true)` gives private reads opaque telemetry
+  identifiers and redacts results, retained values and errors in reactive
+  monitoring from the first event. The default is unchanged.
+- Index blocking tasks and completed executions in `LevitTaskTracker` so
+  progress updates can avoid scanning the full history.
+- Require `levit_dart_core` at `^0.3.0`.
+
 ## 0.2.0
 
 - Stop `LevitTimeMixin` debounce, interval and countdown callbacks as soon as

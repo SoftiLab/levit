@@ -79,12 +79,12 @@ final class LevitMcpProtocolServer extends MCPServer
   /// - [maxTaskTreeDepth]: Maximum recursion depth returned by
   ///   `inspect_task_tree` (defaults to `16`; throws [RangeError] if `< 1`).
   /// - [version]: Server implementation version advertised during the MCP
-  ///   handshake (defaults to `'0.2.0'`).
+  ///   handshake (defaults to `'0.3.0'`).
   LevitMcpProtocolServer(
     super.channel, {
     required this.store,
     this.maxTaskTreeDepth = 16,
-    String version = '0.2.0',
+    String version = '0.3.0',
   }) : super.fromStreamChannel(
          implementation: Implementation(name: 'levit_mcp', version: version),
          instructions:

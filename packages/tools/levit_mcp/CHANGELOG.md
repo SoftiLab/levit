@@ -1,3 +1,10 @@
+## 0.3.0
+
+- Negotiate compact scalar frames with opted-in producers and acknowledge
+  each group after applying every update to the pinned session.
+- Require `levit_monitor` at `^0.3.0`.
+- Default the MCP handshake version to `0.3.0`.
+
 ## 0.2.0
 
 - Add `capture_baseline`, `compare_snapshot` and `clear_baseline` for session-local lifecycle investigations with bounded samples and follow-up queries.

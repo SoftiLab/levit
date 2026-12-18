@@ -958,6 +958,12 @@ class LevitSnapshotEvent extends LevitMonitorEvent {
 ///
 /// {@category Middleware & Monitoring}
 final class LevitFrozenMonitorEvent extends LevitMonitorEvent {
+  // Fan-out shares one encoding without pinning text in snapshot history.
+  String? _encoded;
+
+  /// Returns the envelope JSON, reusing the first encoding across transports.
+  String encode() => _encoded ??= envelope.encode();
+
   /// The deeply immutable wire envelope backing this frozen event.
   final LevitEventEnvelope envelope;
   // Capture already owns the DateTime. Reparsing its wire representation adds

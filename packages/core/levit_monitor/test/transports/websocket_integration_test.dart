@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:levit_dart_core/levit_dart_core.dart';
 import 'package:levit_monitor/levit_monitor.dart';
+import 'package:levit_monitor/spi.dart';
 import 'package:levit_monitor/src/transports/websocket_connector.dart';
 import 'package:test/test.dart';
 
@@ -26,10 +28,18 @@ void main() {
           try {
             final decoded = jsonDecode(message);
             controller.add(decoded);
-            webSocket.add(jsonEncode({'ack': decoded['seq']}));
+            webSocket.add(jsonEncode({
+              'ack': decoded['seq'],
+              'levitBinary': 1,
+              'maxMessageBytes': 65536,
+            }));
           } catch (_) {
             controller.add(message);
           }
+        } else if (message is Uint8List) {
+          final group = LevitBinaryFrame.decode(message);
+          controller.add(group);
+          webSocket.add(jsonEncode({'ack': group.last.seq}));
         }
       });
     });
@@ -39,6 +49,30 @@ void main() {
     await LevitMonitor.detach();
     await Levit.reset(force: true);
     await server?.close(force: true);
+  });
+
+  test('a negotiated socket sends a burst in one binary frame', () async {
+    final socket = LevitWebSocketTransport.connect(
+      'ws://127.0.0.1:$port/ws',
+      preferBinary: true,
+    );
+    await LevitMonitor.attach(transport: socket);
+    await socket.onConnect.first;
+    final counter = 0.lx;
+    await LevitMonitor.flush();
+    final received = serverMessages.firstWhere(
+      (event) => event is List<LevitEventEnvelope>,
+    );
+    for (var i = 1; i <= 64; i++) {
+      counter.value = i;
+    }
+    await LevitMonitor.flush();
+    final events = await received as List<LevitEventEnvelope>;
+    expect(events.map((e) => e.data['typedValue']),
+        List.generate(64, (i) => i + 1));
+    expect(socket.droppedEvents, 0);
+    await counter.close();
+    await LevitMonitor.flush();
   });
 
   test(

@@ -1,3 +1,8 @@
+## 0.3.0
+
+- Add the `metadata` option to `LevitAsyncMap` and `lxAsyncMap` for private reads.
+- Require `levit_dart` at `^0.3.0`.
+
 ## 0.2.0
 
 - Update the Dart kit to `levit_dart` 0.2.0. Failed factory results now

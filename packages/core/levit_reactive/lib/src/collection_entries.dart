@@ -623,8 +623,8 @@ mixin _PreciseCollection<C> on LxVar<C> {
   }
 }
 
-// Only a backing created here is known to use ordinary Dart key equality.
-// A supplied or replacement collection can define its own equivalence.
+// Only an internally created or explicitly trusted backing is known to use
+// ordinary key equality. A replacement can define its own equivalence.
 abstract class _KeyedCollection<C extends Object> extends LxVar<C>
     with _PreciseCollection<C> {
   _KeyedCollection(

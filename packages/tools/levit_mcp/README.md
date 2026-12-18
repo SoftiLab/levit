@@ -83,6 +83,7 @@ Future<void> main() async {
       'ws://127.0.0.1:9200/ws',
       appId: 'my_app',
       token: 'dev-local-token',
+      preferBinary: true,
     ),
     historyCapacity: 500,
   );
@@ -90,6 +91,13 @@ Future<void> main() async {
   // LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);
 }
 ```
+
+The optional `preferBinary` setting asks for compact scalar updates.
+The relay confirms `levitBinary=1` and its byte limit on the first JSON
+acknowledgement. Each group carries at most 64 updates from one session.
+The relay validates the frame before applying updates in order, then
+acknowledges the last sequence. Timelines and watches see each update.
+JSON producers continue to work unchanged.
 
 For Flutter Web debug sessions, explicitly opt in to the dev-server origin:
 

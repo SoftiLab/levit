@@ -16,6 +16,42 @@ void main() {
     } catch (_) {}
     LevitMonitor.setFilter(null);
   });
+  test('private map loads redact results, retained values and errors',
+      () async {
+    final sink = _Sink();
+    await LevitMonitor.attach(transport: sink, historyCapacity: 256);
+    LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);
+    addTearDown(LevitTaskTelemetry.detach);
+    var loads = 0;
+    final map = LevitAsyncMap<String, String>(
+      (_, __) {
+        if (++loads == 3) throw StateError('private-failure');
+        return 'private-result-$loads';
+      },
+      metadata: const LevitTaskMetadata(sensitive: true),
+    );
+    addTearDown(map.dispose);
+    expect(await map.fetch('key'), 'private-result-1');
+    await map.refresh('key');
+    expect(await map.fetch('key'), 'private-result-2');
+    await expectLater(map.refresh('key'), throwsStateError);
+    await LevitMonitor.flush();
+    final events = sink.events.map((event) => event.toJson()).toList();
+    final producers = events.where((event) =>
+        event['type'] == 'reactive_init' && event['reactiveKind'] == 'future');
+    expect(producers, hasLength(3));
+    expect(producers.every((event) => event['isSensitive'] == true), isTrue);
+    for (final data in [
+      events,
+      LevitMonitor.history.map((event) => event.toJson()).toList(),
+      LevitMonitor.snapshot,
+    ]) {
+      final json = jsonEncode(data);
+      expect(json, isNot(contains('private-result')));
+      expect(json, isNot(contains('private-failure')));
+    }
+  });
+
   test(
     'keyed membership stays redacted and lazy producers keep their owner',
     () async {

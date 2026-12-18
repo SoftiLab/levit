@@ -64,7 +64,8 @@ void main() {
             Directionality(
               textDirection: TextDirection.ltr,
               child: LScope(
-                configure: (scope) => scope.put(() => _TestController(next)),
+                configure: (scope) =>
+                    scope.put<_TestController>(() => _TestController(next)),
                 child: const Text('Scoped'),
               ),
             ),

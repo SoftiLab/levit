@@ -19,7 +19,7 @@ Add this in the **root** `analysis_options.yaml` of your package/workspace:
 ```yaml
 plugins:
   levit_lints:
-    version: ^0.2.0
+    version: ^0.3.0
     diagnostics:
       await_levit_lifecycle: true
       avoid_global_levit_in_widgets: true
@@ -29,12 +29,14 @@ plugins:
       avoid_late_lx_worker: true
       avoid_plain_lx_status_fields: true
       avoid_preconstructed_levit_put: true
+      avoid_void_levit_put: true
       avoid_redundant_outer_lwatch: true
       avoid_unscoped_overlay: true
+      avoid_inline_reactive_in_builder: true
 ```
 
 When developing inside a local checkout of the Levit monorepo, replace
-`version: ^0.2.0` with `path: /absolute/path/to/levit/packages/tools/levit_lints`.
+`version: ^0.3.0` with `path: /absolute/path/to/levit/packages/tools/levit_lints`.
 
 No runtime dependency or `custom_lint` runner is needed. Restart the analysis
 server after changing plugin configuration; run `dart analyze --fatal-infos` or
@@ -77,20 +79,28 @@ only. Keep additional analysis commands your project requires.
 | `avoid_global_levit_in_widgets` | Resolved global `Levit.find*` calls inside Flutter `Widget`/`State` implementations, including aliased imports. Use `context.levit.find*`. |
 | `discarded_levit_future` | Directly discarded futures from known Levit disposal, scope (`delete`, `reset`, `runInScope`), reactive/worker cleanup, `LevitAsyncMap`, `LevitLoopEngine`/`LevitLoopService`, and `LevitTaskEngine`/`LevitTaskGroup` APIs. Await, return, retain, or explicitly observe the future. |
 | `must_call_super_levit_lifecycle` | Owner lifecycle overrides that omit the corresponding super call. |
-| `unowned_levit_resource` | Discarded subscriptions/timers and lazy reactive, `LevitDisposable`, `LevitAsyncMap`, or `LevitValueListenable` fields outside `own` or `lx*` shorthands. |
+| `unowned_levit_resource` | Discarded subscriptions/timers and lazy reactive, `LevitDisposable`, `LevitAsyncMap`, or `LevitValueListenable` fields outside `own` or `lx*` shorthands. In a `State` with `LevitStateMixin`, also non-`late` fields and `LxWorker` fields, since nothing there is auto-linked. |
 | `avoid_late_lx_worker` | `late` `LxWorker` fields with an inline initializer (which never start until read); create workers in `onInit()` instead. |
 | `avoid_plain_lx_status_fields` | Mutable plain status fields and retained `.status` snapshots. |
 | `avoid_preconstructed_levit_put` | A `Levit.put(() => existingOwner)` builder returning an already constructed owner. |
+| `avoid_void_levit_put` | A Levit `put` whose type was inferred as `void` from an arrow-bodied `void` callback (`configure: (scope) => scope.put(C.new)`), which registers the instance under `void`. Add `put<C>(...)` or use a block body. |
 | `avoid_redundant_outer_lwatch` | Returning a root `LWatch` inside `LView` / `LScopedView` / `LAsyncView` when `autoWatch` is enabled. |
 | `avoid_unscoped_overlay` | Raw `showDialog` / `showModalBottomSheet` inside Levit Flutter widgets without `LScope.capture` (use `showLevitDialog` / `showLevitModalBottomSheet`). |
+| `avoid_inline_reactive_in_builder` | An `LBuilder` / `LStatusBuilder` source created inline (`LBuilder(false.lx, ...)`), which is recreated on every parent rebuild and never closed (use `LStateBuilder` or an owner field). |
 
-The five async/scoping/Flutter rules (`await_levit_lifecycle`,
+The seven async/scoping/Flutter/registration rules (`await_levit_lifecycle`,
 `avoid_global_levit_in_widgets`, `discarded_levit_future`,
-`avoid_redundant_outer_lwatch`, and `avoid_unscoped_overlay`) resolve
+`avoid_redundant_outer_lwatch`, `avoid_unscoped_overlay`,
+`avoid_inline_reactive_in_builder`, and `avoid_void_levit_put`) resolve
 API/library identity so similar names on unrelated types do not trigger them.
 Widget analysis cannot infer the runtime scope tree, so the lookup rule
 consistently recommends context lookup in widget classes. It does not inspect
 arbitrary top-level builder helpers.
+
+`unowned_levit_resource` treats direct field and variable references such as
+`widget.controller.count` as borrowed. The allocating extension getters `.lx`
+and `.lxNullable` still need an owner. A getter that allocates a fresh
+resource can look like a borrowed field to the analyzer.
 
 These are local diagnostics, **not general cancellation or control-flow analysis**.
 Stored futures must still be observed by the application. The rules do not prove

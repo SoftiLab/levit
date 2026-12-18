@@ -88,6 +88,43 @@ void main() {
     });
   }
 
+  test('repeated passes still capture new and removed dependencies', () async {
+    final inputs = List.generate(32, (i) => i.lx);
+    final extra = 7.lx;
+    var includeExtra = false;
+    final total = LxComputed(() {
+      var sum = 0;
+      for (var pass = 0; pass < 3; pass++) {
+        for (final input in inputs) {
+          sum += input.value;
+        }
+      }
+      return includeExtra ? sum + extra.value : sum;
+    });
+    var observed = total.value;
+    total.addListener(() => observed = total.value);
+    try {
+      inputs.first.value++;
+      expect(observed, 3 * (496 + 1));
+      includeExtra = true;
+      inputs.first.value++;
+      expect(observed, 3 * (496 + 2) + 7);
+      expect(extra.hasListener, isTrue);
+      extra.value++;
+      expect(observed, 3 * (496 + 2) + 8);
+      includeExtra = false;
+      inputs.first.value++;
+      expect(observed, 3 * (496 + 3));
+      expect(extra.hasListener, isFalse);
+    } finally {
+      await total.close();
+      await extra.close();
+      for (final input in inputs) {
+        await input.close();
+      }
+    }
+  });
+
   test('stable membership still updates upstream graph depth', () async {
     final source = 0.lx;
     final derived = LxComputed(() => source.value);
@@ -101,6 +138,34 @@ void main() {
     expect(derived.graphDepth, 1);
     await derived.close();
     await source.close();
+  });
+
+  test('depth follows the deepest current input across small graph changes',
+      () async {
+    final useDeep = false.lx;
+    final shallow = 1.lx;
+    final deep = 2.lx;
+    LxSpi.setGraphDepth(deep, 6);
+    final selected =
+        LxComputed(() => useDeep.value ? deep.value : shallow.value);
+    var observed = selected.value;
+    selected.addListener(() => observed = selected.value);
+    try {
+      expect(selected.graphDepth, 1);
+      useDeep.value = true;
+      expect((observed, selected.graphDepth), (2, 7));
+      LxSpi.setGraphDepth(deep, 3);
+      deep.value++;
+      expect((observed, selected.graphDepth), (3, 4));
+      useDeep.value = false;
+      expect((observed, selected.graphDepth), (1, 1));
+      expect(deep.hasListener, isFalse);
+    } finally {
+      await selected.close();
+      await useDeep.close();
+      await shallow.close();
+      await deep.close();
+    }
   });
 
   test('failed capture does not contaminate a later computation', () async {

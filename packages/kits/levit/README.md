@@ -27,7 +27,7 @@ no Flutter dependency. Runtime telemetry (`levit_monitor`) stays opt-in.
 
 ```yaml
 dependencies:
-  levit: ^0.2.0
+  levit: ^0.3.0
 ```
 
 ```dart
@@ -61,7 +61,7 @@ custom clients.
 
 ## Companion Tooling
 
-- [`levit_lints`](https://pub.dev/packages/levit_lints) — native Dart 3.10+ analyzer plugin with 10 lifecycle and ownership rules.
+- [`levit_lints`](https://pub.dev/packages/levit_lints) — native Dart 3.10+ analyzer plugin with 12 lifecycle and ownership rules.
 - [`levit_devtools`](https://pub.dev/packages/levit_devtools) — read-only Dart VM Service inspector.
 - [`levit_mcp`](https://pub.dev/packages/levit_mcp) — read-only live runtime MCP server for AI coding agents.
 - [`levit_monitor`](https://pub.dev/packages/levit_monitor) — opt-in runtime telemetry, redaction, and custom transports.

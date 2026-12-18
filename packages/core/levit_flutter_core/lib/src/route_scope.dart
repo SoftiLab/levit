@@ -174,7 +174,7 @@ class _RouteBindingState extends State<_RouteBinding> {
 ///
 /// ```dart
 /// LRouteScope(
-///   configure: (scope) => scope.put(() => DetailsController()),
+///   configure: (scope) => scope.put<DetailsController>(() => DetailsController()),
 ///   child: const DetailsPage(),
 /// )
 /// ```

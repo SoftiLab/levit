@@ -320,6 +320,129 @@ class _ScopeCaptureCallVisitor extends RecursiveAstVisitor<void> {
   }
 }
 
+/// Flags an `LBuilder` or `LStatusBuilder` whose source argument creates a
+/// reactive inline (`avoid_inline_reactive_in_builder`).
+///
+/// `LBuilder` and `LStatusBuilder` borrow their source: they never close it.
+/// A reactive created inline in their argument is recreated on every parent
+/// rebuild (resetting its value as the builder switches to the new instance)
+/// and the previous instance is never closed.
+///
+/// **Bad:**
+/// ```dart
+/// LBuilder(false.lx, (expanded) => Text('$expanded'));
+/// ```
+///
+/// **Good:**
+/// ```dart
+/// // Local to this subtree:
+/// LStateBuilder(
+///   create: () => false.lx,
+///   builder: (context, expanded) => Text('${expanded()}'),
+/// );
+///
+/// // Owned elsewhere:
+/// LBuilder(controller.expanded, (expanded) => Text('$expanded'));
+/// ```
+///
+/// **Behavior & limits:** Reports when the first positional argument of a
+/// Levit `LBuilder` or `LStatusBuilder` is a constructor call producing an
+/// `LxReactive` (`LxVar(...)`, `LxComputed(...)`) or a Levit extension that
+/// creates one (`.lx`, `.lxVar(...)`), including through `.named(...)` /
+/// `.sensitive()` chains and cascades. Reactives returned by other method
+/// calls or read from variables and fields are not traced. Suppress with
+/// `// ignore: levit_lints/avoid_inline_reactive_in_builder`.
+///
+/// {@category Flutter Rules}
+class AvoidInlineReactiveInBuilder extends AnalysisRule {
+  /// Diagnostic code reported when a borrowing builder observes a reactive
+  /// created inline in its argument.
+  static const LintCode code = LintCode(
+    'avoid_inline_reactive_in_builder',
+    'This builder borrows a reactive created inline; it is recreated on '
+        'every parent rebuild and never closed.',
+    correctionMessage:
+        'Use LStateBuilder for state local to this subtree, or create the '
+        'reactive in an owner (a controller or a State with LevitStateMixin) '
+        'and pass that field.',
+  );
+
+  /// Creates the `avoid_inline_reactive_in_builder` analysis rule.
+  AvoidInlineReactiveInBuilder()
+    : super(
+        name: code.lowerCaseName,
+        description:
+            'Avoid creating the observed reactive inline in LBuilder or '
+            'LStatusBuilder arguments.',
+      );
+
+  @override
+  LintCode get diagnosticCode => code;
+
+  @override
+  void registerNodeProcessors(
+    RuleVisitorRegistry registry,
+    RuleContext context,
+  ) {
+    registry.addInstanceCreationExpression(
+      this,
+      _InlineReactiveInBuilderVisitor(this),
+    );
+  }
+}
+
+class _InlineReactiveInBuilderVisitor extends SimpleAstVisitor<void> {
+  final AnalysisRule rule;
+
+  _InlineReactiveInBuilderVisitor(this.rule);
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    if (!_isLevitFlutterTypeNamed(node.staticType, const {
+      'LBuilder',
+      'LStatusBuilder',
+    })) {
+      return;
+    }
+    final source = _firstPositionalArgument(node.argumentList);
+    if (source != null && _createsReactiveInline(source)) {
+      rule.reportAtNode(source);
+    }
+  }
+}
+
+bool _isLevitFlutterTypeNamed(DartType? type, Set<String> names) {
+  if (type is! InterfaceType) return false;
+  final uri = type.element.library.uri;
+  return names.contains(type.element.name) &&
+      uri.scheme == 'package' &&
+      uri.pathSegments.isNotEmpty &&
+      const {
+        'levit_flutter_core',
+        'levit_flutter',
+      }.contains(uri.pathSegments.first);
+}
+
+bool _createsReactiveInline(Expression expression) {
+  final current = _resourceSource(expression);
+  if (!_isTypeNamed(current.staticType, 'LxReactive')) return false;
+  if (current is InstanceCreationExpression) return true;
+  final element = switch (current) {
+    PropertyAccess(:final propertyName) => propertyName.element,
+    PrefixedIdentifier(:final identifier) => identifier.element,
+    MethodInvocation(:final methodName) => methodName.element,
+    _ => null,
+  };
+  if (element == null || element.enclosingElement is! ExtensionElement) {
+    return false;
+  }
+  final uri = element.library?.uri;
+  return uri != null &&
+      uri.scheme == 'package' &&
+      uri.pathSegments.isNotEmpty &&
+      uri.pathSegments.first.startsWith('levit');
+}
+
 // Analyzer 12 wraps the label in a node. Analyzer 13+ exposes it as a token.
 // Both expose the value as a direct expression child after the colon.
 Expression? _namedArgumentValue(ArgumentList arguments, String name) {

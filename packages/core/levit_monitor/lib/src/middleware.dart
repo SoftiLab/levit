@@ -319,7 +319,12 @@ class LevitMonitorMiddleware
         while (!_paused && _pending.isNotEmpty) {
           final event = _pending.removeFirst();
           try {
-            final pending = transport.send(event);
+            final target = transport;
+            final pending = target is LevitWebSocketTransport &&
+                    target.runtimeType == LevitWebSocketTransport &&
+                    target.preferBinary
+                ? target._send(event, _pending)
+                : target.send(event);
             if (pending is Future<void>) await pending;
           } catch (error, stack) {
             _droppedEvents++;

@@ -30,7 +30,7 @@ This package owns:
 
 ```yaml
 dependencies:
-  levit_dart_core: ^0.2.0
+  levit_dart_core: ^0.3.0
 ```
 
 ```dart
@@ -81,7 +81,9 @@ final class SessionService extends LevitController {
   construction/init of any returned `LevitController` (and inside `LevitStore`
   builders) link to their owner automatically, while nested dependency lookups
   keep their own registration's lifetime. Use `lxComputed`, `lxAsyncComputed`,
-  `lxStream`, and `lxFuture` for `late final` fields, and call
+  `lxStream`, and `lxFuture` for `late final` fields. A field owned this way
+  stays with the controller even when a Flutter widget's local state builder
+  initializes it on first read. Call
   `Levit.disableAutoLinking()` only if opting into fully manual ownership.
 - **Ordered cleanup (`onBeforeClose` → LIFO `onClose`):** Override
   `onBeforeClose` for async preparation that must complete before owned

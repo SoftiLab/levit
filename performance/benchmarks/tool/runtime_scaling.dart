@@ -9,12 +9,13 @@ import 'package:levit_monitor/spi.dart';
 Future<void> main() async {
   stdout.writeln('Dart ${Platform.version}');
   await _lookups();
-  for (final width in [4, 1024]) {
+  for (final width in [1, 4, 32, 1024]) {
     await _computed(width, passes: 1);
     await _computed(width, passes: 2);
   }
   await _listEdit();
-  await _tasks();
+  await _tasks(128);
+  await _tasks(4096);
   await _countdowns();
   await _monitor();
 }
@@ -97,7 +98,7 @@ Future<void> _computed(int width, {required int passes}) async {
     delivered++;
   });
   try {
-    final n = width > 100 ? 120 : 50000;
+    final n = 600000 ~/ (width + 6);
     await _measure(
       'Computed $width inputs x $passes',
       n,
@@ -138,9 +139,10 @@ Future<void> _listEdit() async {
   }
 }
 
-Future<void> _tasks() async {
-  const n = 5000;
-  final tracker = LevitTaskTracker(maxHistory: 128);
+Future<void> _tasks(int history) async {
+  final n = history > 1024 ? 1000 : 5000;
+  const progressUpdates = 100000;
+  final tracker = LevitTaskTracker(maxHistory: history);
   var id = 0;
   void complete() => tracker.onTaskEvent(
     LevitTaskEvent(type: LevitTaskEventType.finished, taskId: 'task-${id++}'),
@@ -153,21 +155,44 @@ Future<void> _tasks() async {
       type: LevitTaskEventType.progress,
       taskId: 'active',
       progress: 0.5,
+      metadata: const LevitTaskMetadata(blocksUserInteraction: true),
     );
     await _measure(
-      'Progress with 128 completed tasks',
-      n,
+      'Progress with $history completed tasks',
+      progressUpdates,
       () {
-        for (var i = 0; i < n; i++) {
+        for (var i = 0; i < progressUpdates; i++) {
           tracker.onTaskEvent(event);
         }
       },
       () =>
-          tracker.executions.length == 129 &&
+          tracker.executions.length == history + 1 &&
           tracker.executions['active']?.progress == 0.5,
     );
+    // The active task was admitted after the retained history. Reading the
+    // blocking flag exercises a lookup past every completed summary.
+    var blocked = 0;
+    final flag = tracker.hasBlockingTasks;
+    void observe() {
+      if (flag.value) blocked++;
+    }
+
+    flag.addListener(observe);
     await _measure(
-      'Complete with 128 retained tasks',
+      'Observed busy flag with $history completed',
+      n,
+      () {
+        blocked = 0;
+        for (var i = 0; i < n; i++) {
+          tracker.onTaskEvent(event);
+        }
+      },
+      () => blocked == n && tracker.executions.length == history + 1,
+    );
+    flag.removeListener(observe);
+
+    await _measure(
+      'Complete with $history retained tasks',
       n,
       () {
         for (var i = 0; i < n; i++) {
@@ -175,9 +200,40 @@ Future<void> _tasks() async {
         }
       },
       () =>
-          tracker.executions.length == 129 &&
+          tracker.executions.length == history + 1 &&
           tracker.executions.containsKey('active') &&
+          tracker.executions.containsKey('task-${id - history}') &&
+          !tracker.executions.containsKey('task-${id - history - 1}') &&
           tracker.executions.containsKey('task-${id - 1}'),
+    );
+
+    // Alternate IDs and progress values. Each update should benefit from
+    // reusing its own lookup even when the previous task was different.
+    const active = 16;
+    final updates = List.generate(
+      active * 2,
+      (i) => LevitTaskEvent(
+        type: LevitTaskEventType.progress,
+        taskId: 'worker-${i % active}',
+        progress: i / (active * 2),
+      ),
+    );
+    await _measure(
+      'Rotating $active tasks with $history completed',
+      progressUpdates,
+      () {
+        for (var i = 0; i < progressUpdates; i++) {
+          tracker.onTaskEvent(updates[i % updates.length]);
+        }
+      },
+      () =>
+          tracker.executions.length == history + 1 + active &&
+          updates
+              .skip(active)
+              .every(
+                (e) =>
+                    tracker.executions[e.executionId]?.progress == e.progress,
+              ),
     );
   } finally {
     tracker.dispose();

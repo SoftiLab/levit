@@ -552,6 +552,21 @@ abstract final class LevitResourceDisposerSpi {
   /// Returns `true` when an adapter is registered under [token].
   static bool hasAdapter(Object token) =>
       _adapters.any((a) => a.token == token);
+
+  /// Internal, unstable. Whether `own(resource)` could dispose [resource]
+  /// without an explicit `dispose:` callback, through a built-in adapter or a
+  /// registered SPI adapter.
+  static bool canDispose(Object resource) => Levit._canDisposeItem(resource);
+
+  /// Internal, unstable. Disposes [resource] with the same adapter precedence
+  /// as `own(...)` (built-in adapters, then registered SPI adapters) and
+  /// returns the cleanup result.
+  ///
+  /// Synchronous adapters complete before this returns; asynchronous cleanup
+  /// is returned as a [Future] for the caller to await or report. Unsupported
+  /// resources are ignored; check [canDispose] first.
+  static FutureOr<void> disposeResource(Object resource) =>
+      Levit._levitDisposeItem(resource);
 }
 
 /// Fluent extensions for naming and configuring reactive objects.

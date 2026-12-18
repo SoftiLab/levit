@@ -21,7 +21,7 @@ Fast orientation for routine edits and reviews. For full detail on scopes, store
 - Kits hide low-level `Lx` and `Ls` facades; use `Levit` (`Levit.currentScope`, `Levit.untracked`, `Levit.batch`, `Levit.batchAsync`, `Levit.isBatching`, `Levit.put`/`find`).
 - Use core packages only when kits are insufficient; internal cross-package hooks live in `package:<pkg>/spi.dart` (never import `spi.dart` in application code).
 - **Layering:** `levit_flutter -> levit_flutter_core + levit_dart -> levit_dart_core -> levit_scope + levit_reactive`. Add `levit_monitor` separately only when diagnostics are needed (browser-safe default; `levit_monitor_io.dart` for `LevitFileTransport`).
-- **Canonical examples:** `field_desk`, `task_board`, `route_scopes`, `scope_playground`, `async_catalog`, `nexus_studio`. See [GoRouter deep links](../../examples/route_scopes/lib/academic_deep_link.dart) and [A → B → A cancellation](../../examples/scope_playground/lib/session_requests.dart).
+- **Canonical examples:** `field_desk`, `task_board`, `route_scopes`, `scope_playground`, `async_catalog`, `pocket_player`, `nexus_studio`. See [GoRouter deep links](../../examples/route_scopes/lib/academic_deep_link.dart) and [A → B → A cancellation](../../examples/scope_playground/lib/session_requests.dart).
 
 ---
 
@@ -83,6 +83,7 @@ void onInit() {
 - `LWatch` tracks sources by identity. Keep wrappers in stable owner fields such as `late final count = lxStream(() => repo.counts);`.
 - `LView` / `LScopedView` have `autoWatch: true` by default — read reactives directly in `buildView`/`builder`; do not wrap the entire return tree in `LWatch`.
 - `LBuilder` / `LSelectorBuilder` / `LStatusBuilder` — observe explicit `LxReadable<T>`.
+- Use `LStateBuilder` for inline local state or `LevitStateMixin` after ticker mixins on an ordinary `State`. Own new fields with `late final x = own(0.lx)`. Leave borrowed fields such as `widget.controller.count` with their original owner.
 - `LView` / `LAsyncView` — consume an existing dependency (no `.put`; pass `args:` to re-resolve when inputs change).
 - `LScopedView.put` or subclass + `onConfigureScope` — create a child scope and own a controller.
 - `LevitScopeLifecycleController` — serialized replacement, `retry()`, awaited `close()`.
@@ -98,7 +99,7 @@ void onInit() {
 - **Middleware:** `Levit.addDependencyMiddleware` / `Levit.addStateMiddleware` / `LevitTaskMiddleware.add` with one stable `token` per concern. Bridge task transitions with `LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent)` (from `tasks.dart`).
 - **Optional tools (`packages/tools/`):**
   - `levit_devtools` (Dart 3.4+) — read-only Flutter DevTools extension (`LevitDevTools.attach()`).
-  - `levit_lints` (Dart 3.10+) — native analyzer plugin (10 lifecycle/scoping/overlay rules).
+  - `levit_lints` (Dart 3.10+) — native analyzer plugin (12 lifecycle/scoping/registration/overlay/builder rules).
   - `levit_mcp` (Dart 3.7+) — app-read-only live runtime MCP server with inspector-local watches and baselines (`levit_mcp`).
   - For lifecycle checks, capture before the action and compare after teardown in DevTools **Diagnostics** or with `capture_baseline` and `compare_snapshot` in the same MCP session. Release your baseline with `clear_baseline`.
   - `skills/levit/` — portable Agent Skill.

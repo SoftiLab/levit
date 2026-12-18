@@ -214,6 +214,12 @@ LStatusBuilder<List<Product>>(
 );
 ```
 
+For private reads, pass `metadata: const LevitTaskMetadata(sensitive: true)`
+(from `tasks.dart`) to `lxAsyncMap`. Every load, refresh and retry is then
+marked sensitive. Task telemetry uses opaque identifiers and reactive
+monitoring redacts results, previous values and errors from the first event.
+Labels stay visible, so keep private keys out of `name`, `debugKey` and `debugName`.
+
 **How caching and memory cleanup work by default:**
 - **Cache freshness (30s):** Calling `fetch(key)` within 30 seconds returns the
   cached value immediately without hitting the network again.
@@ -504,6 +510,55 @@ ValueListenableBuilder<int>(
 The adapter subscribes only while Flutter widgets are listening, and disposing
 the adapter unsubscribes without closing `count`.
 
+### Local widget state (`LStateBuilder` / `LevitStateMixin`)
+
+**Use when:** State belongs to one widget only (hover, expanded, a local
+draft, an animation) and promoting it to a controller would add a scope for a
+boolean. Levit adds to Flutter's `State` rather than replacing it: Flutter keeps
+vsync, keep-alive, restoration and lifecycle hooks; Levit adds ownership and
+reactivity.
+
+```dart
+// Inline: create runs once per mount; reactives it creates close on unmount.
+LStateBuilder(
+  create: () => (expanded: false.lx),
+  builder: (context, s) => ExpansionTile(
+    title: Text(s.expanded() ? 'Hide details' : 'Show details'),
+    onExpansionChanged: (open) => s.expanded.value = open,
+    children: const [Text('Details')],
+  ),
+);
+
+// Full widget: an ordinary State with Levit ownership.
+class _PlayerState extends State<Player>
+    with SingleTickerProviderStateMixin, LevitStateMixin {
+  late final spin = own(
+    AnimationController(vsync: this, duration: const Duration(seconds: 1)),
+  );
+  late final playing = own(false.lx);
+
+  @override
+  void didUpdateWidget(Player oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.trackId != widget.trackId) playing.value = false;
+  }
+
+  @override
+  Widget build(BuildContext context) => RotationTransition(
+        turns: spin,
+        child: LWatch(() => Icon(playing() ? Icons.pause : Icons.play_arrow)),
+      );
+}
+```
+
+`LStateBuilder` borrows explicitly owned fields even when `create` first
+reads a lazy field. Release non-reactive resources with `dispose:`. Flutter
+does not wait for cleanup futures and reports errors through `FlutterError`.
+With `LevitStateMixin`, wrap newly allocated resources
+explicitly (`late final x = own(0.lx)`) and apply the mixin after ticker
+mixins. State shared across widgets, or holding business logic, still belongs
+in a controller.
+
 ### Debouncing, throttling & countdowns (`LevitTimeMixin`)
 
 **Use when:** You want search-input debouncing, button throttling, or a
@@ -630,10 +685,11 @@ Future<void> main() async {
   - [levit_devtools](../../packages/tools/levit_devtools) — read-only Flutter DevTools extension
     streaming redacted scopes, reactives, tasks, timeline, and diagnostics over
     Dart VM Service (`await LevitDevTools.attach()`).
-  - [levit_lints](../../packages/tools/levit_lints) — native Dart analyzer plugin (Dart 3.10+, 10 rules) that
+  - [levit_lints](../../packages/tools/levit_lints) — native Dart analyzer plugin (Dart 3.10+, 12 rules) that
     flags missing `super` lifecycle calls, unowned resources, lazy `late`
     `LxWorker` fields, discarded Levit futures, global `Levit.find` inside
-    widgets, redundant outer `LWatch`, and unscoped raw overlays.
+    widgets, registrations inferred as `void`, redundant outer `LWatch`, and
+    unscoped raw overlays.
   - [levit_mcp](../../packages/tools/levit_mcp) — app-read-only MCP server over
     authenticated loopback WebSockets for live runtime inspection, local
     conditional watches and snapshot comparisons by AI agents.

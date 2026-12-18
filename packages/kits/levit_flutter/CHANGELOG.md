@@ -1,3 +1,14 @@
+## 0.3.0
+
+- Re-export `LStateBuilder` and `LevitStateMixin` for widget-local reactive
+  state without a scope or controller, with a runnable
+  `example/lib/local_state.dart`.
+- `own(AnimationController)` now works without a `dispose:` callback.
+- Add `awaitRemoval` to `showLevitDialog` and `showLevitModalBottomSheet`.
+  When `true`, the future completes after the overlay has left the tree
+  instead of at pop time. The default is unchanged.
+- Require `levit_dart` and `levit_flutter_core` at `^0.3.0`.
+
 ## 0.2.0
 
 - **Breaking** `LWatch` and automatically watched views track sources by identity. Keep stream wrappers in a `late final` field initialized with `lxStream` to preserve their subscriptions across builds.

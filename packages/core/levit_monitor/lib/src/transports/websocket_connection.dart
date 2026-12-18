@@ -1,6 +1,8 @@
 /// @docImport '../../levit_monitor.dart';
 library;
 
+import 'dart:typed_data';
+
 /// Platform-neutral WebSocket connection interface used by
 /// [LevitWebSocketTransport].
 ///
@@ -23,4 +25,16 @@ abstract interface class LevitWebSocketConnection {
 
   /// Closes the underlying connection and releases its resources.
   Future<void> close([int? code, String? reason]);
+}
+
+/// Optional extension for connections that can also send binary frames.
+///
+/// [LevitWebSocketTransport] uses this capability only after the relay
+/// confirms support. Text-only connection implementations remain valid.
+///
+/// {@category Middleware & Monitoring}
+abstract interface class LevitBinaryWebSocketConnection
+    implements LevitWebSocketConnection {
+  /// Sends one complete frame. Throws [StateError] if the socket is closed.
+  void sendBinary(Uint8List data);
 }

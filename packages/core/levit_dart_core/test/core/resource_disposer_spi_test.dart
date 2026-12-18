@@ -24,6 +24,17 @@ class _AdapterController extends LevitController {
 
 void main() {
   group('LevitResourceDisposerSpi', () {
+    test('direct disposal handles supported resources and ignores unknown ones',
+        () async {
+      final unknown = Object();
+      expect(LevitResourceDisposerSpi.canDispose(unknown), isFalse);
+      await LevitResourceDisposerSpi.disposeResource(unknown);
+      final value = 1.lx;
+      expect(LevitResourceDisposerSpi.canDispose(value), isTrue);
+      await LevitResourceDisposerSpi.disposeResource(value);
+      expect(value.isDisposed, isTrue);
+    });
+
     test(
       'registers, replaces, and unregisters custom resource adapters',
       () async {

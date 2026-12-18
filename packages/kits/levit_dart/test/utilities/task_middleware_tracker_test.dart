@@ -58,6 +58,118 @@ void main() {
     }
   });
 
+  test('task history and blocking follow edits through the reactive map', () {
+    final tracker = LevitTaskTracker(maxHistory: 1);
+    addTearDown(tracker.dispose);
+    final tasks = tracker.executions;
+    final flag = tracker.hasBlockingTasks;
+    final changes = <bool>[];
+    flag.addListener(() => changes.add(flag.value));
+    LevitTaskExecutionSummary summary(String id, {bool active = false}) =>
+        LevitTaskExecutionSummary.fromEvent(LevitTaskEvent(
+          taskId: id,
+          metadata: const LevitTaskMetadata(blocksUserInteraction: true),
+          type:
+              active ? LevitTaskEventType.started : LevitTaskEventType.finished,
+        ));
+    tasks['a'] = summary('a', active: true);
+    tasks['b'] = summary('b', active: true);
+    tasks.remove('a');
+    expect(flag.value, isTrue);
+    tasks['b'] = summary('b');
+    expect(flag.value, isFalse);
+    tasks['b'] = summary('b', active: true);
+    expect(flag.value, isTrue);
+    tasks.clear();
+    expect(changes, [true, true, true, false, true, false]);
+    tasks.addAll({'old': summary('old'), 'late': summary('late')});
+    tracker.onTaskEvent(LevitTaskEvent(
+      taskId: 'last',
+      type: LevitTaskEventType.finished,
+    ));
+    expect(tasks.keys, ['last']);
+    expect(tasks.value.remove('missing'), isNull);
+  });
+
+  test('progress preserves prior summaries and updates blocking metadata', () {
+    final tracker = LevitTaskTracker();
+    addTearDown(tracker.dispose);
+    void progress(double value, LevitTaskMetadata metadata) {
+      tracker.onTaskEvent(LevitTaskEvent(
+        taskId: 'upload',
+        type: LevitTaskEventType.progress,
+        metadata: metadata,
+        progress: value,
+      ));
+    }
+
+    const blocking = LevitTaskMetadata(blocksUserInteraction: true);
+    progress(0.1, blocking);
+    final first = tracker.executions['upload'];
+    progress(0.5, blocking);
+    expect(first?.progress, 0.1);
+    expect(tracker.executions['upload']?.progress, 0.5);
+    expect(tracker.hasBlockingTasks.value, isTrue);
+    progress(0.9, LevitTaskMetadata.none);
+    expect(tracker.hasBlockingTasks.value, isFalse);
+  });
+
+  test('reused IDs start fresh after removal, eviction and clearing', () {
+    final tracker = LevitTaskTracker(maxHistory: 0);
+    addTearDown(tracker.dispose);
+    final tasks = tracker.executions;
+    void emit(String id, LevitTaskEventType type, {double? progress}) {
+      tracker.onTaskEvent(LevitTaskEvent(
+        taskId: id,
+        type: type,
+        progress: progress,
+        metadata: const LevitTaskMetadata(blocksUserInteraction: true),
+      ));
+    }
+
+    const id = 'upload';
+    final equalId = String.fromCharCodes(id.codeUnits);
+    emit(id, LevitTaskEventType.progress, progress: 0.4);
+    emit('download', LevitTaskEventType.progress, progress: 0.8);
+    emit(equalId, LevitTaskEventType.progress, progress: 0.6);
+    expect(tasks[id]?.progress, 0.6);
+    tasks.remove(equalId);
+    expect(tasks[id], isNull);
+    expect(tasks['download']?.progress, 0.8);
+    emit(id, LevitTaskEventType.started);
+    expect(tasks[id]?.progress, 0);
+    emit(id, LevitTaskEventType.finished);
+    expect(tasks[id], isNull);
+    expect(tracker.hasBlockingTasks.value, isTrue);
+    expect(tasks['download']?.progress, 0.8);
+    tasks.clear();
+    expect(tasks['download'], isNull);
+    expect(tracker.hasBlockingTasks.value, isFalse);
+    emit('download', LevitTaskEventType.started);
+    expect(tasks['download']?.progress, 0);
+    expect(tracker.hasBlockingTasks.value, isTrue);
+  });
+
+  test('a replacement map preserves active tasks and terminal limits', () {
+    final tracker = LevitTaskTracker(maxHistory: 1);
+    addTearDown(tracker.dispose);
+    tracker.executions.value = {};
+    void emit(String id, LevitTaskEventType type) =>
+        tracker.onTaskEvent(LevitTaskEvent(
+          type: type,
+          taskId: id,
+          metadata: const LevitTaskMetadata(blocksUserInteraction: true),
+        ));
+    emit('old', LevitTaskEventType.finished);
+    emit('active', LevitTaskEventType.started);
+    emit('new', LevitTaskEventType.finished);
+    expect(tracker.hasBlockingTasks.value, isTrue);
+    expect(tracker.executions.keys, ['active', 'new']);
+    emit('active', LevitTaskEventType.finished);
+    expect(tracker.hasBlockingTasks.value, isFalse);
+    expect(tracker.executions.keys, ['new']);
+  });
+
   test('removing an instance clears its tokens and preserves others', () async {
     final removed = _RecordingTaskMiddleware();
     final retained = _RecordingTaskMiddleware();

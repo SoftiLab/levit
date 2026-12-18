@@ -111,11 +111,35 @@ workload behavior and timing under that profile. It does not measure native
 release performance or establish real-application speedups. Run it separately
 from other tests and builds on an otherwise idle machine.
 
+## Monitor encoding
+
+Run the focused AOT benchmark from `performance/benchmarks`.
+The native release comparison uses the same generic JSON sink across
+revisions. This benchmark measures the transport encoders directly.
+
+```sh
+mkdir -p build
+dart compile exe tool/monitor_encoding.dart -o build/monitor_encoding
+build/monitor_encoding
+```
+
+This compares UTF-8 output for 10,000 frozen integer changes using generic
+JSON, direct UTF-8 JSON, envelope JSON and groups of up to 64 binary records.
+It checks every decoded record against the original JSON before timing.
+The reported medians cover 12 rounds after four warmups with rotating order.
+Capture, grouping, network delivery, acknowledgements and decoding are
+outside the timer. Byte counts exclude WebSocket headers. Other event types
+can require JSON fallback. Repeat on an idle machine for comparisons.
+
 ## Dart runtime scaling
 
 Run the focused Dart workloads from `performance/benchmarks` after bootstrapping
 the workspace. They exercise scope depth, repeated computed reads, observed
 list edits, task history, countdown disposal and monitor batch replay.
+The computed workloads read 1, 4, 32 and 1,024 inputs once or twice per update.
+The tracker workloads use 128 and 4,096 retained summaries and separately
+measure progress for one task and 16 alternating tasks, completion with
+eviction and progress with an observer reading `hasBlockingTasks`.
 
 ```sh
 mkdir -p build

@@ -11,8 +11,9 @@ class _AsyncProducer<T> extends LxFuture<T> {
     LevitTaskExecution<T> execution,
     void Function(_AsyncProducer<T>) released,
     DateTime Function() now,
-    LxStatus<T>? previous,
-  ) {
+    LxStatus<T>? previous, {
+    required bool isSensitive,
+  }) {
     final stamp = <DateTime?>[null];
     return _AsyncProducer._internal(
       execution,
@@ -23,6 +24,7 @@ class _AsyncProducer<T> extends LxFuture<T> {
         return value;
       }),
       previous,
+      isSensitive: isSensitive,
     );
   }
 
@@ -31,8 +33,9 @@ class _AsyncProducer<T> extends LxFuture<T> {
     this._released,
     this._stamp,
     Future<T> trackedResult,
-    LxStatus<T>? previous,
-  ) : super(trackedResult, previous: previous);
+    LxStatus<T>? previous, {
+    required super.isSensitive,
+  }) : super(trackedResult, previous: previous);
 
   DateTime? get succeededAt => _stamp[0];
   @override
@@ -468,6 +471,16 @@ final class LevitAsyncMap<K, T>
 
   /// Optional formatter used with [name] to produce readable diagnostic labels.
   final String Function(K)? debugKey;
+
+  /// Optional task metadata attached to every load this map submits.
+  ///
+  /// The same metadata applies to every key, through the initial fetch,
+  /// refreshes and retries. Set `sensitive: true` to have task telemetry use
+  /// opaque task and owner identifiers and redact producer values, retained
+  /// results and errors in reactive monitoring from creation. Diagnostic
+  /// names remain visible. Keep private keys out of [debugKey] and
+  /// [LevitTaskMetadata.debugName].
+  final LevitTaskMetadata? metadata;
   final _entries = LxSpi.createOwned(
     () => LxMap<K, LevitAsyncMapEntry<T>>(isSensitive: true),
   );
@@ -493,7 +506,10 @@ final class LevitAsyncMap<K, T>
   ///   Defaults to `128`.
   /// * [retryPolicy]: Optional [LevitRetryPolicy] for failed loads.
   /// * [cachePolicy]: Optional per-key `LevitTaskCachePolicy` factory.
-  /// * [name] / [debugKey]: Optional diagnostic naming hooks.
+  /// * [name] / [debugKey]: Optional diagnostic naming hooks. Without
+  ///   [debugKey], entry labels use a hash of the key rather than the key.
+  /// * [metadata]: Optional [LevitTaskMetadata] for every load. Defaults to
+  ///   `null`, which keeps the engine's default metadata.
   /// * [now]: Optional clock override for deterministic testing.
   ///
   /// Throws a [RangeError] if [maxInactiveEntries] < 1 or an [ArgumentError]
@@ -508,6 +524,7 @@ final class LevitAsyncMap<K, T>
     this.cachePolicy,
     this.name,
     this.debugKey,
+    this.metadata,
     DateTime Function()? now,
   })  : _engine = engine ?? LevitTaskEngine(maxConcurrent: 8),
         _ownsEngine = engine == null,
@@ -587,12 +604,14 @@ final class LevitAsyncMap<K, T>
           group: _engine.rootGroup,
           retryPolicy: retryPolicy,
           cachePolicy: cachePolicy?.call(key),
+          metadata: metadata,
         );
         final producer = _AsyncProducer<T>._(
           job,
           _releaseProducer,
           _now,
           resource.lastValue,
+          isSensitive: metadata?.sensitive ?? false,
         );
         _producerExecutionIds.add(job.executionId);
         return producer;
@@ -960,7 +979,8 @@ extension LevitControllerAsyncMapExtension on LevitController {
   /// When [engine] is omitted on a controller mixing in [LevitTasksMixin] or
   /// [LevitReactiveTasksMixin], the controller's `taskEngine` is used
   /// automatically so in-flight loads drain alongside controller tasks in
-  /// `onBeforeClose`.
+  /// `onBeforeClose`. Pass [metadata] to mark every load, for example
+  /// `const LevitTaskMetadata(sensitive: true)` for private reads.
   LevitAsyncMap<K, T> lxAsyncMap<K, T>(
     FutureOr<T> Function(K key, LevitTaskContext context) load, {
     LevitTaskEngine? engine,
@@ -971,6 +991,7 @@ extension LevitControllerAsyncMapExtension on LevitController {
     LevitTaskCachePolicy<T>? Function(K key)? cachePolicy,
     String? name,
     String Function(K key)? debugKey,
+    LevitTaskMetadata? metadata,
     DateTime Function()? now,
   }) {
     final resolvedEngine = engine ??
@@ -990,6 +1011,7 @@ extension LevitControllerAsyncMapExtension on LevitController {
         cachePolicy: cachePolicy,
         name: name,
         debugKey: debugKey,
+        metadata: metadata,
         now: now,
       ),
     );
@@ -1011,6 +1033,7 @@ extension LevitRefAsyncMapExtension on LevitRef {
     LevitTaskCachePolicy<T>? Function(K key)? cachePolicy,
     String? name,
     String Function(K key)? debugKey,
+    LevitTaskMetadata? metadata,
     DateTime Function()? now,
   }) =>
       own(
@@ -1024,6 +1047,7 @@ extension LevitRefAsyncMapExtension on LevitRef {
           cachePolicy: cachePolicy,
           name: name,
           debugKey: debugKey,
+          metadata: metadata,
           now: now,
         ),
       );

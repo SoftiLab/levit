@@ -351,13 +351,18 @@ void main() {
         Directionality(
           textDirection: TextDirection.ltr,
           child: LScope(
-            configure: (s) => s.put(() => AnotherController()..name = 'Parent'),
+            configure: (s) => s.put<AnotherController>(
+              () => AnotherController()..name = 'Parent',
+            ),
             child: TestScopedView(),
           ),
         ),
       );
 
       expect(find.text('Count: 0'), findsOneWidget);
+      // Resolve the parent registration from inside the child view.
+      final child = tester.element(find.text('Count: 0'));
+      expect(child.levit.find<AnotherController>().name, 'Parent');
     });
 
     testWidgets('nests inside another LScopedView', (tester) async {

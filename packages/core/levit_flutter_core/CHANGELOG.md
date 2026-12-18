@@ -1,3 +1,24 @@
+## 0.3.0
+
+- Add `LStateBuilder`, an inline widget that creates local reactive state once
+  per mount and closes the reactives it created on unmount, without a scope or
+  controller. It borrows lazy fields owned elsewhere and reports asynchronous
+  disposal failures through `FlutterError.reportError`.
+- Add `LevitStateMixin`, which gives an ordinary Flutter `State` `own(...)` and
+  the `lx*` shorthands and releases owned resources synchronously, in reverse
+  order, before `super.dispose()`.
+- Document that `LBuilder` and `LStatusBuilder` borrow their source and must
+  not create it inline.
+- Fix `own(AnimationController)` throwing `ArgumentError`: `LevitFlutter`
+  now registers a disposal adapter for `AnimationController`, which is not a
+  `ChangeNotifier`.
+- Fix the `LRouteScope` example, which registered its controller under
+  `void`: an arrow-bodied `configure` callback needs an explicit type
+  argument, as in `scope.put<DetailsController>(...)`.
+
+- Reuse the dependency order when `LWatch` reads the same inputs repeatedly.
+- Require `levit_dart_core` at `^0.3.0`.
+
 ## 0.2.0
 
 - **Breaking** `LWatch` and views with `autoWatch` follow reactive object

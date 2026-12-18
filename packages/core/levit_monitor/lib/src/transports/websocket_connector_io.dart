@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'websocket_connection.dart';
 
@@ -8,7 +9,7 @@ import 'websocket_connection.dart';
 LevitWebSocketConnection connectWebSocket(Uri uri, {String? token}) =>
     _IoWebSocketConnection(uri, token: token);
 
-final class _IoWebSocketConnection implements LevitWebSocketConnection {
+final class _IoWebSocketConnection implements LevitBinaryWebSocketConnection {
   final StreamController<Object?> _incoming = StreamController<Object?>();
   final Completer<void> _ready = Completer<void>();
   WebSocket? _socket;
@@ -57,7 +58,12 @@ final class _IoWebSocketConnection implements LevitWebSocketConnection {
   Future<void> get ready => _ready.future;
 
   @override
-  void send(String data) {
+  void send(String data) => _send(data);
+
+  @override
+  void sendBinary(Uint8List data) => _send(data);
+
+  void _send(Object data) {
     final socket = _socket;
     if (_closed || socket == null) {
       throw StateError('WebSocket connection is not open.');

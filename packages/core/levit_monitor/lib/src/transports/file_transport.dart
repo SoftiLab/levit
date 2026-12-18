@@ -82,17 +82,17 @@ class LevitFileTransport extends LevitTransport {
   @override
   void send(LevitMonitorEvent event) {
     if (_closing != null) throw StateError('File transport is closing.');
-    final line = '${jsonEncode(event.freeze().toJson())}\n';
+    final line = utf8.encode('${event.freeze().encode()}\n');
     final limit = maxBytes;
     if (limit != null) {
-      final bytes = utf8.encode(line).length;
+      final bytes = line.length;
       if (_writtenBytes + bytes > limit) {
         _dropped++;
         return;
       }
       _writtenBytes += bytes;
     }
-    _sink.write(line);
+    _sink.add(line);
   }
 
   @override
