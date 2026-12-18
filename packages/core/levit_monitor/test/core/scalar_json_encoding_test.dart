@@ -39,8 +39,9 @@ void main() {
       'Montréal',
       '🚀',
       'a"b\\c',
-      '\ud800',
-      '\udfff',
+      // Unpaired high and low surrogates must match the SDK's escaping.
+      String.fromCharCode(0xd800),
+      String.fromCharCode(0xdfff),
       String.fromCharCodes(List.generate(32, (index) => index)),
       'x' * 1023 + '🚀',
     ]) {

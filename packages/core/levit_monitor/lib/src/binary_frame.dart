@@ -40,7 +40,7 @@ abstract final class LevitBinaryFrame {
   /// Encodes the longest eligible prefix of [events] within [maxBytes].
   ///
   /// Returns null if the first event needs JSON, cannot fit or [maxCount]
-  /// is less than one. Stops at a session boundary, a noncompact event or
+  /// is less than one. Stops at a session boundary, an ineligible event or
   /// [maxCount] (capped at [maxEvents]). The last included sequence is the
   /// acknowledgement for the group. Never removes queue entries.
   static ({Uint8List bytes, int count, int lastSeq})? encode(
@@ -59,8 +59,8 @@ abstract final class LevitBinaryFrame {
     records:
     for (final event in events) {
       final fields = event.data;
-      // Only the private, fixed layout can be reconstructed losslessly.
-      // Exclude redactions, stack traces and truncated previews.
+      // Only the fixed layout can be reconstructed exactly. Redacted values,
+      // stack traces and truncated previews stay in JSON.
       if (fields is! _StateChangeFields ||
           !identical(fields.keys, _StateChangeFields._typedKeys) ||
           fields['structuredValue'] is! _ScalarPreview ||

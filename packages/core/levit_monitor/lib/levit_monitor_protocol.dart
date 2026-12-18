@@ -206,8 +206,7 @@ bool isLevitScalar(Object? value) =>
     value is num && value.isFinite;
 
 final class _StateChangeFields extends UnmodifiableMapBase<String, dynamic> {
-  // Use the same key order as the map. Precompute punctuation and quoting
-  // once per layout instead of serializing the keys on every update.
+  // Encode the keys and punctuation once per layout in map iteration order.
   static final _prefixes = {
     for (final layout in [_plainKeys, _stackKeys, _typedKeys, _typedStackKeys])
       layout: [
