@@ -1,5 +1,5 @@
 name: levit_devtools
 issueTracker: https://github.com/softilab/levit/issues
-version: 0.2.1
+version: 0.3.0
 materialIconCodePoint: '0xe3b8'
 requiresConnection: true

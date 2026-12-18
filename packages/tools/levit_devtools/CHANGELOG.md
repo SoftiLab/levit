@@ -1,7 +1,7 @@
-## 0.2.1
+## 0.3.0
 
-- Require `levit_monitor` ^0.2.1 and align the extension version with the
-  coordinated 0.2.1 release. No feature changes.
+- Require `levit_monitor` at `^0.3.0`.
+- Update the DevTools extension to `0.3.0`.
 
 ## 0.2.0
 

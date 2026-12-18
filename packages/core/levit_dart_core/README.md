@@ -30,7 +30,7 @@ This package owns:
 
 ```yaml
 dependencies:
-  levit_dart_core: ^0.2.1
+  levit_dart_core: ^0.3.0
 ```
 
 ```dart

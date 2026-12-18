@@ -28,7 +28,7 @@ strictly opt-in.
 
 ```yaml
 dependencies:
-  levit_flutter: ^0.2.1
+  levit_flutter: ^0.3.0
 ```
 
 ```dart

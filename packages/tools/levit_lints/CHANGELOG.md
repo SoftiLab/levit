@@ -1,4 +1,4 @@
-## 0.2.1
+## 0.3.0
 
 - Add `avoid_inline_reactive_in_builder`, which flags an `LBuilder` or
   `LStatusBuilder` whose source is created inline (`LBuilder(false.lx, ...)`).

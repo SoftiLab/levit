@@ -1,4 +1,4 @@
-## 0.2.1
+## 0.3.0
 
 - Add `LStateBuilder`, an inline widget that creates local reactive state once
   per mount and closes the reactives it created on unmount, without a scope or
@@ -15,6 +15,9 @@
 - Fix the `LRouteScope` example, which registered its controller under
   `void`: an arrow-bodied `configure` callback needs an explicit type
   argument, as in `scope.put<DetailsController>(...)`.
+
+- Reuse the dependency order when `LWatch` reads the same inputs repeatedly.
+- Require `levit_dart_core` at `^0.3.0`.
 
 ## 0.2.0
 

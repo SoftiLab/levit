@@ -1,12 +1,9 @@
-## Unreleased
+## 0.3.0
 
 - Negotiate compact scalar frames with opted-in producers and acknowledge
   each group after applying every update to the pinned session.
-
-## 0.2.1
-
-- Default the MCP handshake version to `0.2.1` and require `levit_monitor`
-  ^0.2.1. No tool changes.
+- Require `levit_monitor` at `^0.3.0`.
+- Default the MCP handshake version to `0.3.0`.
 
 ## 0.2.0
 

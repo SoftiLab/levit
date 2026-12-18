@@ -36,4 +36,3 @@ policy explicit, because they differ between applications:
 Tests cover duplicate removal, a stale continuation after a query change, retry
 at the same cursor, both end-of-list rules and cancellation when the route
 closes.
-

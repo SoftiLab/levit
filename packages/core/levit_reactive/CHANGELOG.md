@@ -1,13 +1,9 @@
-## Unreleased
+## 0.3.0
 
 - Match repeated passes over computed inputs by identity while preserving
   dynamic subscription changes.
 - Add the internal `LxSpi.wrapStandardMap` hook for framework-owned maps
   that use ordinary Dart key equality.
-
-## 0.2.1
-
-- Align the version with the coordinated 0.2.1 release. No API changes.
 
 ## 0.2.0
 

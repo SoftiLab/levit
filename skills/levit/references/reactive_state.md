@@ -1,4 +1,4 @@
-# Reactive State & Flutter Bindings (Levit 0.2.1)
+# Reactive State & Flutter Bindings (Levit 0.3.0)
 
 ## Core Reactive Primitives
 

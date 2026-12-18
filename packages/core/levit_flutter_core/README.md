@@ -37,7 +37,7 @@ Register dependencies in the owning `LScope.configure` callback with `scope.put<
 
 ```yaml
 dependencies:
-  levit_flutter_core: ^0.2.1
+  levit_flutter_core: ^0.3.0
 ```
 
 ```dart

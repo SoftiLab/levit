@@ -1,6 +1,5 @@
-## 0.2.1
+## 0.3.0
 
-- Require `levit_flutter_core` and `levit_dart` ^0.2.1.
 - Re-export `LStateBuilder` and `LevitStateMixin` for widget-local reactive
   state without a scope or controller, with a runnable
   `example/lib/local_state.dart`.
@@ -8,6 +7,7 @@
 - Add `awaitRemoval` to `showLevitDialog` and `showLevitModalBottomSheet`.
   When `true`, the future completes after the overlay has left the tree
   instead of at pop time. The default is unchanged.
+- Require `levit_dart` and `levit_flutter_core` at `^0.3.0`.
 
 ## 0.2.0
 

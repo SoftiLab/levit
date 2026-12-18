@@ -1,6 +1,6 @@
-## 0.2.1
+## 0.3.0
 
-- Align the version with the coordinated 0.2.1 release. No API changes.
+- Align with the Levit 0.3.0 release.
 
 ## 0.2.0
 

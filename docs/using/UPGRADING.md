@@ -3,11 +3,12 @@
 If your app already uses Levit, follow the sections for each version you cross.
 For a move from Riverpod, Bloc, Cubit or GetX, see [Migrating to Levit](MIGRATING.md).
 
-## Upgrading to Levit 0.2.1
+## Upgrading to Levit 0.3.0
 
-`0.2.1` adds features and fixes without breaking changes. Change every direct
-Levit dependency to `^0.2.1` together and run `flutter pub get` or
-`dart pub get`.
+Upgrade directly from `0.2.0`. The planned `0.2.1` changes ship in `0.3.0`.
+Change all direct Levit constraints to `^0.3.0`, including development
+dependencies and the `levit_lints` plugin in `analysis_options.yaml` if you
+use it. Run `flutter pub get` or `dart pub get` and rerun your tests.
 
 - **Local widget state:** `LStateBuilder` owns state for one subtree without a
   scope or controller, and `LevitStateMixin` adds `own(...)` and the `lx*`
@@ -28,6 +29,10 @@ Levit dependency to `^0.2.1` together and run `flutter pub get` or
   `diagnostics:` in `analysis_options.yaml`. Existing code with those
   patterns will then report them, and so will `LevitStateMixin` states with
   unowned fields if `unowned_levit_resource` is already enabled.
+- **Monitoring:** WebSocket transport still uses JSON by default. Set
+  `preferBinary: true` to negotiate grouped scalar updates with the
+  [MCP relay](../../packages/tools/levit_mcp/README.md). The MCP server now
+  reports `0.3.0` by default.
 
 ## Upgrading to Levit 0.2.0
 

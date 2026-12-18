@@ -26,7 +26,7 @@ recommended app-level single import, use [`levit`](https://pub.dev/packages/levi
 
 ```yaml
 dependencies:
-  levit_dart: ^0.2.1
+  levit_dart: ^0.3.0
 ```
 
 ```dart
