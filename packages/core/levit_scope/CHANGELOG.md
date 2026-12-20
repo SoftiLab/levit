@@ -1,3 +1,7 @@
+## 0.3.1
+
+- Align with the Levit 0.3.1 release. Scope behavior is unchanged.
+
 ## 0.3.0
 
 - Align with the Levit 0.3.0 release.

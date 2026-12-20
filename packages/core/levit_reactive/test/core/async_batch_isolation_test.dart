@@ -58,6 +58,35 @@ void main() {
         );
       }
       test(
+        'an unrelated async batch preserves synchronous nested writes',
+        () async {
+          final trigger = 0.lx;
+          final target = 0.lx;
+          addTearDown(trigger.close);
+          addTearDown(target.close);
+          final events = <String>[];
+          trigger.addListener(() {
+            events.add('before');
+            target.value++;
+            target.value++;
+            events.add('after');
+          });
+          target.addListener(() => events.add('target ${target.value}'));
+
+          final release = Completer<void>();
+          final pending = Lx.batchAsync(() => release.future);
+          try {
+            expect(Lx.isBatching, isFalse);
+            trigger.value++;
+            expect(events, ['before', 'target 1', 'target 2', 'after']);
+          } finally {
+            release.complete();
+            await pending;
+          }
+          expect(events, hasLength(4));
+        },
+      );
+      test(
         'concurrent batches share values but own notification boundaries',
         () async {
           final source = 0.lx;

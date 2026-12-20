@@ -16,7 +16,7 @@ void main() {
           fetchCount++;
           return 'Ada';
         },
-        showWaiting: true,
+        emitWaitingOnRecompute: true,
       );
 
       final singleSubController = StreamController<int>();

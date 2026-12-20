@@ -253,7 +253,10 @@ class CatalogController extends LevitController {
   final CatalogRepository repository;
 
   final query = ''.lx;
-  late final results = lxAsyncComputed(() => repository.search(query()));
+  late final results = lxAsyncComputed(
+    () => repository.search(query()),
+    emitWaitingOnRecompute: true,
+  );
 
   void setQuery(String value) => query.value = value;
 }
@@ -275,6 +278,12 @@ class CatalogResults extends StatelessWidget {
   }
 }
 ```
+
+First activation always enters `LxWaiting`. With `emitWaitingOnRecompute: true`,
+each new search enters `LxWaiting` again and keeps the last successful result
+in `status.lastValue`. If the search finishes before the next frame,
+`LStatusBuilder` can render the result without calling `onWaiting`.
+Omit the option to keep the previous status until the next search settles.
 
 For quick inline status matching inside an `LWatch` (when you don't need
 stale-while-revalidate `status.lastValue`), you can also use `.when(...)`:

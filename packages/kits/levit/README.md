@@ -27,7 +27,7 @@ no Flutter dependency. Runtime telemetry (`levit_monitor`) stays opt-in.
 
 ```yaml
 dependencies:
-  levit: ^0.3.0
+  levit: ^0.3.1
 ```
 
 ```dart
@@ -58,6 +58,12 @@ constructor or `onInit()` (and inside `LevitStore` builders) close automatically
 when `scope.dispose()` runs, and `lx*` shorthands own lazy fields. Reserve
 `own(...)` for external disposables such as timers, stream subscriptions, and
 custom clients.
+
+For `lxAsyncComputed`, set `emitWaitingOnRecompute: true` to enter
+`LxWaiting` on refresh while retaining the previous value. First activation
+always enters `LxWaiting`. Replace `showWaiting` before 0.4.0. See the
+[0.3.1 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-031)
+if you override this helper.
 
 ## Companion Tooling
 

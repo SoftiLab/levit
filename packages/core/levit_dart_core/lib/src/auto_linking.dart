@@ -255,8 +255,10 @@ void _captureReactiveInZone(
   Zone zone,
   Object? captureState,
 ) {
+  // A pending async initializer can keep capture active in another zone.
+  if (captureState is! _CaptureState) return;
   final captureList = zone[_AutoLinkScope._captureKey];
-  if (captureState is _CaptureState && !captureState.active) {
+  if (!captureState.active) {
     if (captureList is _LiveCaptureList && captureList._owner.isDisposed) {
       captureList.add(reactive);
     }

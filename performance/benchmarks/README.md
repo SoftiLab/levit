@@ -134,8 +134,17 @@ can require JSON fallback. Repeat on an idle machine for comparisons.
 ## Dart runtime scaling
 
 Run the focused Dart workloads from `performance/benchmarks` after bootstrapping
-the workspace. They exercise scope depth, repeated computed reads, observed
-list edits, task history, countdown disposal and monitor batch replay.
+the workspace. They exercise scope depth, unrelated async work, repeated
+computed reads, observed list edits, task history, countdown disposal and
+monitor batch replay.
+
+The write workloads compare zero, one and two listeners with and without a
+pending `batchAsync` in another context. They check the stored value and
+delivery count for each listener. The allocation workloads create 10,000
+reactives per block with and without a pending controller `onInit` and check
+that none acquired an owner ID. Both comparisons keep setup, verification
+and cleanup outside the timer.
+
 The computed workloads read 1, 4, 32 and 1,024 inputs once or twice per update.
 The tracker workloads use 128 and 4,096 retained summaries and separately
 measure progress for one task and 16 alternating tasks, completion with
@@ -149,9 +158,9 @@ build/runtime_scaling
 
 The executable checks results after each block and prints median nanoseconds
 per operation across seven blocks after two warmups. Each operation is a lookup,
-update, task event, countdown start and disposal, or replay of one complete
-batch. Compare the same workload and SDK on an idle device in both run orders.
-These timings do not include widget rendering.
+update, reactive creation, task event, countdown start and disposal, or replay
+of one complete batch. Compare the same workload and SDK on an idle device in
+both run orders. These timings do not include widget rendering.
 
 To check the corresponding `LWatch` builds, run the widget benchmark separately.
 It verifies one rebuild per update and reports median microseconds per test

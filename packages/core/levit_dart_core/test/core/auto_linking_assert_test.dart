@@ -3,6 +3,22 @@ import 'package:test/test.dart';
 import 'package:levit_dart_core/levit_dart_core.dart';
 import 'package:levit_dart_core/spi.dart';
 
+class _PendingController extends LevitController {
+  final release = Completer<void>();
+  late final LxInt owned;
+
+  @override
+  Future<void> onInit() async {
+    super.onInit();
+    await release.future;
+    owned = 1.lx;
+  }
+}
+
+class _FactoryController extends LevitController {
+  final owned = 1.lx;
+}
+
 void main() {
   setUp(() {
     Levit.enableAutoLinking();
@@ -14,6 +30,58 @@ void main() {
   });
 
   group('Auto-linking diagnostics for missing capture contexts', () {
+    for (final factory in [false, true]) {
+      final operation = factory ? 'an async factory' : 'async onInit';
+      test('unrelated reactives stay independent and silent during $operation',
+          () async {
+        final scope = Levit.createScope('capture');
+        final logs = <String>[];
+        late final LxInt owned;
+        late final LxInt outside;
+        void createOutside(Completer<void> release) {
+          try {
+            outside = runZoned(
+              () => 0.lx,
+              zoneSpecification: ZoneSpecification(
+                print: (_, __, ___, line) => logs.add(line),
+              ),
+            );
+            addTearDown(outside.close);
+          } finally {
+            release.complete();
+          }
+        }
+
+        try {
+          if (factory) {
+            final started = Completer<void>();
+            final release = Completer<void>();
+            scope.lazyPutAsync(() async {
+              started.complete();
+              await release.future;
+              return _FactoryController();
+            }, isFactory: true);
+            final pending = scope.findAsync<_FactoryController>();
+            await started.future;
+            createOutside(release);
+            owned = (await pending).owned;
+          } else {
+            final controller = scope.put(_PendingController.new);
+            createOutside(controller.release);
+            await scope.waitForInitialization();
+            owned = controller.owned;
+          }
+        } finally {
+          await scope.dispose();
+        }
+
+        expect(owned.isDisposed, isTrue);
+        expect(outside.ownerId, isNull);
+        expect(outside.isDisposed, isFalse);
+        expect(logs, isEmpty);
+      });
+    }
+
     test(
       'prints warning when reactive created in active scope but without capture list in zone',
       () {

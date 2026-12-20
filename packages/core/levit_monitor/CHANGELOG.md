@@ -1,3 +1,8 @@
+## 0.3.1
+
+- Require `levit_reactive`, `levit_scope` and `levit_dart_core` at `^0.3.1`.
+  The monitoring protocol is unchanged.
+
 ## 0.3.0
 
 - Reuse JSON across transports, streamline scalar encoding and write each

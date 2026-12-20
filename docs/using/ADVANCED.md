@@ -152,11 +152,28 @@ Invalidate the revision on logout too if the controller survives logout.
 hold the second A open while the first A succeeds or fails, then deliver B
 after the new A. They also check that a current failure is visible.
 
-The same rule applies to [debounced catalog searches](../../packages/kits/levit_flutter/example/lib/catalog_sync.dart).
-Advance the revision and cancel the old read when the query changes, before
-the debounce starts. An immediate refresh cancels the typing timer and uses
-the same task ID. Check the revision again before publishing results, errors
-or loading state.
+### Debounced catalog search
+
+Use [`lxAsyncComputed`](ONBOARDING.md#step-4-load-async-data-cleanly) when
+results follow a single input. The [complete catalog controller](../../packages/kits/levit_flutter/example/lib/catalog_sync.dart)
+also handles an initial load, a 300 ms typing delay, refresh events from a
+subscription and transport cancellation. All reads share one task ID.
+
+1. In `onInit`, create an `LxWorker` for the query, own the external sync
+   subscription with `own(...)` and start the first refresh.
+2. On each edit, advance the revision and cancel the running task **before**
+   starting the debounce. A slow response can arrive during those 300 ms.
+   If the user types A → B → A, the two visits to A have different revisions.
+3. On refresh, cancel the typing timer and start a new revision immediately.
+   Use `runLatestOrNull` for both paths. Pass `task.cancelled` to the transport
+   and call `task.throwIfCancelled()` when handling an expected abort.
+4. Check the revision and `!isClosed` before publishing results, errors or
+   loading state. A listener can change the query synchronously when loading
+   starts, so check again before submitting the request.
+
+The [catalog tests](../../packages/kits/levit_flutter/test/catalog_request_order_test.dart)
+exercise late responses, refresh during debounce and closing the screen while
+the timer is pending.
 
 ---
 
@@ -614,10 +631,11 @@ tasks drain. See
 Levit's defaults are fast enough for most apps. Reach for these tools only when
 profiling shows a specific hotspot:
 
-- **Updating several fields at once?** Wrap the writes in `Levit.batch(() { ... })`
-  (or `Levit.batchAsync` across awaits) so dependent widgets rebuild once
-  instead of once per write. Note that `batchAsync` only groups notifications
-  for the current async flow—it does not roll back writes if an error occurs.
+- **Updating several fields at once?** Fetch data first and use `Levit.batch`
+  to publish related writes together. Use `Levit.batchAsync` when you need
+  to defer notifications across awaits. While it is open, other writes in
+  the same isolate check their async context and keep their normal delivery
+  order. Values remain shared and errors do not roll back writes.
 - **Large map or list rebuilding too many rows?** Observe a single item with
   `map.entry(key)` or `list.entry(index)` so row #42 rebuilds only when item #42
   changes.

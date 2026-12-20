@@ -130,7 +130,7 @@ void main() {
       final computed = LxComputed.async<int>(
         () async => 1,
         initial: 0,
-        showWaiting: true,
+        emitWaitingOnRecompute: true,
       );
       expect(() => computed.wait, throwsStateError);
       expect(computed.hasListener, isFalse);

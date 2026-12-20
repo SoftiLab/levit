@@ -1,4 +1,4 @@
-# Scopes, Dependency Injection & Stores (Levit 0.3.0)
+# Scopes, Dependency Injection & Stores (Levit 0.3.1)
 
 ## Scope Registration & Resolution
 

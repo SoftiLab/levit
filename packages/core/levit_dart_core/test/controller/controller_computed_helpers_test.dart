@@ -19,6 +19,7 @@ class _DerivedController extends LevitController {
   );
   late final searchResult = lxAsyncComputed(
     () async => 'results:${query()}',
+    emitWaitingOnRecompute: true,
     name: 'searchResult',
   );
   late final ticks = lxStream(
@@ -53,8 +54,11 @@ void main() {
         controller.lastName.value = 'Hopper';
         expect(controller.fullName(), 'Grace Hopper');
 
+        controller.searchResult.addListener(() {});
         expect(await controller.searchResult.wait, 'results:dart');
         controller.query.value = 'levit';
+        expect(controller.searchResult.isWaiting, isTrue);
+        expect(controller.searchResult.lastValue, 'results:dart');
         expect(await controller.searchResult.wait, 'results:levit');
 
         expect(controller.ticks.name, 'ticks');
@@ -89,7 +93,10 @@ void main() {
         });
         final asyncStore = LevitStore((ref) {
           final doubled = ref.findStore(doubledStore);
-          return ref.lxAsyncComputed(() async => doubled() + 1);
+          return ref.lxAsyncComputed(
+            () async => doubled() + 1,
+            emitWaitingOnRecompute: true,
+          );
         });
         final streamStore = LevitStore(
           (ref) => ref.lxStream(
@@ -110,6 +117,7 @@ void main() {
         final futureValue = futureStore.findIn(scope);
 
         expect(doubled(), 4);
+        asyncValue.addListener(() {});
         expect(await asyncValue.wait, 5);
         expect(streamValue.name, 'storeStream');
         streamValue.addListener(() {});
@@ -120,6 +128,8 @@ void main() {
 
         base.value = 5;
         expect(doubled(), 10);
+        expect(asyncValue.isWaiting, isTrue);
+        expect(asyncValue.lastValue, 5);
         expect(await asyncValue.wait, 11);
 
         await scope.dispose();
@@ -129,5 +139,34 @@ void main() {
         expect(futureValue.isDisposed, isTrue);
       },
     );
+
+    test('store helpers honor the old spelling unless explicitly overridden',
+        () async {
+      final scope = Levit.createScope('waiting-options');
+      addTearDown(scope.dispose);
+      final source = 1.lx;
+      addTearDown(source.close);
+      final store = LevitStore((ref) {
+        Future<int> read() async => source();
+        return (
+          // ignore: deprecated_member_use_from_same_package
+          ref.lxAsyncComputed(read, showWaiting: true),
+          ref.lxAsyncComputed(
+            read,
+            emitWaitingOnRecompute: false,
+            // ignore: deprecated_member_use_from_same_package
+            showWaiting: true,
+          ),
+        );
+      });
+      final (legacy, current) = store.findIn(scope);
+      legacy.addListener(() {});
+      current.addListener(() {});
+      await Future.wait([legacy.wait, current.wait]);
+      source.value++;
+      expect(legacy.isWaiting, isTrue);
+      expect(current.isSuccess, isTrue);
+      expect(await Future.wait([legacy.wait, current.wait]), [2, 2]);
+    });
   });
 }

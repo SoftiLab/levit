@@ -1,3 +1,14 @@
+## 0.3.1
+
+- Add `emitWaitingOnRecompute` to `lxAsyncComputed`. The default remains
+  `false`. The `showWaiting` alias is deprecated for removal in 0.4.0.
+- **Breaking for custom implementations** of `lxAsyncComputed` on
+  `LevitController`, `LevitRef` and `LevitStateMixin`. Accept the new named parameter
+  `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting`.
+- Require `levit_dart_core` at `^0.3.1` so widget-local reactives no longer
+  trigger false capture warnings during unrelated async initialization.
+  Nested listener writes also keep their order during unrelated async batches.
+
 ## 0.3.0
 
 - Add `LStateBuilder`, an inline widget that creates local reactive state once

@@ -63,7 +63,9 @@ class Levit {
   /// Concurrent batches flush independently, and nested batches merge at the
   /// outer open boundary. Errors flush pending notifications before propagating.
   /// Values remain shared: outside writes notify immediately, including writes
-  /// to the same reactive. Batching provides neither isolation nor rollback.
+  /// to the same reactive. A pending batch preserves normal listener order
+  /// in other contexts, including nested writes. Batching provides neither
+  /// isolation nor rollback.
   ///
   /// Returns the value returned by [callback].
   ///
@@ -402,7 +404,9 @@ class Levit {
   /// after [disableAutoLinking]. When enabled, [LxReactive] objects created
   /// while instantiating or initializing a [LevitController] (or inside a
   /// [LevitStore] builder) are automatically registered through
-  /// [LevitController.own] and closed when that owner closes.
+  /// [LevitController.own] and closed when that owner closes. Async capture
+  /// follows the initializer across awaits. Unrelated contexts retain their
+  /// own ownership rules while it is pending.
   ///
   /// Monitoring (`levit_monitor`) never alters the auto-linking preference.
   /// External/non-reactive resources and reactives created outside construction

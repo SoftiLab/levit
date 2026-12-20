@@ -136,21 +136,21 @@ void main() {
     });
 
     test(
-      'clears waiting status even if value is equal when showWaiting is true',
+      'an equal result clears the waiting status after recomputation',
       () async {
         final source = 0.lx;
         final c = LxComputed.async(() async {
           final val = source.value;
           await Future.delayed(Duration(milliseconds: 10));
           return 42 + (val * 0); // Constant result but uses val
-        }, showWaiting: true);
+        }, emitWaitingOnRecompute: true);
 
         c.stream.listen((_) {});
         await Future.delayed(Duration(milliseconds: 50));
         expect(c.requireValue, 42);
 
         source.value = 1;
-        expect(c.isWaiting, true); // showWaiting is true
+        expect(c.isWaiting, true);
 
         await Future.delayed(Duration(milliseconds: 50));
         expect(c.isSuccess, true); // Should return to success

@@ -162,10 +162,13 @@ class LxComputed<T> extends _ComputedBase<T> {
 
   /// {@template levit_reactive.async_computed_params}
   /// - [equals]: Custom equality predicate comparing successful `T` values.
-  /// - [showWaiting]: When `true`, transitions to [LxWaiting] on subsequent
-  ///   recomputations (retaining the previous value). Even when `false`
-  ///   (default), the very first activation still transitions to [LxWaiting]
-  ///   until a result is produced (including when [initial] is provided).
+  /// - [emitWaitingOnRecompute]: When `true`, each recomputation enters
+  ///   [LxWaiting] with the previous value retained. By default the previous
+  ///   status stays visible. First activation always enters [LxWaiting],
+  ///   even with an [initial] value.
+  /// - [showWaiting]: Deprecated alias, scheduled for removal in 0.4.0.
+  ///   A non-null [emitWaitingOnRecompute] takes precedence, including
+  ///   `false`. If both are omitted, the effective value is `false`.
   /// - [staticDeps]: Locks the dependency graph after the first settled run.
   /// - [initial]: Optional non-null seed value (initial status starts as
   ///   [LxSuccess] holding [initial] before first activation).
@@ -179,6 +182,8 @@ class LxComputed<T> extends _ComputedBase<T> {
   static LxAsyncComputed<T> async<T>(
     Future<T> Function() compute, {
     bool Function(T previous, T current)? equals,
+    bool? emitWaitingOnRecompute,
+    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.4.0.')
     bool showWaiting = false,
     bool staticDeps = false,
     T? initial,
@@ -189,7 +194,7 @@ class LxComputed<T> extends _ComputedBase<T> {
     return LxAsyncComputed<T>(
       compute,
       equals: equals,
-      showWaiting: showWaiting,
+      emitWaitingOnRecompute: emitWaitingOnRecompute ?? showWaiting,
       staticDeps: staticDeps,
       initial: initial,
       name: name,
@@ -208,6 +213,8 @@ class LxComputed<T> extends _ComputedBase<T> {
   static LxAsyncComputed<T> deferred<T>(
     T Function() compute, {
     bool Function(T previous, T current)? equals,
+    bool? emitWaitingOnRecompute,
+    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.4.0.')
     bool showWaiting = false,
     bool staticDeps = false,
     T? initial,
@@ -218,7 +225,7 @@ class LxComputed<T> extends _ComputedBase<T> {
     return LxAsyncComputed<T>(
       () async => compute(),
       equals: equals,
-      showWaiting: showWaiting,
+      emitWaitingOnRecompute: emitWaitingOnRecompute ?? showWaiting,
       staticDeps: staticDeps,
       initial: initial,
       name: name,
@@ -640,7 +647,7 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
     with _LxAsyncLifecycle<LxStatus<T>> {
   final Future<T> Function() _compute;
   final bool Function(T previous, T current) _equals;
-  final bool _showWaiting;
+  final bool _emitWaitingOnRecompute;
 
   /// Admission policy for overlapping invalidations.
   final LxAsyncConcurrency concurrency;
@@ -663,6 +670,8 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
   LxAsyncComputed(
     this._compute, {
     bool Function(T previous, T current)? equals,
+    bool? emitWaitingOnRecompute,
+    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.4.0.')
     bool showWaiting = false,
     bool staticDeps = false,
     T? initial,
@@ -670,7 +679,7 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
     bool isSensitive = false,
     this.concurrency = LxAsyncConcurrency.latest,
   })  : _equals = equals ?? ((a, b) => a == b),
-        _showWaiting = showWaiting,
+        _emitWaitingOnRecompute = emitWaitingOnRecompute ?? showWaiting,
         _staticDeps = staticDeps,
         _lastComputedValue = initial,
         _hasValue = initial != null,
@@ -748,7 +757,7 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
       _cleanupSubscriptions();
     }
 
-    if (_showWaiting || isInitial) {
+    if (_emitWaitingOnRecompute || isInitial) {
       try {
         _setValueInternal(LxWaiting<T>.fromPrevious(previous));
       } catch (_) {

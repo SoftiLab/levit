@@ -1,4 +1,4 @@
-# Structured Tasks, Async Maps & Loops (Levit 0.3.0)
+# Structured Tasks, Async Maps & Loops (Levit 0.3.1)
 
 ## Choosing an entry point
 

@@ -240,7 +240,7 @@ void main() {
             return 1;
           },
           initial: 0,
-          showWaiting: true,
+          emitWaitingOnRecompute: true,
         );
 
         void listener() {

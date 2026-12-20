@@ -144,8 +144,9 @@ class Lx {
   /// Errors flush pending changes and close the batch context without rollback.
   ///
   /// Values remain shared: outside writes notify immediately, even to a source
-  /// touched by a pending batch. Work escaping [callback] uses an enclosing
-  /// open batch or normal delivery.
+  /// touched by a pending batch. Nested writes in unrelated listeners keep
+  /// their usual delivery order and count. Work escaping [callback] uses an
+  /// enclosing open batch or normal delivery.
   static Future<R> batchAsync<R>(Future<R> Function() callback) {
     return _LevitReactiveCore.batchAsync(callback);
   }

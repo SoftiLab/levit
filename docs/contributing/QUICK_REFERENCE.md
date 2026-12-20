@@ -58,6 +58,7 @@ Fast orientation for routine edits and reviews. For full detail on scopes, store
 - Use `val.lxVar(name: 'label', isSensitive: true)` to set metadata before synchronous observers run. Use `.lxVarNullable(...)` for nullable state. Owned shorthands accept the same options. Names remain visible.
 - `LxList` / `LxMap` / `LxSet` or `<T>[].lx` — collections (borrow contents).
 - `LxComputed(() => ...)` / `LxComputed.async(() async => ...)` — prefer `late final x = lxComputed(...)` / `lxAsyncComputed(...)` on controllers and stores; `await computed.wait` for the next settled async value or error.
+- First activation enters `LxWaiting`. Use `emitWaitingOnRecompute: true` to enter it on subsequent runs with the last value retained. `showWaiting` is deprecated until 0.4.0.
 - `LxAsyncConcurrency.exhaustLatest` — one running execution plus one coalesced trailing run.
 - `LxStream` with `completionPolicy: LxStreamCompletionPolicy.retain` preserves and rebinds a completed source (prefer `late final s = lxStream(() => ...)`).
 - `LxMap.entry` / `LxList.entry` — borrowed single-address observation; `LevitAsyncMap` (`lxAsyncMap` from `utilities.dart`) — keyed task-backed queries.

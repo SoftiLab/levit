@@ -28,7 +28,7 @@ Dependency injection lives in `levit_scope`; Flutter bindings live in
 
 ```yaml
 dependencies:
-  levit_reactive: ^0.3.0
+  levit_reactive: ^0.3.1
 ```
 
 ```dart
@@ -63,7 +63,8 @@ Future<void> main() async {
   observation resumes.
 - **Context-local batching:** `Lx.batch` coalesces synchronous notifications;
   `Lx.batchAsync` defers notifications within the current async context without
-  blocking unrelated contexts or rolling back writes on error. Check
+  rolling back writes on error. A pending batch in another context preserves
+  normal listener order, including writes made inside a listener. Check
   `Lx.isBatching` for the current context.
 - **Read-only exposure:** Expose `state.asReadable` (`LxReadable<T>`) to
   observation-only consumers so they cannot mutate, refresh, or close the source.
@@ -81,8 +82,15 @@ Async computed values and `LxWorker` accept `LxAsyncConcurrency`:
 final results = LxComputed.async(
   () => search(query()),
   concurrency: LxAsyncConcurrency.exhaustLatest,
+  emitWaitingOnRecompute: true,
 );
 ```
+
+`LxAsyncComputed`, `LxComputed.async` and `LxComputed.deferred` enter
+`LxWaiting` on first activation, even with an initial value. By default later
+runs keep the previous status. Set `emitWaitingOnRecompute: true` to enter
+`LxWaiting` again with the previous value retained. A non-null setting takes
+precedence over `showWaiting`, deprecated for removal in 0.4.0.
 
 Use `LxWorker.withContext` when a side effect can cooperate with cancellation:
 

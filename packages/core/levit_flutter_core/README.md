@@ -37,7 +37,7 @@ Register dependencies in the owning `LScope.configure` callback with `scope.put<
 
 ```yaml
 dependencies:
-  levit_flutter_core: ^0.3.0
+  levit_flutter_core: ^0.3.1
 ```
 
 ```dart
@@ -211,6 +211,13 @@ class _SpinnerState extends State<Spinner>
   mixins so owned `AnimationController`s are disposed before the ticker check.
 
 ## Status Builders & ValueListenable Interoperability
+
+With `LevitStateMixin`, set `emitWaitingOnRecompute: true` on `lxAsyncComputed`
+to let `LStatusBuilder` render a waiting state during refresh with the last
+value retained. First activation always enters `LxWaiting`. Overrides must
+accept `bool? emitWaitingOnRecompute` and forward
+`emitWaitingOnRecompute ?? showWaiting` until the deprecated alias is removed
+in 0.4.0.
 
 - **`LxReadable<T>` builders:** `LBuilder`, `LSelectorBuilder`, and
   `LStatusBuilder` accept any `LxReadable<T>`. `LStatusBuilder.onWaiting`,
