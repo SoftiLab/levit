@@ -179,7 +179,7 @@ count.value++;    // write
 
 - Use `.named('label')` for diagnostics and monitoring; construct sensitive reactives with `LxVar(secret, isSensitive: true)`.
 - Collections: `LxList<T>()`, `LxMap<K, V>()`, `LxSet<T>()` (or `<T>[].lx`, `<K, V>{}.lx`, `<T>{}.lx`). Collections borrow their elements; observe a single address with `LxMap.entry(key)` or `LxList.entry(index)`.
-- Derived state: `LxComputed(() => count() * 2)` and `LxComputed.async(() async => await fetchCount())` (prefer `lxComputed` / `lxAsyncComputed` on controllers and stores). A computed value without listeners reuses its result while its inputs are unchanged when another computed value or an observer reads it. Untracked reads of collection entries, and any read while graph-change middleware is attached, compute again.
+- Derived state: `LxComputed(() => count() * 2)` and `LxComputed.async(() async => await fetchCount())` (prefer `lxComputed` / `lxAsyncComputed` on controllers and stores). A computed value runs again only if one of its inputs has another result, with or without listeners, and also when it is observed again. It can't notice changes of non-reactive state. Untracked reads while graph-change middleware is attached compute again.
 - `LxStatus<T>` (`LxIdle`, `LxWaiting`, `LxSuccess`, `LxError`) models async state; render with `LStatusBuilder` or `.when(...)` / `.maybeWhen(...)` (check `status.hasLastValue` for nullable `T`).
 - `LxAsyncComputed` and `LxWorker` support `LxAsyncConcurrency.latest` (default) and `LxAsyncConcurrency.exhaustLatest` (one running + one coalesced trailing run).
 - Async computed values enter `LxWaiting` on first activation. Use `emitWaitingOnRecompute: true` to repeat that transition while retaining the last value. Through 0.4.x, forward `emitWaitingOnRecompute ?? showWaiting` in overrides to preserve the deprecated alias. See the [0.4.0 compatibility exception](../using/UPGRADING.md#upgrading-to-levit-040).
@@ -255,7 +255,7 @@ return LScopedView<CounterController>.put(
 
 | Widget | Use when |
 | :--- | :--- |
-| `LWatch` | Implicit reactive rebuild around a focused subtree (`autoWatch: false` or standalone) |
+| `LWatch` | Implicit reactive rebuild around a focused subtree (`autoWatch: false` or standalone). Skips the builder while the computed values it reads keep their results |
 | `LBuilder` | Observe one explicit `LxReadable<T>` |
 | `LSelectorBuilder` | Small local derived values in hot UI paths |
 | `LStatusBuilder` | `LxStatus<T>` waiting/error/success rendering |

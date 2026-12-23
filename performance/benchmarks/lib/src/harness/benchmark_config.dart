@@ -23,16 +23,18 @@ class BenchmarkProfile {
 }
 
 class BenchmarkConfig {
+  /// Each size is the work in one sample. The dashboard takes 55 samples of
+  /// every framework, so size new workloads by their slowest implementation.
   static const BenchmarkProfile productionProfile = BenchmarkProfile(
     asyncComputedIterations: 100,
     complexGraphIterations: 10000,
     batchIterations: 1000,
     fanInInputs: 1000,
     fanOutDependents: 1000,
-    rapidMutationIterations: 1000000,
+    rapidMutationIterations: 100000,
     scopedDiIterations: 1000,
     computedChainIterations: 1000,
-    computedChainRunIterations: 1000,
+    computedChainRunIterations: 10,
   );
 
   static const BenchmarkProfile testProfile = BenchmarkProfile(

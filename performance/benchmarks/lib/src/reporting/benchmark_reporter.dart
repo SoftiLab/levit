@@ -10,7 +10,7 @@ class BenchmarkReporter {
     BenchmarkEnvironment? environment,
   }) => const JsonEncoder.withIndent('  ').convert({
     'schemaVersion': 1,
-    'methodologyVersion': 3,
+    'methodologyVersion': 4,
     'environment': environment?.toJson(),
     'results': results.values
         .expand((entries) => entries)
@@ -42,7 +42,7 @@ class BenchmarkReporter {
       buffer.writeln('## $benchName');
       buffer.writeln('Measurement: ${lead.measurement}  ');
       buffer.writeln(
-        'Methodology: 3 (not comparable with earlier app results)',
+        'Methodology: 4 (not comparable with earlier app results)',
       );
       buffer.writeln(
         'Classification: ${lead.classification.label}${lead.comparisonNote == null ? '' : '  \nNote: ${lead.comparisonNote}'}',
@@ -117,7 +117,7 @@ class BenchmarkReporter {
       final benchmarkResults = results[benchName]!;
       final lead = benchmarkResults.first;
       buffer.writeln('>>> $benchName');
-      buffer.writeln('Measurement: ${lead.measurement} (methodology 3)');
+      buffer.writeln('Measurement: ${lead.measurement} (methodology 4)');
       buffer.writeln(thinLine);
       buffer.writeln(
         'Class: ${lead.classification.label}${lead.comparisonNote == null ? '' : ' | Note: ${lead.comparisonNote}'}',

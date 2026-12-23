@@ -492,29 +492,46 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     if (limit == null) return work;
     // Synchronous, so that the limit does not delay completed teardown.
     final result = Completer<void>.sync();
-    Timer start() => Timer(limit, () {
-          if (result.isCompleted) return;
-          result.completeError(
-            TimeoutException(
-              'LevitScope($name): ${resource.runtimeType} did not finish '
-              'during teardown',
-              limit,
-            ),
-            StackTrace.empty,
-          );
-        });
     // Nobody asked for the default limit, so it must not show up under a fake
     // clock: a widget test fails if a timer is still pending when it ends.
-    final timer = _usesDefaultDrainTimeout ? Zone.root.run(start) : start();
+    final zone = _usesDefaultDrainTimeout ? Zone.root : Zone.current;
+    Timer? timer;
+    var turns = _turnsBeforeTimer;
+    void expire() {
+      if (result.isCompleted) return;
+      result.completeError(
+        TimeoutException(
+          'LevitScope($name): ${resource.runtimeType} did not finish '
+          'during teardown',
+          limit,
+        ),
+        StackTrace.empty,
+      );
+    }
+
+    // A timer costs more than closing most resources, and they need only a few
+    // microtasks to close. Start it for work that is really waiting.
+    void watch() {
+      if (result.isCompleted) return;
+      if (turns-- > 0) {
+        zone.scheduleMicrotask(watch);
+      } else {
+        timer = zone.run(() => Timer(limit, expire));
+      }
+    }
+
     work.then<void>((_) {
-      timer.cancel();
+      timer?.cancel();
       if (!result.isCompleted) result.complete();
     }, onError: (Object error, StackTrace stackTrace) {
-      timer.cancel();
+      timer?.cancel();
       if (!result.isCompleted) result.completeError(error, stackTrace);
     });
+    watch();
     return result.future;
   }
+
+  static const int _turnsBeforeTimer = 8;
 
   /// Whether terminal scope disposal has started.
   bool get isClosing => _isClosing;
@@ -1323,11 +1340,22 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
           );
       // Always resolve ambient dependencies from the registration owner.
       // A synchronous widget bridge alone does not survive an await.
-      final result = registration != null &&
-              (!identical(Zone.current[LsSpi._zoneScopeKey], this) ||
-                  !identical(Ls.currentScope, this))
-          ? run(guarded)
-          : guarded();
+      final R result;
+      if (registration == null) {
+        result = guarded();
+      } else if (!identical(Zone.current[LsSpi._zoneScopeKey], this)) {
+        // Like [run], in the same zone as the record of this construction.
+        result = runZoned(
+          initialize,
+          zoneValues: {
+            LsSpi._zoneScopeKey: this,
+            _initializationZone: execution,
+          },
+          zoneSpecification: _staticScopeZoneSpec,
+        );
+      } else {
+        result = identical(Ls.currentScope, this) ? guarded() : run(guarded);
+      }
       if (result is Future) {
         unawaited(
           result.then<void>(

@@ -168,6 +168,23 @@ abstract final class LxSpi {
   static Object? cachedValue(LxReactive reactive) =>
       reactive is LxBase ? reactive._value : null;
 
+  /// Internal, unstable version of the current result of [computed].
+  ///
+  /// Doesn't track a read or recompute. Pass it to [hasChangedSince].
+  static int resultVersion(LxComputed<Object?> computed) => computed._version;
+
+  /// Whether [computed] has another result than at [version].
+  ///
+  /// Recomputes an active value if needed, and rethrows its error. Returns
+  /// `true` as well if the computation returned the same object again, unless
+  /// that is a number, string, boolean, enum or `null`: the object can have
+  /// changed in place.
+  static bool hasChangedSince(LxComputed<Object?> computed, int version) {
+    if (!computed._isActive) return true;
+    computed._ensureFresh();
+    return computed._version != version;
+  }
+
   /// Internal, unstable hook for indexed maps owned by higher Levit layers.
   ///
   /// Wraps [backing] by reference, initially unnamed and non-sensitive.

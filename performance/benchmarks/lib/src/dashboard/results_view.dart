@@ -9,7 +9,14 @@ import 'benchmark_controller.dart';
 
 class BenchmarkResultsView extends StatelessWidget {
   final AppBenchmarkController controller;
-  const BenchmarkResultsView({required this.controller});
+
+  /// Shows run progress here when the selection panel is closed in a drawer.
+  final bool showProgress;
+
+  const BenchmarkResultsView({
+    required this.controller,
+    this.showProgress = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -51,49 +58,57 @@ class BenchmarkResultsView extends StatelessWidget {
 
       return ListView(
         padding: const EdgeInsets.all(16),
-        children: controller.availableBenchmarks.map((bench) {
-          final results = controller.results[bench.name] ?? [];
-          if (results.isEmpty) return const SizedBox.shrink();
+        children: [
+          if (showProgress && controller.isRunning.value) ...[
+            LinearProgressIndicator(value: controller.progress.value),
+            const Gap(8),
+            Text(controller.currentStatus.value),
+            const Gap(16),
+          ],
+          ...controller.availableBenchmarks.map((bench) {
+            final results = controller.results[bench.name] ?? [];
+            if (results.isEmpty) return const SizedBox.shrink();
 
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                bench.name,
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              Text(
-                bench.description,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              Text(
-                '${bench.classification.label}${bench.comparisonNote == null ? '' : ' • ${bench.comparisonNote}'}',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Colors.grey.shade700,
-                  fontStyle: FontStyle.italic,
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  bench.name,
+                  style: Theme.of(context).textTheme.headlineSmall,
                 ),
-              ),
-              Text(results.first.measurement),
-              const Gap(16),
-              // Chart
-              AspectRatio(
-                aspectRatio: 2, // Widescreen chart
-                child: _buildChart(results),
-              ),
-              const Gap(16),
-              for (final result in results)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    '${result.displayLabel}: ${result.statusDescription}'
-                    '${result.error == null ? '' : '\nDetails: ${result.error!.split('\n').first}'}',
-                    style: Theme.of(context).textTheme.bodyMedium,
+                Text(
+                  bench.description,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                Text(
+                  '${bench.classification.label}${bench.comparisonNote == null ? '' : ' • ${bench.comparisonNote}'}',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Colors.grey.shade700,
+                    fontStyle: FontStyle.italic,
                   ),
                 ),
-              const Gap(32),
-            ],
-          );
-        }).toList(),
+                Text(results.first.measurement),
+                const Gap(16),
+                // Chart
+                AspectRatio(
+                  aspectRatio: 2, // Widescreen chart
+                  child: _buildChart(results),
+                ),
+                const Gap(16),
+                for (final result in results)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      '${result.displayLabel}: ${result.statusDescription}'
+                      '${result.error == null ? '' : '\nDetails: ${result.error!.split('\n').first}'}',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ),
+                const Gap(32),
+              ],
+            );
+          }),
+        ],
       );
     });
   }

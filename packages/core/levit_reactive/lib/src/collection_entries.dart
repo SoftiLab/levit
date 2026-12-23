@@ -259,6 +259,11 @@ mixin _PreciseCollection<C> on LxVar<C> {
   void _observe(_ReadKind kind, [Object? address]) {
     final tracker = _LevitReactiveCore.proxy;
     if (tracker is _DependencyTracker) {
+      if (tracker.isCoarse) {
+        tracker.replacedEntries = true;
+        tracker._add(this);
+        return;
+      }
       tracker.hasCollectionReads = true;
       final expected = tracker._expected;
       if (expected != null && tracker._matched < expected.length) {

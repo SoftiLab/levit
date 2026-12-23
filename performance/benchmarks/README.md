@@ -20,7 +20,7 @@ pass a file from [`tool/targets/`](tool/targets/) to Flutter with `--target`.
 | [`tool/`](tool/) | Report generators that launch benchmarks and write the retained reports. |
 | [`tool/targets/`](tool/targets/) | Flutter entrypoints for workload comparisons, profiling, and verification. |
 
-## App methodology 3
+## App methodology 4
 
 Every framework column uses the current, non-legacy API of the version in
 `pubspec.lock`:
@@ -31,6 +31,10 @@ Every framework column uses the current, non-legacy API of the version in
 | BLoC | `Cubit` | A `Cubit` that listens to its source's stream |
 | GetX | `.obs` values | Workers and listeners |
 | Vanilla | `ValueNotifier` | Listeners |
+
+Methodology 4 reduced two production sizes. A rapid-mutation sample is now
+100,000 writes instead of 1,000,000, and a chain sample is 10 root updates
+instead of 1,000. Test-profile sizes did not change.
 
 Methodology 2 used Riverpod's `StateProvider`, and RxDart or `ValueNotifier` in
 place of BLoC in five workloads. It also made the GetX diamond wait for a timer
@@ -53,9 +57,9 @@ UI unmount and awaited resource cleanup finish before the next implementation.
 - Fan-out consumes every computed output on every source change.
 - The diamond and observed chain consume a result after **each** root update.
   Diamond intermediate notification counts can differ, so it stays approximate.
-- The production chain is 1,000 values deep. The cost per value in Riverpod 3.5
-  grows with that depth, so one sample took about a minute on an Apple silicon
-  Mac. Clear the Riverpod or chain selection for a quick dashboard run.
+- The production chain is 1,000 values deep and each sample makes 10 root
+  updates. The cost per value in Riverpod 3.5 grows with that depth, so its row
+  still dominates the chain's running time.
 - Batch remains a feature demonstration, with different intermediate work. Its
   final aggregate is consumed inside timing. It is not a framework ranking.
 - The DI demo measures warm root lookup plus increment, not scoped-widget

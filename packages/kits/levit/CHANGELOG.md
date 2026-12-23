@@ -30,6 +30,9 @@ for migration notes.
 - Directly registered reactives close when their registration is removed.
 - A failed `LevitAsyncStore` builds again on the next lookup.
 - Values derived from sensitive sources are sensitive too.
+- A computed value keeps its result while nobody observes it, and observing it
+  again doesn't run it unless its inputs changed. Make everything that it reads
+  reactive, or call `refresh()`.
 
 ### Added
 

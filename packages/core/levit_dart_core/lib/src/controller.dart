@@ -317,7 +317,10 @@ abstract class LevitController extends LevitScopeDisposable
       _ownShorthand(LxFuture<T>(future,
           initial: initial, name: name, isSensitive: isSensitive));
 
-  R _runInitialization<R>(R Function() initialize) {
+  R _runInitialization<R>(
+    R Function() initialize, {
+    Map<Object?, Object?> zoneValues = const {},
+  }) {
     // Share the enclosing initialization chain with nested controllers and
     // stores. Each async initializer marks only its own node inactive.
     final execution = _OwnerInitialization(
@@ -327,7 +330,7 @@ abstract class LevitController extends LevitScopeDisposable
     try {
       final result = runZoned(
         initialize,
-        zoneValues: {_initializationZone: execution},
+        zoneValues: {...zoneValues, _initializationZone: execution},
       );
       if (result is Future) {
         unawaited(

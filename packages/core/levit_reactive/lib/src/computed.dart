@@ -22,14 +22,19 @@ enum LxAsyncConcurrency {
 /// before reusing an unchanged dependency order; conditional or reordered
 /// reads still update subscriptions automatically.
 ///
+/// The computation runs again only if one of its dependencies has another
+/// result. In a chain of computed values, a change therefore stops at the first
+/// value that stays equal.
+///
 /// A computed value without listeners does not subscribe to its dependencies.
-/// Whoever reads it observes those dependencies directly, and all readers share
-/// the last value while none of the reactive values it read has changed. Each
-/// link of a chain therefore runs once per change, however often it is read.
-/// Two cases compute again on each read: dependency-graph diagnostics, such as
-/// an attached monitor, and values that read collection entries while nothing
-/// observes the result. Call [refresh] after changing non-reactive inputs. This invalidates downstream readers
-/// even when the refreshed computed has no listeners.
+/// It keeps its last result and compares them when it is read or observed
+/// again, so reopening a screen does not repeat the work. While a dependency
+/// graph observer such as a monitor is attached, a read outside an observer
+/// computes each time.
+///
+/// Read only reactive state in the computation. Changes of anything else, such
+/// as a plain field or the current time, go unnoticed until you call [refresh].
+/// That invalidates downstream readers as well, with or without listeners.
 ///
 /// ```dart
 /// final firstName = 'John'.lx;
@@ -68,28 +73,30 @@ class LxComputed<T> extends _ComputedBase<T> {
   final bool _staticDeps;
   final bool _eager;
   bool _hasStaticGraph = false;
-  bool _initialHasCollectionReads = false;
-  List<int>? _capturedDepVersions;
 
-  // Memoizes reads while no listener keeps this computed active. The cache is
-  // reused only while every recorded dependency keeps the version it had when
-  // the value was computed.
-  // Inactive computations flatten their source reads into their consumer.
-  // Keep explicit refresh observable too, even with no reactive inputs.
+  // The inputs in [_orderedDependencies] can't prove that the last result is
+  // still valid: it failed, was refreshed explicitly, or was not recorded.
+  bool _mustRun = false;
+  bool _isRefreshing = false;
+
+  // Reports [refresh] to observers that receive the sources instead of this
+  // value, and so could not see it otherwise.
   LevitReactiveNotifier? _refreshSignal;
-  bool _hasPullCache = false;
-  // Collection entry reads use per-address channels. Without a consumer that
-  // observes them, they keep the uncached path instead of allocating channels.
+  // Whether the recorded inputs include single collection entries. Their
+  // channels end with the last observer. The version of the collection still
+  // tells whether the result is current.
   bool _readsEntries = false;
-  T? _pullValue;
-  List<LevitReactiveNotifier>? _pullDeps;
-  List<int>? _pullVersions;
-  // Values whose inputs change between almost every read gain nothing from
-  // the cache. After repeated misses, a run of reads skips dependency capture.
-  int _pullMissStreak = 0;
-  int _pullBypassReads = 0;
-  static const int _pullMissLimit = 4;
-  static const int _pullBypassLength = 32;
+  // Whether whole collections were recorded where entries were read. That is
+  // enough to compare inputs, but not to observe them.
+  bool _hasCoarseInputs = false;
+  static const int _maxRetainedEntries = 64;
+  // Values whose inputs change between almost every untracked read gain
+  // nothing from recording them. After repeated misses, a run of reads skips
+  // dependency capture.
+  int _missStreak = 0;
+  int _bypassReads = 0;
+  static const int _missLimit = 4;
+  static const int _bypassLength = 32;
 
   // Captures first-run dependencies during constructor initialization.
   static final List<_DependencyTracker> _initialDepStack = [];
@@ -121,48 +128,24 @@ class LxComputed<T> extends _ComputedBase<T> {
     bool isSensitive = false,
   })  : _staticDeps = staticDeps,
         _eager = eager,
-        super(_computeInitial(name, _compute),
-            name: name,
-            // The initial capture above precedes initialization observers.
-            isSensitive: isSensitive || _initialReadsSensitive,
-            equals: equals) {
+        super(
+          _computeInitial(name, _compute),
+          name: name,
+          // The initial capture above precedes initialization observers.
+          isSensitive: isSensitive || _initialReadsSensitive,
+          equals: equals,
+        ) {
+    // Without listeners, every use compares the recorded inputs first.
     _isDirty = true;
-    _computedAt = _LevitReactiveCore._clock;
+    _computedAt = _verifiedAt = _LevitReactiveCore._clock;
     // Initial dependencies are reused on first activation to avoid a second run.
     if (_initialDepStack.isNotEmpty) {
       final tracker = _initialDepStack.removeLast();
-      _initialHasCollectionReads = tracker.hasCollectionReads;
-      final deps = tracker.dependencies.toList(growable: false);
-      _capturedDeps = deps;
-      _capturedDepVersions = List<int>.generate(
-        deps.length,
-        (i) => deps[i]._version,
-        growable: false,
-      );
-      _capturedReactives =
-          tracker.trackReactives ? tracker.reactives.toList() : null;
-
-      if (_staticDeps) {
-        _hasStaticGraph = true;
+      _readsEntries = tracker.hasCollectionReads;
+      _recordDependencies(tracker);
+      if (tracker.trackReactives) {
+        maybeNotifyGraphChange(tracker.reactives.toList());
       }
-
-      // The constructor value is also the first pull-only result.
-      if (_initialHasCollectionReads) {
-        _readsEntries = true;
-      } else if (!tracker.trackReactives) {
-        _pullValue = _value;
-        _pullDeps = deps;
-        // Pull reads update versions in place; activation needs the originals.
-        _pullVersions = List<int>.of(_capturedDepVersions!, growable: false);
-        _hasPullCache = true;
-      }
-
-      if (_capturedReactives != null) {
-        maybeNotifyGraphChange(_capturedReactives!);
-      }
-
-      // Constructor already produced a value; subscriptions are attached on activation.
-      _isDirty = false;
       _releaseTracker(tracker);
     }
   }
@@ -271,38 +254,78 @@ class LxComputed<T> extends _ComputedBase<T> {
   @override
   void _onActive() {
     _isActive = true;
-    // Active values use subscriptions instead of the pull-only cache.
-    _clearPullCache();
-    if (_capturedDeps != null) {
-      final deps = _capturedDeps!;
-      final versions = _capturedDepVersions;
-      var stale = false;
-      for (var i = 0; i < deps.length; i++) {
-        final dep = deps[i];
-        if (dep.isDisposed ||
-            (dep is LxComputed && !dep._isActive) ||
-            (versions != null && dep._version != versions[i])) {
-          stale = true;
-          break;
+    if (_activationDepth >= _maxNesting) {
+      // Its new listener doesn't miss anything: activating compares the inputs.
+      _deferredActivations.add(this);
+      return;
+    }
+    _activationDepth++;
+    try {
+      _activate();
+    } finally {
+      _activationDepth--;
+      if (_activationDepth == 0 && _deferredActivations.isNotEmpty) {
+        _activateDeferred();
+      }
+    }
+  }
+
+  // Observing a value observes its inputs in turn, and releasing it releases
+  // them. Work lists take over from recursion in graphs that are deeper than
+  // this, so the depth is not limited by the size of the stack.
+  static const int _maxNesting = 64;
+  static int _activationDepth = 0;
+  static int _releaseDepth = 0;
+  static final List<LxComputed<Object?>> _deferredActivations = [];
+  static final List<LxComputed<Object?>> _deferredReleases = [];
+
+  @pragma('vm:never-inline')
+  static void _activateDeferred() {
+    Object? firstError;
+    StackTrace? firstStack;
+    _activationDepth++;
+    while (_deferredActivations.isNotEmpty) {
+      final computed = _deferredActivations.removeLast();
+      if (computed._isClosed || !computed._isActive) continue;
+      try {
+        computed._activate();
+      } catch (error, stack) {
+        if (firstError != null) {
+          _reportFurtherListenerError(error, stack);
         }
+        firstError ??= error;
+        firstStack ??= stack;
       }
-      // Apply constructor-captured graph on first activation only when all
-      // captured dependencies remain alive and unmodified.
-      if (stale ||
-          (_initialHasCollectionReads && deps.any((dep) => dep.isDisposed))) {
-        _hasStaticGraph = false;
-        _isDirty = true;
-      } else {
-        _reconcileDependencies(deps, reactives: _capturedReactives);
-      }
-      _capturedDeps = null;
-      _capturedDepVersions = null;
-      _capturedReactives = null;
+    }
+    _activationDepth--;
+    if (firstError != null) Error.throwWithStackTrace(firstError, firstStack!);
+  }
+
+  void _activate() {
+    // Graph observers expect the edges of every activation.
+    if (LevitReactiveMiddleware._hasGraphChangeMiddlewares &&
+        _lastReactivesLength == 0) {
+      _mustRun = true;
+    }
+    if (_mustRun || _hasCoarseInputs || !_isUnchanged()) {
+      _recompute();
+      return;
     }
 
-    if (_isDirty) {
-      _cleanupSubscriptions();
-      _recompute();
+    // Keep the last result and only observe what it was computed from.
+    final deps = _reopenEntries(_orderedDependencies!);
+    _isDirty = false;
+    _isConnecting = true;
+    _changedWhileConnecting = false;
+    try {
+      _hasStaticGraph = _staticDeps;
+      _reconcileDependencies(deps);
+    } finally {
+      _isConnecting = false;
+    }
+    if (_changedWhileConnecting) {
+      _changedWhileConnecting = false;
+      _onDependencyChanged();
     }
   }
 
@@ -311,11 +334,76 @@ class LxComputed<T> extends _ComputedBase<T> {
     _isActive = false;
     _hasStaticGraph = false;
     _isDirty = true;
+    _notifiedDirty = false;
     _pendingEagerRecompute = false;
     _hasPendingValueNotification = false;
     _ranAhead = false;
     _aheadValuePending = false;
+    if (_releaseDepth >= _maxNesting) {
+      _deferredReleases.add(this);
+      return;
+    }
+    _releaseDepth++;
+    try {
+      _releaseInputs();
+      if (_releaseDepth > 1) return;
+      while (_deferredReleases.isNotEmpty) {
+        final computed = _deferredReleases.removeLast();
+        if (!computed._isActive) computed._releaseInputs();
+      }
+    } finally {
+      _releaseDepth--;
+    }
+  }
+
+  void _releaseInputs() {
+    // The recorded inputs still tell whether the result is current when this
+    // value is used again.
+    var deps = _orderedDependencies;
+    if (_readsEntries && deps != null && deps.length > _maxRetainedEntries) {
+      deps = _coarsen(deps);
+      _readsEntries = false;
+      _hasCoarseInputs = true;
+    }
+    final depth = _graphDepth;
     _cleanupSubscriptions();
+    _orderedDependencies = deps;
+    if (deps != null) _graphDepth = depth;
+  }
+
+  // Many entries would keep as many closed channels in memory.
+  static List<LevitReactiveNotifier> _coarsen(
+          List<LevitReactiveNotifier> deps) =>
+      (LinkedHashSet<LevitReactiveNotifier>.identity()
+            ..addAll(deps.map(
+              (dep) => dep is _EntryChannel ? dep.collection : dep,
+            )))
+          .toList(growable: false);
+
+  List<LevitReactiveNotifier> _reopenEntries(List<LevitReactiveNotifier> deps) {
+    if (!_readsEntries) return deps;
+    final reopened = [
+      for (final dep in deps)
+        dep is _EntryChannel && dep.isDisposed
+            ? dep.collection._channel(dep.kind, dep.address)
+            : dep,
+    ];
+    return _orderedDependencies = List.of(reopened, growable: false);
+  }
+
+  // The state that [dep] had at [time] is gone or can't be verified.
+  @pragma('vm:prefer-inline')
+  static bool _changedAfter(LevitReactiveNotifier dep, int time) =>
+      dep._version > time || (dep._disposed && _closedChangedAfter(dep, time));
+
+  static bool _closedChangedAfter(LevitReactiveNotifier dep, int time) =>
+      dep is! _EntryChannel || _changedAfter(dep.collection, time);
+
+  void _recordDependencies(_DependencyTracker tracker) {
+    if (tracker.matches(_orderedDependencies)) return;
+    final deps = tracker.dependencies.toList(growable: false);
+    _orderedDependencies = deps;
+    _recalculateGraphDepth(deps);
   }
 
   @override
@@ -324,7 +412,7 @@ class LxComputed<T> extends _ComputedBase<T> {
       _pendingEagerRecompute = false;
       final hadPending = _hasPendingValueNotification;
       if (!_isClosed && _isActive && _isDirty) {
-        _recompute();
+        _ensureFresh();
       }
       if (hadPending &&
           _hasPendingValueNotification &&
@@ -389,7 +477,7 @@ class LxComputed<T> extends _ComputedBase<T> {
           _pendingEagerRecompute = true;
           _notifyListenersOnly();
         } else {
-          _recompute();
+          _ensureFresh();
         }
         return;
       }
@@ -428,21 +516,23 @@ class LxComputed<T> extends _ComputedBase<T> {
   }
 
   void _recompute() {
-    if (_isClosed || !_isActive || _isComputing) return;
-    _isComputing = true;
+    if (_isClosed || _isComputing) {
+      _failedInput = null;
+      return;
+    }
     _pendingEagerRecompute = false;
 
     // Static dependency mode skips graph tracking after first successful capture.
     if (_staticDeps && _hasStaticGraph) {
       T resultValue;
       try {
+        _isComputing = true;
         resultValue = _compute();
       } catch (_) {
-        _hasComputeError = true;
-        _isDirty = true;
-        _notifiedDirty = false;
+        _recordFailure();
         rethrow;
       } finally {
+        _failedInput = null;
         _isComputing = false;
       }
 
@@ -456,46 +546,109 @@ class LxComputed<T> extends _ComputedBase<T> {
     // passes. A change in membership falls back to full dependency capture.
     tracker.expect(_orderedDependencies, _multipleDependencies);
     final previousProxy = _LevitReactiveCore.proxy;
+    // Nobody is going to observe what an untracked read finds.
+    tracker.isCoarse = !_isActive &&
+        (previousProxy == null
+            ? _LevitReactiveCore._asyncTrackerDepth == 0
+            : previousProxy is _DependencyTracker && previousProxy.isCoarse);
+    _LevitReactiveCore.proxy = tracker;
+    final T resultValue;
     try {
-      _LevitReactiveCore.proxy = tracker;
-      late T resultValue;
+      _isComputing = true;
+      resultValue = _compute();
+    } catch (_) {
+      _failedInput = null;
+      _LevitReactiveCore.proxy = previousProxy;
       try {
-        resultValue = _compute();
-      } catch (_) {
-        _hasComputeError = true;
-        _isDirty = true;
-        _notifiedDirty = false;
-        // Keep the last successful inputs plus the reads that can repair
-        // this failed branch. A successful pass restores exact tracking.
-        _LevitReactiveCore.proxy = previousProxy;
-        if (_isActive && !_isClosed) {
-          final recovery = LinkedHashSet<LevitReactiveNotifier>.identity()
-            ..addAll(_subscriptions)
-            ..addAll(tracker.dependencies);
-          _reconcileDependencies(recovery);
-        }
-        rethrow;
+        _recordFailure();
+        _connectAfterFailure(tracker);
       } finally {
-        _LevitReactiveCore.proxy = previousProxy;
         _isComputing = false;
+        _releaseTracker(tracker);
       }
+      rethrow;
+    }
+    _failedInput = null;
+    _LevitReactiveCore.proxy = previousProxy;
+    _isComputing = false;
 
-      _inheritTrackedSensitivity(tracker, _orderedDependencies);
-      // Observe the inputs before publishing. A listener can write to them, or
-      // release the last other observer that keeps a collection entry alive.
-      final readAt = _LevitReactiveCore._clock;
-      if (_isActive && !_isClosed) _connect(tracker);
-      try {
-        _publishResult(resultValue, readAt);
-      } finally {
-        if (_changedWhileConnecting) {
-          _changedWhileConnecting = false;
-          _onDependencyChanged();
+    // Nearly every run reads what the last one read, in the same order.
+    if (_isActive &&
+        _isObservingInputs &&
+        tracker.matches(_orderedDependencies) &&
+        !tracker.trackReactives &&
+        !_mayInheritSensitivity) {
+      if (_staticDeps) _hasStaticGraph = true;
+      _releaseTracker(tracker);
+      // Membership is unchanged, but upstream depth can still change.
+      _recalculateGraphDepth(_orderedDependencies!);
+      _publishResult(resultValue, _LevitReactiveCore._clock);
+      return;
+    }
+
+    try {
+      _connectAndPublish(tracker, resultValue);
+    } finally {
+      // Also release on comparator, notification, or middleware errors.
+      _releaseTracker(tracker);
+    }
+  }
+
+  void _connectAndPublish(_DependencyTracker tracker, T result) {
+    _inheritTrackedSensitivity(tracker, _orderedDependencies);
+    // Observe the inputs before publishing. A listener can write to them, or
+    // release the last other observer that keeps a collection entry alive.
+    final readAt = _LevitReactiveCore._clock;
+    _readsEntries = tracker.hasCollectionReads;
+    _hasCoarseInputs = tracker.isCoarse && tracker.replacedEntries;
+    if (_isActive && !_isClosed) {
+      _connect(tracker);
+    } else {
+      _recordDependencies(tracker);
+      if (tracker.trackReactives) maybeNotifyGraphChange(tracker.reactives);
+    }
+    try {
+      _publishResult(result, readAt);
+    } finally {
+      if (_changedWhileConnecting) {
+        _changedWhileConnecting = false;
+        _onDependencyChanged();
+      }
+    }
+  }
+
+  void _recordFailure() {
+    _hasComputeError = true;
+    _mustRun = true;
+    _isDirty = true;
+    _notifiedDirty = false;
+  }
+
+  void _connectAfterFailure(_DependencyTracker tracker) {
+    if (!_isActive || _isClosed) {
+      // The reader observes what this run read before it failed.
+      _recordDependencies(tracker);
+      return;
+    }
+    // Keep the last successful inputs plus the reads that can repair this
+    // failed branch. A successful pass restores exact tracking.
+    final recovery = LinkedHashSet<LevitReactiveNotifier>.identity()
+      ..addAll(_subscriptions)
+      ..addAll(tracker.dependencies);
+    _reconcileDependencies(recovery);
+    // An invalidated input stays silent until it is read, and the failed run
+    // may not have reached it. Its next change has to reach this value.
+    for (final dep in recovery) {
+      if (dep is LxComputed &&
+          dep._isActive &&
+          dep._isDirty &&
+          !dep._hasComputeError) {
+        try {
+          dep._ensureFresh();
+        } catch (_) {
+          // It announces its own recovery.
         }
       }
-    } finally {
-      // Also release on compute, comparator, notification, or middleware errors.
-      _releaseTracker(tracker);
     }
   }
 
@@ -504,17 +657,13 @@ class LxComputed<T> extends _ComputedBase<T> {
     _changedWhileConnecting = false;
     try {
       if (_staticDeps) _hasStaticGraph = true;
-      if (tracker.matches(_orderedDependencies)) {
-        // Membership is verified by reads, but upstream depth can still change.
-        final deps = _orderedDependencies!;
-        if (deps.length == 1) {
-          _graphDepth = deps.first.graphDepth + 1;
-        } else {
-          _recalculateGraphDepth(deps);
-        }
+      final deps = _orderedDependencies;
+      if (deps != null && _isObservingInputs && tracker.matches(deps)) {
+        _recalculateGraphDepth(deps);
       } else {
+        // Inputs recorded without listeners still have to be observed.
         _reconcileDependencies(
-          tracker.dependencies,
+          tracker.matches(deps) ? deps! : tracker.dependencies,
           reactives: tracker.trackReactives ? tracker.reactives : null,
         );
       }
@@ -524,27 +673,176 @@ class LxComputed<T> extends _ComputedBase<T> {
   }
 
   void _publishResult(T result, int readAt) {
+    final recovered = _hasComputeError;
     _hasComputeError = false;
-    // The computation can release its own last observer. It then holds no
-    // subscriptions and has to run again for the next one.
+    _mustRun = false;
+    // Without listeners, or if the computation released the last one, the next
+    // use has to compare the inputs.
     _isDirty = !_isActive;
     final notify = !_notifiedDirty && !_isRunningAhead;
     _notifiedDirty = false;
     _computedAt = _verifiedAt = readAt;
 
     final version = _version;
-    _setValueInternal(result, notifyListeners: notify);
+    if (_isEqual(_value, result)) {
+      if (identical(result, _value) && !_isImmutable(result)) {
+        // The same object can have changed in place, so what depends on it
+        // has to run again.
+        _touch();
+        if (_isRefreshing && notify && _isActive) _notifyListenersOnly();
+      }
+    } else if (!_isActive) {
+      _value = result;
+      _touch();
+    } else if (LevitReactiveMiddleware._hasSetMiddlewares ||
+        LevitReactiveMiddleware._hasBatchMiddlewares) {
+      _setValueInternal(result, notifyListeners: notify);
+    } else {
+      _value = result;
+      _touch();
+      if (_controller != null) _emitToStream();
+      if (notify) _publishMutation();
+    }
+    // A reader can have handled the error, so even the old result is news.
+    if (recovered && _version == version) _touch();
     if (!_isRunningAhead && _version != version) _aheadValuePending = false;
   }
 
   @pragma('vm:prefer-inline')
+  static bool _isImmutable(Object? value) =>
+      value == null ||
+      value is num ||
+      value is String ||
+      value is bool ||
+      value is Enum;
+
+  /// Brings the value up to date, running the computation only if one of its
+  /// inputs has really changed.
+  @pragma('vm:prefer-inline')
   void _ensureFresh() {
-    if (_isComputing) return;
+    if (_isStale) _refreshStale();
+  }
+
+  /// Whether the inputs have to be compared before the value can be used.
+  @pragma('vm:prefer-inline')
+  bool get _isStale {
+    if (_isComputing) return false;
     if (_isDirty) {
-      _recompute();
-    } else if (_LevitReactiveCore._mayHaveQueuedUpdates &&
-        _verifiedAt < _LevitReactiveCore._sourceClock) {
+      // Without listeners, one comparison serves until the next write.
+      return _isActive ||
+          _mustRun ||
+          _orderedDependencies == null ||
+          _verifiedAt < _LevitReactiveCore._sourceClock;
+    }
+    return _LevitReactiveCore._mayHaveQueuedUpdates &&
+        _verifiedAt < _LevitReactiveCore._sourceClock;
+  }
+
+  static int _nesting = 0;
+
+  // An input that just failed hands its error to the value that reads it
+  // again, instead of failing a second time.
+  static LxComputed<Object?>? _failedInput;
+  static Object _failure = const LxCancelledException();
+  static StackTrace _failureStack = StackTrace.empty;
+
+  void _refreshStale() {
+    if (identical(_failedInput, this)) {
+      Error.throwWithStackTrace(_failure, _failureStack);
+    }
+    if (_nesting >= _maxNesting) {
+      _refreshDeep();
+      return;
+    }
+    _nesting++;
+    try {
+      _refresh();
+    } finally {
+      _nesting--;
+    }
+  }
+
+  @pragma('vm:prefer-inline')
+  void _refresh() {
+    if (!_isDirty) {
       _verifyInputs();
+    } else if (_mustRun || !_isUnchanged()) {
+      _recompute();
+    } else if (_isActive) {
+      _isDirty = false;
+      _notifiedDirty = false;
+    }
+  }
+
+  // Refreshes stale inputs before the values that read them, in the order in
+  // which recursion would. Every value then finds its inputs up to date.
+  @pragma('vm:never-inline')
+  void _refreshDeep() {
+    final path = <LxComputed<Object?>>[this];
+    final positions = <int>[0];
+    while (true) {
+      final current = path.last;
+      final stale = current._nextStaleInput(positions);
+      if (stale != null) {
+        path.add(stale);
+        positions.add(0);
+        continue;
+      }
+      path.removeLast();
+      positions.removeLast();
+      if (path.isEmpty) {
+        current._refresh();
+        return;
+      }
+      try {
+        current._refresh();
+      } catch (error, stack) {
+        _failedInput = current;
+        _failure = error;
+        _failureStack = stack;
+        // The reader fails, or handles the error, before any further input.
+        positions.last = path.last._orderedDependencies!.length;
+      }
+    }
+  }
+
+  LxComputed<Object?>? _nextStaleInput(List<int> positions) {
+    final deps = _orderedDependencies;
+    if (deps == null) return null;
+    for (var i = positions.last; i < deps.length; i++) {
+      // A changed input decides. The next run may not read the others.
+      if (i > 0 && !_mustRun && _changedAfter(deps[i - 1], _computedAt)) break;
+      final dep = deps[i];
+      if (dep is LxComputed && dep._isStale) {
+        positions.last = i + 1;
+        return dep;
+      }
+    }
+    return null;
+  }
+
+  /// Whether the recorded inputs still have the state that led to the value.
+  @pragma('vm:prefer-inline')
+  bool _isUnchanged() {
+    if (_orderedDependencies == null) return false;
+    // Nothing at all was written since the last comparison. An observed value
+    // still has to visit its inputs: one that stays invalidated is silent, so
+    // its next change would not arrive here.
+    final now = _LevitReactiveCore._sourceClock;
+    if (!_isActive && _verifiedAt >= now) return true;
+    if (_hasChangedInput()) return false;
+    _verifiedAt = now;
+    return true;
+  }
+
+  @pragma('vm:never-inline')
+  void _ensureFreshForReader() {
+    try {
+      _ensureFresh();
+    } catch (_) {
+      // A reader that never saw a result needs this value to recover.
+      super.value;
+      rethrow;
     }
   }
 
@@ -579,15 +877,18 @@ class LxComputed<T> extends _ComputedBase<T> {
     if (deps == null) return false;
     for (var i = 0; i < deps.length; i++) {
       final dep = deps[i];
-      if (dep is LxComputed && dep._isActive) {
+      if (dep is LxComputed) {
         try {
           dep._ensureFresh();
-        } catch (_) {
+        } catch (error, stack) {
           // Recomputing reads the failing input again and reports its error.
+          _failedInput = dep;
+          _failure = error;
+          _failureStack = stack;
           return true;
         }
       }
-      if (dep._version > _computedAt) return true;
+      if (_changedAfter(dep, _computedAt)) return true;
     }
     return false;
   }
@@ -596,7 +897,10 @@ class LxComputed<T> extends _ComputedBase<T> {
     final deps = _orderedDependencies;
     if (deps == null) return false;
     for (var i = 0; i < deps.length; i++) {
-      if (deps[i]._version > _computedAt) return true;
+      final dep = deps[i];
+      if (dep._version > _computedAt || (dep is LxComputed && dep._isDirty)) {
+        return true;
+      }
     }
     return false;
   }
@@ -629,159 +933,79 @@ class LxComputed<T> extends _ComputedBase<T> {
         // cached value without recording a cyclic dependency edge.
         return _value;
       }
-      _ensureFresh();
+      if (_isDirty || _LevitReactiveCore._mayHaveQueuedUpdates) {
+        _ensureFreshForReader();
+      }
       return super.value;
     }
 
-    // Pull-only values do not subscribe. Their reader observes the sources
-    // instead, and every reader shares the value while those are unchanged.
-    LevitReactiveObserver? consumer;
-    if (!_isClosed) {
-      consumer = _LevitReactiveCore.proxy;
-      if (consumer == null && _LevitReactiveCore._asyncTrackerDepth > 0) {
-        // After an `await`, the observer is only reachable through the zone.
-        final tracker =
-            Zone.current[_LevitReactiveCore.asyncComputedTrackerZoneKey];
-        if (tracker is LevitReactiveObserver) consumer = tracker;
-      }
-      consumer?.addNotifier(_refreshSignal ??= _RefreshSignal(this));
-      if ((consumer != null
-              ? consumer is! LevitReactiveReadResolver
-              : !_readsEntries) &&
-          !LevitReactiveMiddleware._hasGraphChangeMiddlewares) {
-        return _readPull(consumer);
-      }
-    }
-
-    // Other observers capture reads directly; otherwise only graph
-    // diagnostics need a temporary tracker.
-    if (_capturingCollection ||
-        !LevitReactiveMiddleware._hasGraphChangeMiddlewares) {
-      return _compute();
-    }
-    return _readWithGraphCapture();
+    return _readInactive();
   }
 
-  // Returns the memoized pull-only value, or computes and records a new one.
+  // Without listeners, a value subscribes to nothing. It compares the inputs
+  // of its last run instead, so all readers share one run per change.
   @pragma('vm:never-inline')
-  T _readPull(LevitReactiveObserver? consumer) {
-    if (_pullBypassReads > 0) {
-      _pullBypassReads--;
-      // Reads report to [consumer] directly.
-      return _compute();
+  T _readInactive() {
+    if (_isComputing) return _value;
+
+    LevitReactiveObserver? consumer = _LevitReactiveCore.proxy;
+    if (consumer == null && _LevitReactiveCore._asyncTrackerDepth > 0) {
+      // After an `await`, the observer is only reachable through the zone.
+      final tracker =
+          Zone.current[_LevitReactiveCore.asyncComputedTrackerZoneKey];
+      if (tracker is LevitReactiveObserver) consumer = tracker;
     }
-    if (_hasPullCache) {
-      if (_isPullCacheCurrent()) {
-        _pullMissStreak = 0;
-        if (consumer != null) _forwardReads(_pullDeps!, consumer);
-        return _pullValue as T;
+
+    if (_isClosed) return _computeUnrecorded(consumer);
+    if (consumer == null) {
+      if (LevitReactiveMiddleware._hasGraphChangeMiddlewares) {
+        return _computeUnrecorded(null);
       }
-      _hasPullCache = false;
-      _pullValue = null;
+      if (_bypassReads > 0) {
+        _bypassReads--;
+        return _compute();
+      }
+      if (!_mustRun && _isUnchanged()) {
+        _missStreak = 0;
+        return _value;
+      }
+      if (++_missStreak >= _missLimit) {
+        // One more miss after this run starts the next one.
+        _missStreak = _missLimit - 1;
+        _bypassReads = _bypassLength;
+      }
+      _recompute();
+      return _value;
     }
 
-    if (++_pullMissStreak >= _pullMissLimit) {
-      // One more miss after this run starts the next one.
-      _pullMissStreak = _pullMissLimit - 1;
-      _pullBypassReads = _pullBypassLength;
+    if (consumer is! LevitComputedObserver) {
+      // This observer can't subscribe to the value, so it receives the reads.
+      consumer.addNotifier(_refreshSignal ??= _RefreshSignal(this));
+      return _computeUnrecorded(consumer);
     }
 
-    // Verify reads against the last order so an unchanged graph reuses the
-    // recorded dependency and version lists.
-    final previousDeps = _pullDeps;
-    final tracker = _getTracker()..trackReactives = false;
-    tracker.expect(previousDeps);
-    final previousProxy = _LevitReactiveCore.proxy;
-    _LevitReactiveCore.proxy = tracker;
-    var reusedDeps = false;
     try {
-      final result = _compute();
-      _inheritTrackedSensitivity(tracker, previousDeps);
-      if (tracker.hasCollectionReads && consumer == null) {
-        // Nobody keeps these addresses observed after this read.
-        _clearPullCache();
-      } else if (previousDeps != null && tracker.matches(previousDeps)) {
-        reusedDeps = true;
-        final versions = _pullVersions!;
-        for (var i = 0; i < previousDeps.length; i++) {
-          versions[i] = previousDeps[i]._version;
-        }
-        _pullValue = result;
-        _hasPullCache = true;
-      } else {
-        final deps = tracker.dependencies.toList(growable: false);
-        _pullDeps = deps;
-        _pullVersions = List<int>.generate(
-          deps.length,
-          (i) => deps[i]._version,
-          growable: false,
-        );
-        _pullValue = result;
-        _hasPullCache = true;
-      }
-      return result;
-    } finally {
-      _LevitReactiveCore.proxy = previousProxy;
-      _readsEntries = tracker.hasCollectionReads;
-      // Forward reads, including those before an error, as an uncached
-      // computation would have reported them to the consumer.
-      if (consumer != null) {
-        _forwardReads(
-          reusedDeps ? previousDeps! : tracker.dependencies,
-          consumer,
-        );
-      }
-      _releaseTracker(tracker);
-    }
-  }
-
-  void _forwardReads(
-    Iterable<LevitReactiveNotifier> reads,
-    LevitReactiveObserver consumer,
-  ) {
-    if (consumer is _DependencyTracker) {
-      if (_readsEntries) consumer.hasCollectionReads = true;
-      for (final dep in reads) {
-        consumer._add(dep);
-      }
-    } else {
-      for (final dep in reads) {
+      _ensureFresh();
+    } catch (_) {
+      // Nothing can subscribe to a value that has none. What it read before
+      // the failure, or a refresh, can repair the reader.
+      consumer.addNotifier(_refreshSignal ??= _RefreshSignal(this));
+      for (final dep in _orderedDependencies ?? const []) {
         consumer.addNotifier(dep);
       }
+      rethrow;
     }
+    _reportRead(consumer);
+    return _value;
   }
 
-  bool _isPullCacheCurrent() {
-    final deps = _pullDeps!;
-    final versions = _pullVersions!;
-    for (var i = 0; i < deps.length; i++) {
-      final dep = deps[i];
-      if (dep.isDisposed) return false;
-      // An active computed publishes a new version only after it recomputes;
-      // an inactive computed stops tracking upstream writes.
-      if (dep is LxComputed) {
-        if (!dep._isActive) return false;
-        try {
-          dep._ensureFresh();
-        } catch (_) {
-          // Computing again reads the failing input and reports it to the
-          // consumer, which needs it to recover.
-          return false;
-        }
-      }
-      if (dep._version != versions[i]) return false;
-    }
-    return true;
-  }
+  // Observers capture the reads directly; otherwise only graph diagnostics
+  // need a temporary tracker.
+  T _computeUnrecorded(LevitReactiveObserver? consumer) =>
+      consumer != null || !LevitReactiveMiddleware._hasGraphChangeMiddlewares
+          ? _compute()
+          : _readWithGraphCapture();
 
-  void _clearPullCache() {
-    _hasPullCache = false;
-    _pullValue = null;
-    _pullDeps = null;
-    _pullVersions = null;
-  }
-
-  // Keep optional diagnostic capture out of ordinary computed read sites.
   @pragma('vm:never-inline')
   T _readWithGraphCapture() {
     final tracker = _DependencyTracker()
@@ -800,17 +1024,24 @@ class LxComputed<T> extends _ComputedBase<T> {
 
   /// Invalidates this computed value's cached result.
   ///
-  /// Clears the pull cache and, if active (and not currently computing),
-  /// recomputes immediately—notifying listeners only if the recomputed value
-  /// differs according to [equals].
+  /// The next read computes the value again. If active (and not currently
+  /// computing), it recomputes immediately and notifies listeners if the value
+  /// differs according to [equals], or if the computation returned the same
+  /// object again, because that object can have changed in place. Numbers,
+  /// strings, booleans, enums and `null` can't, and stay silent.
   @override
   void refresh() {
+    _mustRun = true;
     _isDirty = true;
     // Non-reactive inputs changed, so dependents must verify this value again.
     _LevitReactiveCore._sourceClock = ++_LevitReactiveCore._clock;
-    _clearPullCache();
     if (_isActive && !_isComputing) {
-      _ensureFresh();
+      _isRefreshing = true;
+      try {
+        _ensureFresh();
+      } finally {
+        _isRefreshing = false;
+      }
     }
     _refreshSignal?.notify();
   }
@@ -818,7 +1049,6 @@ class LxComputed<T> extends _ComputedBase<T> {
   @override
   FutureOr<void> _closeSyncOrAsync() {
     _refreshSignal?.dispose();
-    _clearPullCache();
     return super._closeSyncOrAsync();
   }
 
@@ -826,7 +1056,7 @@ class LxComputed<T> extends _ComputedBase<T> {
   String toString() {
     if (isSensitive) return 'LxComputed(***)';
     // Reading can discover a sensitive input, so format before checking again.
-    _pullBypassReads = 0;
+    _bypassReads = 0;
     final text = 'LxComputed($value)';
     return isSensitive ? 'LxComputed(***)' : text;
   }
@@ -1050,13 +1280,10 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
       LxSpi.proxy = tracker;
 
       try {
-        future = _ZoneFrame.run(
-          {
-            _LevitReactiveCore.asyncComputedTrackerZoneKey: tracker,
-            LxExecutionContext._zoneKey: context,
-          },
-          _compute,
-        );
+        future = _ZoneFrame.run({
+          _LevitReactiveCore.asyncComputedTrackerZoneKey: tracker,
+          LxExecutionContext._zoneKey: context,
+        }, _compute);
       } catch (e, st) {
         syncError = e;
         syncStack = st;
@@ -1285,6 +1512,10 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
   Iterable<LevitReactiveNotifier> get _subscriptions =>
       _multipleDependencies ?? [if (_soleDependency case final dep?) dep];
 
+  // False while recorded inputs are not subscribed, or if there are none.
+  bool get _isObservingInputs =>
+      _soleDependency != null || _multipleDependencies != null;
+
   bool _isSubscribed(LevitReactiveNotifier dep) =>
       identical(_soleDependency, dep) ||
       (_multipleDependencies?.contains(dep) ?? false);
@@ -1329,11 +1560,14 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
   }
 
   void _inheritTrackedSensitivity(
-      _DependencyTracker tracker, List<LevitReactiveNotifier>? expected) {
+    _DependencyTracker tracker,
+    List<LevitReactiveNotifier>? expected,
+  ) {
     if (!_mayInheritSensitivity) return;
     // Asking a matching tracker for its reads would discard the match.
     _inheritSensitivity(
-        tracker.matches(expected) ? expected! : tracker.dependencies);
+      tracker.matches(expected) ? expected! : tracker.dependencies,
+    );
   }
 
   // Owned snapshot, never a pooled tracker's mutable storage. Null means that
@@ -1346,10 +1580,6 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
 
   /// Cached list of reactives to avoid repeated toList() allocations
   List<LxReactive>? _cachedReactivesList;
-
-  /// Stored dependencies from initial build (to avoid double-run in constructor)
-  List<LevitReactiveNotifier>? _capturedDeps;
-  List<LxReactive>? _capturedReactives;
 
   _ComputedBase(
     Val initialValue, {
@@ -1496,10 +1726,10 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
       for (final dep in newDependencies) {
         _subscribeTo(dep);
       }
-      // The initial capture is already a privately owned list.
-      _orderedDependencies = identical(newDependencies, _capturedDeps)
-          ? _capturedDeps
-          : newDependencies.toList(growable: false);
+      // A recorded capture is already a privately owned list.
+      if (!identical(newDependencies, _orderedDependencies)) {
+        _orderedDependencies = newDependencies.toList(growable: false);
+      }
       if (reactives != null) maybeNotifyGraphChange(reactives);
       return;
     }
@@ -1604,7 +1834,7 @@ final class _RefreshSignal extends LevitReactiveNotifier {
 }
 
 /// Captures all dependencies into a set (for Sync Computed).
-class _DependencyTracker implements LevitReactiveObserver {
+final class _DependencyTracker implements LevitComputedObserver {
   // Small graphs use list storage; larger graphs switch to set semantics.
   static const _listLimit = 8;
   final List<LevitReactiveNotifier> _listDeps = [];
@@ -1619,12 +1849,17 @@ class _DependencyTracker implements LevitReactiveObserver {
       Set.identity(); // Graph reporting for middleware/monitoring.
   bool trackReactives = false;
 
+  /// Whether single collection entries were captured.
   bool hasCollectionReads = false;
+
+  /// Whether to capture a collection in place of its entries.
+  bool isCoarse = false;
+  bool replacedEntries = false;
 
   _DependencyTracker();
 
   void clear() {
-    hasCollectionReads = false;
+    hasCollectionReads = replacedEntries = isCoarse = false;
     // A matching read order never fills the fallback capture containers.
     if (_expected == null) {
       _listDeps.clear();
@@ -1638,8 +1873,10 @@ class _DependencyTracker implements LevitReactiveObserver {
     if (trackReactives) reactives.clear();
   }
 
-  void expect(List<LevitReactiveNotifier>? dependencies,
-      [Set<LevitReactiveNotifier>? subscriptions]) {
+  void expect(
+    List<LevitReactiveNotifier>? dependencies, [
+    Set<LevitReactiveNotifier>? subscriptions,
+  ]) {
     _expected = dependencies;
     _expectedSet = subscriptions;
   }
@@ -1660,6 +1897,19 @@ class _DependencyTracker implements LevitReactiveObserver {
     for (var i = 0; i < _matched; i++) {
       _add(expected[i]);
     }
+  }
+
+  /// Records a read of [dep] if it is the next one in the expected order.
+  @pragma('vm:prefer-inline')
+  bool takeExpected(LevitReactiveNotifier dep) {
+    final expected = _expected;
+    if (expected == null || trackReactives) return false;
+    final matched = _matched;
+    if (matched >= expected.length || !identical(expected[matched], dep)) {
+      return false;
+    }
+    _matched = matched + 1;
+    return true;
   }
 
   // Keep the common ordered read small enough to inline. Repeated or changed
@@ -1727,7 +1977,7 @@ class _DependencyTracker implements LevitReactiveObserver {
 }
 
 /// Immediately subscribes to dependencies (for Async Computed).
-class _AsyncLiveTracker implements LevitReactiveObserver {
+class _AsyncLiveTracker implements LevitComputedObserver {
   final LxAsyncComputed _computed;
   final int _executionId;
   final Set<LxReactive> reactives;

@@ -256,5 +256,6 @@ ValueListenableBuilder<int>(
 ## Design Principles
 
 - **Tree-owned lifecycles:** widget mount/unmount drives scope setup and disposal.
-- **Fine-grained rebuilds:** widgets rebuild only for values read during build.
+- **Fine-grained rebuilds:** widgets rebuild only for values read during build,
+  and for a computed value only when its result changes.
 - **Explicit composition:** sync and async scope/view variants remain distinct.

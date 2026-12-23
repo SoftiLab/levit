@@ -101,7 +101,10 @@ class DashboardPage extends StatelessWidget {
                     margin: const EdgeInsets.all(
                       8,
                     ).copyWith(left: isMobile ? 8 : 0),
-                    child: BenchmarkResultsView(controller: state.controller),
+                    child: BenchmarkResultsView(
+                      controller: state.controller,
+                      showProgress: isMobile,
+                    ),
                   ),
                 ),
               ],

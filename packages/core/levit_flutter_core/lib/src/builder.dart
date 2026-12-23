@@ -6,6 +6,9 @@ part of '../levit_flutter_core.dart';
 /// avoiding the overhead of proxy-tracking in [LWatch]. Bridges the nearest
 /// [LScope] synchronously during [builder].
 ///
+/// If [x] is an [LxComputed], [builder] runs again only when the result changes,
+/// with the same rules as for [LWatch].
+///
 /// **[x] is borrowed:** [LBuilder] observes it but never closes it. Create it
 /// in an owner (a controller, a store, [LStateBuilder], or a [State] with
 /// [LevitStateMixin]), never inline: `LBuilder(false.lx, ...)` creates a new
@@ -39,7 +42,10 @@ class LBuilder<T> extends Widget {
 }
 
 class _LBuilderElement<T> extends ComponentElement
-    with _LReactiveElementMixin<LBuilder<T>> {
+    with
+        _LReactiveElementMixin<LBuilder<T>>,
+        _UnchangedResultSkip,
+        _SingleResultMixin<LBuilder<T>> {
   _LBuilderElement(super.widget);
 
   @override
@@ -55,6 +61,7 @@ class _LBuilderElement<T> extends ComponentElement
     if (!identical(newWidget.x, oldWidget.x)) {
       _swapListener(oldWidget.x, newWidget.x);
     }
+    _checksResults = false;
     rebuild(force: true);
   }
 
@@ -63,11 +70,11 @@ class _LBuilderElement<T> extends ComponentElement
     final w = widget as LBuilder<T>;
     final scope = _resolveNearestScope();
     if (scope == null || identical(scope, Ls.currentScope)) {
-      return w.builder(w.x.value);
+      return _buildUnlessUnchanged(w.x, () => w.builder(w.x.value));
     }
     final previous = LsSpi.enterSyncScope(scope);
     try {
-      return w.builder(w.x.value);
+      return _buildUnlessUnchanged(w.x, () => w.builder(w.x.value));
     } finally {
       LsSpi.exitSyncScope(previous);
     }
@@ -257,7 +264,10 @@ class LStatusBuilder<T> extends Widget {
 }
 
 class _LStatusBuilderElement<T> extends ComponentElement
-    with _LReactiveElementMixin<LStatusBuilder<T>> {
+    with
+        _LReactiveElementMixin<LStatusBuilder<T>>,
+        _UnchangedResultSkip,
+        _SingleResultMixin<LStatusBuilder<T>> {
   _LStatusBuilderElement(super.widget);
 
   @override
@@ -273,6 +283,7 @@ class _LStatusBuilderElement<T> extends ComponentElement
     if (!identical(newWidget.x, oldWidget.x)) {
       _swapListener(oldWidget.x, newWidget.x);
     }
+    _checksResults = false;
     rebuild(force: true);
   }
 
@@ -281,11 +292,11 @@ class _LStatusBuilderElement<T> extends ComponentElement
     final w = widget as LStatusBuilder<T>;
     final scope = _resolveNearestScope();
     if (scope == null || identical(scope, Ls.currentScope)) {
-      return _buildStatus(w);
+      return _buildUnlessUnchanged(w.x, () => _buildStatus(w));
     }
     final previous = LsSpi.enterSyncScope(scope);
     try {
-      return _buildStatus(w);
+      return _buildUnlessUnchanged(w.x, () => _buildStatus(w));
     } finally {
       LsSpi.exitSyncScope(previous);
     }
@@ -390,5 +401,47 @@ mixin _LReactiveElementMixin<W extends Widget> on ComponentElement {
       id: _monitorViewId,
       data: {'kind': 'view', 'runtimeType': widget.runtimeType.toString()},
     );
+  }
+}
+
+/// Applies [_UnchangedResultSkip] to an element that observes one source.
+mixin _SingleResultMixin<W extends Widget>
+    on _LReactiveElementMixin<W>, _UnchangedResultSkip {
+  // The computed result that the last build showed.
+  int? _shownResult;
+
+  /// Runs [build] unless [reactive] is a computed value that was invalidated
+  /// without getting another result.
+  Widget _buildUnlessUnchanged(
+    LxReadable<dynamic> reactive,
+    Widget Function() build,
+  ) {
+    final previous = _takeResultCheck();
+    if (reactive is! LxComputed) {
+      _shownResult = null;
+      _builtWithResults = null;
+      return build();
+    }
+    if (previous != null) {
+      try {
+        if (!LxSpi.hasChangedSince(reactive, _shownResult!)) return previous;
+      } catch (_) {
+        // The build reads the value again and reports its error.
+      }
+    }
+    _shownResult = null;
+    _builtWithResults = null;
+    final built = build();
+    _shownResult = LxSpi.resultVersion(reactive);
+    return _builtWithResults = built;
+  }
+
+  @override
+  void onNotify() {
+    if (_shownResult != null) {
+      _scheduleResultCheck();
+    } else {
+      super.onNotify();
+    }
   }
 }

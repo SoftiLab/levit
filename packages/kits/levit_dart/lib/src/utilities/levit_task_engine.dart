@@ -869,10 +869,12 @@ class LevitTaskEngine
         return;
       }
       if (cachedResult != null) {
-        try {
-          execution.callback(() => config.onSuccess?.call(cachedResult.result));
-        } catch (_) {
-          // Result observers do not alter cached application work.
+        if (config.onSuccess case final onSuccess?) {
+          try {
+            execution.callback(() => onSuccess(cachedResult.result));
+          } catch (_) {
+            // Result observers do not alter cached application work.
+          }
         }
         _completeValue(
           execution,
@@ -884,10 +886,12 @@ class LevitTaskEngine
         return;
       }
 
-      try {
-        execution.callback(() => config.onStart?.call());
-      } catch (_) {
-        // Start observers must not fail or strand task execution.
+      if (config.onStart case final onStart?) {
+        try {
+          execution.callback(onStart);
+        } catch (_) {
+          // Start observers must not fail or strand task execution.
+        }
       }
       if (execution.cancellation.isCancelled) {
         _completeCancelled(
@@ -970,10 +974,12 @@ class LevitTaskEngine
             );
             return;
           }
-          try {
-            execution.callback(() => config.onSuccess?.call(result));
-          } catch (_) {
-            // Result observers do not alter successful application work.
+          if (config.onSuccess case final onSuccess?) {
+            try {
+              execution.callback(() => onSuccess(result));
+            } catch (_) {
+              // Result observers do not alter successful application work.
+            }
           }
           _completeValue(
             execution,
@@ -1085,10 +1091,12 @@ class LevitTaskEngine
       return;
     }
     execution.progress = value;
-    try {
-      execution.callback(() => execution.config.onProgress?.call(value));
-    } catch (_) {
-      // Progress observers are instrumentation and must remain isolated.
+    if (execution.config.onProgress case final onProgress?) {
+      try {
+        execution.callback(() => onProgress(value));
+      } catch (_) {
+        // Progress observers are instrumentation and must remain isolated.
+      }
     }
     _emitTaskEvent(
       _eventFor(

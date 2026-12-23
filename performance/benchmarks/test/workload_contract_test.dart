@@ -247,7 +247,7 @@ void main() {
       final raw = jsonDecode(
         BenchmarkReporter.generateJsonReport(results: results),
       );
-      expect(raw['methodologyVersion'], 3);
+      expect(raw['methodologyVersion'], 4);
       expect(raw['results'][0]['samplesMicros'], [7000, 9000]);
       expect(raw['results'][0]['frameTimings'], result.frameTimings);
       expect(raw['results'][0]['statusAssessment'], result.statusAssessment);

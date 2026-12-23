@@ -11,6 +11,11 @@ for migration notes.
 - An error thrown by an observer when an `LxFuture` or `LxAsyncComputed`
   completes goes to the current `Zone` right away instead of surfacing from
   `close()`.
+- A computed value keeps its result while nobody observes it, and observing it
+  again doesn't run it unless its inputs changed. Make everything that it reads
+  reactive, or call `refresh()`.
+- `LxComputed.refresh()` notifies listeners if the computation returns the same
+  mutable object again.
 - `LxStream` reports a failed subscription, such as a second listen on a
   single-subscription stream, as an `LxError` instead of throwing.
 - Computed values that read a sensitive source, and streams derived from one,
@@ -27,6 +32,9 @@ for migration notes.
   precedence over `showWaiting`, deprecated for removal in 0.5.0.
 - Add the SPI marker `LevitReactiveErrorObserver` for tools that record listener
   errors without handling them, and `LxSpi` hooks for triggered work and zones.
+- Add the SPI marker `LevitComputedObserver`, `LxSpi.resultVersion`
+  and `LxSpi.hasChangedSince`. Widgets use them to skip a rebuild when a
+  computed result stays the same.
 
 ### Fixed
 
@@ -41,11 +49,27 @@ for migration notes.
   and don't let an abandoned run hold back the run of a new observer.
 - Invalidate consumers when an inactive computed value is refreshed, and let a
   failed eager computed value recover when an input it read changes.
+- Let a computed value that reads a failing computed value for the first time
+  recover together with it.
+- Return the current result when a batch repairs the failed input of a computed
+  value and reads that value before it ends.
+- Support chains of computed values of any depth. They used to overflow the
+  stack at about 20,000 levels in debug mode and 40,000 in release mode.
 - Keep a worker running after its callback, error handler or statistics
   listener throws.
 - Keep the entries when a reactive map is assigned a view of itself.
 - Preserve normal notification order and coalescing for writes inside
   listeners while an unrelated `batchAsync` is open.
+
+### Performance
+
+- A computed value without listeners runs again only if one of its inputs has
+  another result, also through chains of computed values.
+- Reopening a screen reuses computed results whose inputs didn't change,
+  including those of values that read list lengths, items or map keys.
+- Writes, batches and updates of many observers do less work.
+- Every computed value in a chain now checks its own inputs. A chain of trivial
+  computed values takes a few dozen nanoseconds longer per value than in 0.3.0.
 
 ## 0.3.0
 

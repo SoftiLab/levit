@@ -653,6 +653,16 @@ profiling shows a specific hotspot:
   to defer notifications across awaits. While it is open, other writes in
   the same isolate check their async context and keep their normal delivery
   order. Values remain shared and errors do not roll back writes.
+- **Widget rebuilding although what it shows stays the same?** Read an
+  `LxComputed` instead of its source. `LWatch(() => ItemTile(selected: isSelected.value))` with
+  `isSelected = lxComputed(() => selectedId.value == id)` rebuilds only when the
+  answer changes. For a value that only one widget needs, use
+  `LSelectorBuilder`.
+- **Expensive filter or sort running too often?** Derive its input first. A
+  computed value runs only if one of its inputs has another result, so with
+  `query = lxComputed(() => search().trim().toLowerCase())` a search that reads
+  `query` stays idle when only the case or spacing changes. Its result also
+  survives closing and reopening a screen, as long as its controller lives.
 - **Large map or list rebuilding too many rows?** Observe a single item with
   `map.entry(key)` or `list.entry(index)` so row #42 rebuilds only when item #42
   changes.

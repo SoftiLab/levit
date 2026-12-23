@@ -154,14 +154,15 @@ class _AutoLinkScope {
       final state = _CaptureState(key);
       try {
         // `onInit` may return `Future` despite the static `void` signature.
+        final zoneValues = {_captureKey: captured, _captureStateKey: state};
         final dynamic result = LxSpi.runWithOwner(
           key,
-          () => runZoned(
-            () => instance is LevitController
-                ? instance._runInitialization(() => (onInit as dynamic)())
-                : (onInit as dynamic)(),
-            zoneValues: {_captureKey: captured, _captureStateKey: state},
-          ),
+          () => instance is LevitController
+              ? instance._runInitialization(
+                  () => (onInit as dynamic)(),
+                  zoneValues: zoneValues,
+                )
+              : runZoned(() => (onInit as dynamic)(), zoneValues: zoneValues),
         );
 
         if (result is Future) {

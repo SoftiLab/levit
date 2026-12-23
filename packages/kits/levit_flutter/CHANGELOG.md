@@ -16,6 +16,8 @@ for migration notes.
   closed after 5 seconds.
 - `LWatch` can run its builder up to four times in one build. Keep builders free
   of side effects.
+- `LWatch`, `LBuilder` and `LStatusBuilder` no longer rebuild when an
+  `LxComputed` runs again and its result stays equal.
 - Default error widgets show a generic message instead of the exception text.
 - Submitting a task from the body of a running task on the same engine throws
   `StateError`. Coordinate work from a group body. Task callbacks, listeners and
@@ -38,6 +40,9 @@ for migration notes.
 - Directly registered reactives close when their registration is removed.
 - A failed `LevitAsyncStore` builds again on the next lookup.
 - Values derived from sensitive sources are sensitive too.
+- A computed value keeps its result while nobody observes it, and observing it
+  again doesn't run it unless its inputs changed. Make everything that it reads
+  reactive, or call `refresh()`.
 
 ### Added
 

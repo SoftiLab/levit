@@ -98,6 +98,19 @@ task rules are stricter. Read the sections for the features you use.
   value that fails at once now shows its error instead of staying on
   `LxWaiting`. A builder that throws stays subscribed to what it read, so a
   later valid value repairs the widget. Keep builders free of side effects.
+- Expect fewer rebuilds. `LWatch`, `LBuilder` and `LStatusBuilder` skip their
+  builder when an `LxComputed` runs again and its result is equal to the one on
+  screen. Check builders that also show something else, such as a plain field
+  or `DateTime.now()`, and make that value reactive. Check results that compare
+  equal although their contents differ, such as a class whose `==` only looks
+  at an ID, and pass `equals:` to the computed value. Returning the same
+  mutable list again still rebuilds.
+- Check computed values that read something non-reactive, such as a plain field
+  or `DateTime.now()`. An `LxComputed` keeps its result while nobody observes it,
+  so reopening a screen no longer runs it again unless one of its inputs changed.
+  Make that state reactive, or call `refresh()`.
+- Expect `LxComputed.refresh()` to notify listeners when the computation returns
+  the same mutable object again, because its contents can have changed.
 - Stop editing closed collections. Operations that must produce a removed
   element or an updated map value now throw `StateError`.
 

@@ -83,6 +83,8 @@ void onInit() {
 ## Flutter Widgets
 
 - `LWatch` tracks sources by identity. Keep wrappers in stable owner fields such as `late final count = lxStream(() => repo.counts);`.
+- `LWatch` / `LBuilder` / `LStatusBuilder` rebuild for an `LxComputed` only when its result changes (`==` or `equals:`). A returned object that is identical but mutable counts as changed.
+- A computed value keeps its result while nobody observes it. Read only reactive state in it, or call `refresh()`.
 - `LView` / `LScopedView` have `autoWatch: true` by default — read reactives directly in `buildView`/`builder`; do not wrap the entire return tree in `LWatch`.
 - `LBuilder` / `LSelectorBuilder` / `LStatusBuilder` — observe explicit `LxReadable<T>`.
 - Use `LStateBuilder` for inline local state or `LevitStateMixin` after ticker mixins on an ordinary `State`. Own new fields with `late final x = own(0.lx)`. Leave borrowed fields such as `widget.controller.count` with their original owner.

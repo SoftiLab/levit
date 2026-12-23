@@ -1,7 +1,7 @@
 /// Service Provider Interface (SPI) for cross-package integrations with `levit_reactive`.
 ///
 /// Exposes [LxSpi], [LxBase], [LxAsyncResource], [LevitReactiveNotifier],
-/// [LevitReactiveObserver], [LevitReactiveReadResolver],
+/// [LevitReactiveObserver], [LevitComputedObserver], [LevitReactiveReadResolver],
 /// [LevitReactiveMetadataObserver], [LevitReactiveErrorObserver], and
 /// [LxListenerContext] for higher Levit
 /// layers (`levit_dart_core`, `levit_flutter_core`, `levit_monitor`) and
@@ -12,6 +12,7 @@ library;
 
 export 'src/reactive_library.dart'
     show
+        LevitComputedObserver,
         LevitReactiveErrorObserver,
         LevitReactiveMetadataObserver,
         LevitReactiveNotifier,

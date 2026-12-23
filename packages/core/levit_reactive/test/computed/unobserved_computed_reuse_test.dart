@@ -172,7 +172,8 @@ void main() {
       expect(runs, 2);
     });
 
-    test('collection entry reads recompute on each read', () {
+    test('collection entry reads recompute after the collection changed',
+        () async {
       final items = [1, 2, 3].lx;
       var runs = 0;
       final count = LxComputed(() {
@@ -182,10 +183,14 @@ void main() {
 
       expect(count.value, 3);
       expect(count.value, 3);
-      expect(runs, 3);
+      expect(runs, 1);
 
       items.add(4);
       expect(count.value, 4);
+      expect(count.value, 4);
+      expect(runs, 2);
+      await null;
+      expect(items.observedChannelCount, 0);
     });
 
     test('report an observed dependency error and recover after it clears', () {

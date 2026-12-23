@@ -65,10 +65,10 @@ dependencies.
   `staticDeps: true` only when every evaluation reads the exact same reactive
   inputs; inactive/closed computations release subscriptions and reconnect when
   observation resumes.
-- **Reuse without listeners:** A computed value that nobody listens to runs once
-  per change when other computed values or observers read it, however often they
-  do. Reading collection entries outside a computed value or observer computes
-  each time.
+- **Reuse of results:** A computed value runs again only if one of its inputs has
+  another result, with or without listeners. Observing it again after a while
+  reuses its result too. It can't notice changes of plain fields or of
+  `DateTime.now()`: make them reactive, or call `refresh()`.
 - **Context-local batching:** `Lx.batch` coalesces synchronous notifications;
   `Lx.batchAsync` defers notifications within the current async context without
   rolling back writes on error. A pending batch in another context preserves

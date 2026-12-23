@@ -49,4 +49,33 @@ void main() {
       await Levit.reset(force: true);
     },
   );
+
+  testWidgets('narrow layout shows run progress outside the drawer', (
+    tester,
+  ) async {
+    Levit.enableAutoLinking();
+    await tester.binding.setSurfaceSize(const Size(400, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    late AppBenchmarkController controller;
+    await tester.pumpWidget(
+      BenchmarkApp(onControllerReady: (value) => controller = value),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Run All Benchmarks'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    controller.isRunning.value = true;
+    controller.currentStatus.value = 'Running a workload...';
+    controller.progress.value = 0.5;
+    await tester.pump();
+    expect(find.text('Running a workload...'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      0.5,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await Levit.reset(force: true);
+  });
 }

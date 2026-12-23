@@ -96,17 +96,10 @@ void main() {
     expect(closed, ['slow']);
   });
 
-  test('only a limit set on a scope adds timers to the current zone', () async {
+  Future<List<Duration>> timersDuring(Future<void> Function() body) async {
     final timers = <Duration>[];
     await runZoned(
-      () async {
-        for (final explicit in [false, true]) {
-          final owner = LevitScope.root('owner');
-          if (explicit) owner.drainTimeout = const Duration(minutes: 1);
-          owner.put(() => _Closing('resource', closed, Future.value()));
-          await owner.dispose();
-        }
-      },
+      body,
       zoneSpecification: ZoneSpecification(
         createTimer: (self, parent, zone, duration, callback) {
           timers.add(duration);
@@ -114,8 +107,38 @@ void main() {
         },
       ),
     );
+    return timers;
+  }
+
+  test('only a limit set on a scope adds timers to the current zone', () async {
+    final timers = await timersDuring(() async {
+      for (final explicit in [false, true]) {
+        final gate = Completer<void>();
+        final owner = LevitScope.root('owner');
+        if (explicit) owner.drainTimeout = const Duration(minutes: 1);
+        owner.put(() => _Closing('resource', closed, gate.future));
+        final disposal = owner.dispose();
+        for (var i = 0; i < 20; i++) {
+          await null;
+        }
+        gate.complete();
+        await disposal;
+      }
+    });
 
     expect(timers, [const Duration(minutes: 1)]);
+  });
+
+  test('a resource that closes without waiting needs no timer', () async {
+    final timers = await timersDuring(() async {
+      final owner = LevitScope.root('owner')
+        ..drainTimeout = const Duration(minutes: 1)
+        ..put(() => _Closing('resource', closed, Future.value()));
+      await owner.dispose();
+    });
+
+    expect(closed, ['resource']);
+    expect(timers, isEmpty);
   });
 
   test('a late failure of abandoned cleanup is not reported twice', () async {

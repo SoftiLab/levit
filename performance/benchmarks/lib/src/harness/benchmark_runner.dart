@@ -13,6 +13,11 @@ class BenchmarkRunner {
   static const int defaultIterations = 50;
   static const int defaultWarmupIterations = 5;
 
+  /// Lets the dashboard paint its status before a synchronous workload blocks
+  /// the UI isolate. This is a delay because an occluded window has no frames.
+  static const _statusPaintDelay = Duration(milliseconds: 50);
+  static const _logicSampleGap = Duration(milliseconds: 10);
+
   /// Runs a specific benchmark for a specific framework.
   /// Measures each iteration in the runner to keep timing consistent.
   Future<BenchmarkResult> runBenchmark(
@@ -31,6 +36,7 @@ class BenchmarkRunner {
 
     try {
       print('Running ${benchmark.name} for ${framework.label}...');
+      await Future.delayed(_statusPaintDelay);
       await impl.setup();
 
       if (benchmark.isUI) {
@@ -75,6 +81,7 @@ class BenchmarkRunner {
         for (int i = 0; i < warmupIterations; i++) {
           await impl.run();
           await impl.verify();
+          await Future.delayed(_logicSampleGap);
         }
 
         for (int i = 0; i < iterations; i++) {
@@ -83,7 +90,7 @@ class BenchmarkRunner {
           stopwatch.stop();
           await impl.verify();
           samples.add(stopwatch.elapsedMicroseconds);
-          await Future.delayed(const Duration(milliseconds: 10));
+          await Future.delayed(_logicSampleGap);
         }
       }
     } catch (e, stack) {

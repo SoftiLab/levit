@@ -36,6 +36,7 @@ library;
 
 export 'src/reactive_library.dart'
     hide
+        LevitComputedObserver,
         LevitReactiveErrorObserver,
         LevitReactiveMetadataObserver,
         LevitReactiveNotifier,

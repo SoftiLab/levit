@@ -20,6 +20,9 @@ for migration notes.
   closes the rest. Change the limit with `scope.drainTimeout`.
 - `LWatch` can run its builder up to four times in one build when subscribing to
   a source changes its value. Keep builders free of side effects.
+- `LWatch`, `LBuilder` and `LStatusBuilder` no longer rebuild when an
+  `LxComputed` runs again and its result stays equal. The builder must not rely
+  on that rebuild to show anything else.
 - Default error widgets show a generic message instead of the exception text.
   Pass an error builder for localized or detailed messages.
 
@@ -31,6 +34,9 @@ for migration notes.
 
 ### Fixed
 
+- Skip the builder of `LWatch`, `LBuilder` and `LStatusBuilder` while every
+  computed value it shows keeps its result. Moving the selection in a list of
+  1,000 rows used to rebuild all of them, and now rebuilds two.
 - Show the error of a stream or async computed value that fails as soon as
   `LWatch` subscribes to it. It used to stay on `LxWaiting`.
 - Keep `LWatch` subscribed when its builder throws, so that a later valid value
@@ -41,6 +47,11 @@ for migration notes.
   a source with an equal one switches the subscription.
 - Re-evaluate a stable `LSelectorBuilder` selector when it moves to another
   scope.
+
+### Performance
+
+- `LWatch` mounts faster when its builder reads several sources, up to eight.
+- Reopening a screen reuses computed results whose inputs didn't change.
 
 Requires `levit_dart_core` at `^0.4.0`.
 

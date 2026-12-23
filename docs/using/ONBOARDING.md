@@ -163,6 +163,11 @@ LScopedView.put(
 );
 ```
 
+A widget that reads only computed values rebuilds when one of their results
+changes, not whenever a source does. `LWatch(() => Text('${isFull()}'))` with
+`isFull = lxComputed(() => count() >= 10)` builds once more at 10, not on each
+increment.
+
 Keep stream wrappers on their owner with a field such as
 `late final count = lxStream(() => repository.counts);`. Each new wrapper
 returned by a getter creates a new observation. Treat names as diagnostic

@@ -12,7 +12,7 @@ localized messages in custom builders.
 - **Narrow observation**:
   - `map.entry(key)` / `list.entry(index)` borrow a single address without rebuilding on unrelated mutations (note: list entry tracks position, not item identity).
   - `.asReadable` exposes `LxReadable<T>` (observation-only without setters or disposal) on any `LxBase<T>` reactive (`LxVar`, `LxList`, `LxMap`, `LxSet`, `LxComputed`, etc.).
-- **`LxComputed<T>`**: Synchronous derived state with automatic dependency tracking.
+- **`LxComputed<T>`**: Synchronous derived state with automatic dependency tracking. It runs again only if one of its inputs has another result, and keeps its result while unobserved, so split off cheap normalization (`lxComputed(() => search().trim())`) in front of expensive work. Read only reactive state in it, or call `refresh()`.
 - **`LxComputed.async<T>`**: Async derived state producing `LxStatus<T>`. Supports `LxAsyncConcurrency.exhaustLatest` (one running + one coalesced trailing run).
 - In 0.4.0, use `emitWaitingOnRecompute: true` on `lxAsyncComputed` to enter `LxWaiting` again while retaining the previous value. First activation always waits. Custom overrides must accept `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting` while the old name is deprecated through 0.4.x.
 - **`LxStream<T>`**: Reactive stream wrapper (`LxStream.defer` + `restartDeferred` + `completionPolicy: retain` preserves and rebinds completed or reconnectable sources).
@@ -62,6 +62,7 @@ LayoutBuilder(
 
   Test it by changing only the reactive source, then pumping once.
 - **`LBuilder` / `LSelectorBuilder`**: Explicit or selector-based rebuild boundaries.
+- `LWatch`, `LBuilder` and `LStatusBuilder` skip their builder when an `LxComputed` runs again with an equal result. Derive what a row shows (`lxComputed(() => selectedId() == id)`) so that only affected rows rebuild. Don't rely on such a rebuild to show plain fields.
 - **`LStateBuilder` / `LevitStateMixin`** support local state without a scope or controller. `LStateBuilder` runs `create` once per mount and closes local reactives on unmount. Explicitly owned lazy fields stay open. Use `dispose:` for other resources. Cleanup futures report errors through `FlutterError` without delaying unmount. Apply `LevitStateMixin` after ticker mixins to use `own(...)` and `lx*` on an ordinary `State`.
 - **`LStatusBuilder<T>`**: Renders `LxStatus<T>` (`LxIdle`, `LxWaiting`, `LxSuccess`, `LxError`):
 
