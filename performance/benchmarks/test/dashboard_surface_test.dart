@@ -50,6 +50,32 @@ void main() {
     },
   );
 
+  testWidgets('settings drawer opens once on a narrow layout', (tester) async {
+    Levit.enableAutoLinking();
+    await tester.binding.setSurfaceSize(const Size(1200, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const BenchmarkApp());
+    await tester.pumpAndSettle();
+    bool drawerOpen() =>
+        tester.state<ScaffoldState>(find.byType(Scaffold)).isEndDrawerOpen;
+    expect(drawerOpen(), isFalse);
+
+    await tester.binding.setSurfaceSize(const Size(400, 1000));
+    await tester.pumpAndSettle();
+    expect(drawerOpen(), isTrue);
+
+    Navigator.of(tester.element(find.text('Run All Benchmarks'))).pop();
+    await tester.pumpAndSettle();
+    await tester.binding.setSurfaceSize(const Size(1200, 1000));
+    await tester.pumpAndSettle();
+    await tester.binding.setSurfaceSize(const Size(400, 1000));
+    await tester.pumpAndSettle();
+    expect(drawerOpen(), isFalse);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await Levit.reset(force: true);
+  });
+
   testWidgets('narrow layout shows run progress outside the drawer', (
     tester,
   ) async {
@@ -60,6 +86,8 @@ void main() {
     await tester.pumpWidget(
       BenchmarkApp(onControllerReady: (value) => controller = value),
     );
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.text('Run All Benchmarks'))).pop();
     await tester.pumpAndSettle();
     expect(find.text('Run All Benchmarks'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);

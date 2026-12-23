@@ -35,6 +35,8 @@ for migration notes.
 - Add the SPI marker `LevitComputedObserver`, `LxSpi.resultVersion`
   and `LxSpi.hasChangedSince`. Widgets use them to skip a rebuild when a
   computed result stays the same.
+- Add the SPI hooks `LxSpi.addReader` and `LxSpi.removeReader` for listeners
+  that read a computed value again when they are notified.
 
 ### Fixed
 
@@ -51,6 +53,9 @@ for migration notes.
   failed eager computed value recover when an input it read changes.
 - Let a computed value that reads a failing computed value for the first time
   recover together with it.
+- Report the failure of an eager computed value, such as one from
+  `select(...)`, to the computed values that read it, even if a plain listener
+  or a stream subscriber observes it too. They used to keep the old result.
 - Return the current result when a batch repairs the failed input of a computed
   value and reads that value before it ends.
 - Support chains of computed values of any depth. They used to overflow the

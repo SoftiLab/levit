@@ -56,7 +56,9 @@ Future<void> main() async {
 Calling `refresh()` also invalidates consumers of an inactive computed.
 After a dynamic eager computation fails, changing an input read in the
 failed branch can trigger recovery. The next successful run drops unused
-dependencies.
+dependencies. Computed values and widgets that read a failing eager value, such
+as one from `select(...)`, get its error when they read it. If a plain listener
+or a stream subscriber observes it, the write throws the error as well.
 - **Read vs. write:** `count()` and `count.value` read; assign with
   `count.value = next` (including for nullable values).
 - **Dynamic tracking by default:** `LxComputed` tracks dependencies dynamically

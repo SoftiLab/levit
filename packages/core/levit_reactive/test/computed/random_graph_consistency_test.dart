@@ -24,6 +24,7 @@ class _Graph {
   // Not reactive, so only a refresh makes a change visible.
   int plain = 0;
   final nodes = <LxComputed<int>>[];
+  final eager = <int>{};
   final expected = <int Function()>[];
   final seen = <int, Object>{};
   final listeners = <int, void Function()>{};
@@ -68,8 +69,12 @@ class _Graph {
           8 => scores['a'] ?? -1,
           _ => scores.length,
         };
-    nodes.add(LxComputed(() => compute((input) =>
-        input < _inputs ? readInput(input) : nodes[input - _inputs].value)));
+    final isEager = random.nextInt(4) == 0;
+    if (isEager) eager.add(index);
+    nodes.add(LxComputed(
+        () => compute((input) =>
+            input < _inputs ? readInput(input) : nodes[input - _inputs].value),
+        eager: isEager));
     expected.add(() => compute((input) =>
         input < _inputs ? readInput(input) : expected[input - _inputs]()));
   }
@@ -116,7 +121,8 @@ class _Graph {
           write();
         });
       case 5 || 6:
-        if (listeners.containsKey(node)) return;
+        // The write reports a failure of these, not the listener.
+        if (listeners.containsKey(node) || eager.contains(node)) return;
         void listener() => seen[node] = actualOf(node);
         listeners[node] = listener;
         _attempt(() {

@@ -573,7 +573,9 @@ abstract class LevitReactiveObserver {
 /// instead, and so can't tell whether a change of a source changed the result.
 /// An observer with this marker receives the computed value, and has to add a
 /// listener to it right after the read. If the computation fails, the observer
-/// receives the sources that it read before the failure.
+/// receives the sources that it read before the failure. An observer that
+/// reads the value again when notified adds its listener with
+/// [LxSpi.addReader].
 ///
 /// {@category SPI}
 abstract interface class LevitComputedObserver
@@ -951,6 +953,9 @@ class LevitReactiveNotifier {
 
   /// Whether the notifier is disposed.
   bool get isDisposed => _disposed;
+
+  int get _listenerCount =>
+      _setListeners?.length ?? (_singleListener == null ? 0 : 1);
 
   /// Whether there are active listeners.
   bool get hasListener {

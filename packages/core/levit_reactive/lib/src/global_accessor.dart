@@ -185,6 +185,26 @@ abstract final class LxSpi {
     return computed._version != version;
   }
 
+  /// Internal, unstable variant of [LxComputed.addListener] for a [listener]
+  /// that makes its owner read [computed] again.
+  ///
+  /// The read reports the error of a failed eager computation, so a failure
+  /// notifies the listeners. Without a reader it doesn't. If anything other
+  /// than readers observes [computed], the error reaches the write as well.
+  /// Remove the listener with [removeReader].
+  static void addReader(
+    LxComputed<Object?> computed,
+    void Function() listener,
+  ) =>
+      computed._addReader(listener);
+
+  /// Removes a [listener] added with [addReader].
+  static void removeReader(
+    LxComputed<Object?> computed,
+    void Function() listener,
+  ) =>
+      computed._removeReader(listener);
+
   /// Internal, unstable hook for indexed maps owned by higher Levit layers.
   ///
   /// Wraps [backing] by reference, initially unnamed and non-sensitive.

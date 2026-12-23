@@ -1,10 +1,10 @@
 # Benchmark Results
-Date: 2026-12-23 00:10:18.091073
+Date: 2026-12-23 07:22:40.471578
 
 ## Environment
 | Key | Value |
 |---|---|
-| Source Revision | sha256:1d404965bfbacf0fd75e8a8f9878fddd273f752b8ac48165e532f19f2afa10a5 |
+| Source Revision | sha256:0ec663a403e82ec860177660119ab24db3acf4929f8444f0c5e0cefa65830fb5 |
 | Display Refresh Rate (Hz) | unrecorded |
 | Execution Context | flutter_test_report |
 | Build Mode | debug |
@@ -22,150 +22,150 @@ Date: 2026-12-23 00:10:18.091073
 
 ## Rapid State Mutation
 Measurement: Completed logic work (wall time)  
-Methodology: 3 (not comparable with earlier app results)
+Methodology: 4 (not comparable with earlier app results)
 Classification: Comparative
 | Implementation | Median (µs) | p95 (µs) | Mean (µs) | Min-Max (µs) | StdDev (µs) | Samples | Status |
 |---|---|---|---|---|---|---|---|
-| Vanilla | 470 | 611 | 496.5 | 443-733 | 59.7 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Levit | 543 | 670 | 563.6 | 522-843 | 57.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| GetX | 770 | 813 | 773.4 | 739-909 | 22.4 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| BLoC | 79348 | 87546 | 80810.4 | 73017-148227 | 9328.7 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Riverpod | 109962 | 124878 | 111856.7 | 103358-150673 | 7371.6 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Vanilla | 497 | 655 | 523.3 | 441-761 | 73.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Levit | 570 | 724 | 587.0 | 524-755 | 57.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| GetX | 796 | 858 | 796.7 | 737-928 | 40.9 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| BLoC | 80671 | 85623 | 80997.3 | 75912-87449 | 3389.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Riverpod | 108999 | 114213 | 109449.4 | 105294-123140 | 2907.7 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
 
 ## Diamond Graph (Observed Updates)
 Measurement: Completed logic work (wall time)  
-Methodology: 3 (not comparable with earlier app results)
+Methodology: 4 (not comparable with earlier app results)
 Classification: Approximate  
 Note: Consumes the final diamond result after every root write. Intermediate notification counts can differ.
 | Implementation | Median (µs) | p95 (µs) | Mean (µs) | Min-Max (µs) | StdDev (µs) | Samples | Status |
 |---|---|---|---|---|---|---|---|
-| Vanilla | 52 | 71 | 58.7 | 49-316 | 31.6 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Levit | 138 | 173 | 170.3 | 135-2854 | 269.9 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| GetX | 7071 | 7360 | 7103.7 | 6875-7717 | 151.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Riverpod | 15785 | 22536 | 16331.5 | 14482-24522 | 1996.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| BLoC | 16591 | 17271 | 16688.3 | 16208-17949 | 357.6 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Vanilla | 54 | 77 | 61.1 | 51-325 | 33.5 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Levit | 144 | 194 | 198.7 | 134-3445 | 359.3 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| GetX | 7308 | 7515 | 7332.9 | 7158-7860 | 112.9 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Riverpod | 16755 | 25155 | 17308.9 | 15853-27152 | 2272.7 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| BLoC | 16892 | 17309 | 16921.2 | 16127-18381 | 279.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
 
 ## Fan Out Update
 Measurement: Completed logic work (wall time)  
-Methodology: 3 (not comparable with earlier app results)
+Methodology: 4 (not comparable with earlier app results)
 Classification: Comparative
 | Implementation | Median (µs) | p95 (µs) | Mean (µs) | Min-Max (µs) | StdDev (µs) | Samples | Status |
 |---|---|---|---|---|---|---|---|
-| Vanilla | 7 | 12 | 8.4 | 6-66 | 6.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| GetX | 14 | 19 | 15.2 | 11-36 | 3.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Levit | 30 | 47 | 34.4 | 26-163 | 16.9 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| BLoC | 479 | 568 | 489.0 | 452-707 | 43.3 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Riverpod | 3036 | 3288 | 3050.1 | 2855-3484 | 129.5 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Vanilla | 7 | 11 | 8.4 | 3-67 | 6.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| GetX | 15 | 20 | 16.0 | 11-93 | 8.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Levit | 31 | 51 | 35.6 | 26-170 | 17.6 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| BLoC | 487 | 587 | 504.8 | 454-822 | 55.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Riverpod | 3286 | 3808 | 3335.3 | 2951-4334 | 228.7 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
 
 ## Fan In Update
 Measurement: Completed logic work (wall time)  
-Methodology: 3 (not comparable with earlier app results)
+Methodology: 4 (not comparable with earlier app results)
 Classification: Comparative
 | Implementation | Median (µs) | p95 (µs) | Mean (µs) | Min-Max (µs) | StdDev (µs) | Samples | Status |
 |---|---|---|---|---|---|---|---|
-| GetX | 11 | 16 | 11.6 | 9-20 | 2.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Vanilla | 13 | 24 | 14.5 | 9-78 | 9.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Levit | 13 | 21 | 14.0 | 9-38 | 4.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| BLoC | 40 | 61 | 43.6 | 34-130 | 12.4 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Riverpod | 291 | 431 | 311.8 | 265-484 | 51.8 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| GetX | 12 | 22 | 14.0 | 9-102 | 9.7 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Vanilla | 13 | 21 | 14.8 | 9-106 | 10.3 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Levit | 13 | 23 | 15.0 | 10-84 | 8.6 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| BLoC | 41 | 64 | 45.7 | 35-178 | 16.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Riverpod | 314 | 455 | 329.3 | 267-626 | 63.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
 
 ## Async Computed
 Measurement: Completed logic work (wall time)  
-Methodology: 3 (not comparable with earlier app results)
+Methodology: 4 (not comparable with earlier app results)
 Classification: Approximate  
 Note: Measures sequential async recomputation using each framework's closest async primitive.
 | Implementation | Median (µs) | p95 (µs) | Mean (µs) | Min-Max (µs) | StdDev (µs) | Samples | Status |
 |---|---|---|---|---|---|---|---|
-| Vanilla | 694 | 920 | 723.5 | 596-1609 | 123.3 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| GetX | 843 | 1043 | 874.3 | 778-1499 | 104.6 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| BLoC | 1030 | 1292 | 1087.7 | 940-2067 | 158.4 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Levit | 1231 | 1578 | 1272.1 | 1069-2475 | 195.5 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Riverpod | 2930 | 4104 | 3076.3 | 2232-4703 | 566.9 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Vanilla | 703 | 860 | 723.3 | 583-1251 | 93.8 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| GetX | 888 | 1097 | 923.3 | 784-2031 | 152.6 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| BLoC | 1153 | 1544 | 1201.0 | 964-2929 | 227.3 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Levit | 1273 | 1570 | 1306.6 | 1097-2821 | 204.7 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Riverpod | 3037 | 4074 | 3172.7 | 2364-4821 | 557.3 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
 
 ## Batch vs Un-batched
 Measurement: Completed logic work (wall time)  
-Methodology: 3 (not comparable with earlier app results)
+Methodology: 4 (not comparable with earlier app results)
 Classification: Feature Demo  
 Note: Levit uses a native batching primitive; others measure un-batched closest equivalents.
 | Implementation | Median (µs) | p95 (µs) | Mean (µs) | Min-Max (µs) | StdDev (µs) | Samples | Status |
 |---|---|---|---|---|---|---|---|
-| GetX | 20 | 28 | 22.4 | 19-79 | 7.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Levit | 30 | 89 | 39.6 | 23-251 | 30.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Vanilla | 137 | 163 | 142.0 | 131-205 | 11.3 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| BLoC | 824 | 933 | 837.9 | 781-1168 | 54.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Riverpod | 1310 | 1532 | 1336.1 | 1223-1736 | 102.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| GetX | 22 | 46 | 25.9 | 19-99 | 11.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Levit | 31 | 75 | 40.7 | 22-210 | 30.8 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Vanilla | 139 | 171 | 145.6 | 133-254 | 17.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| BLoC | 912 | 1065 | 919.9 | 787-1115 | 85.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Riverpod | 1438 | 1666 | 1461.9 | 1245-1854 | 115.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
 
 ## Warm Root DI Lookup
 Measurement: Completed logic work (wall time)  
-Methodology: 3 (not comparable with earlier app results)
+Methodology: 4 (not comparable with earlier app results)
 Classification: Feature Demo  
 Note: DI containers are not first-class primitives in every framework.
 | Implementation | Median (µs) | p95 (µs) | Mean (µs) | Min-Max (µs) | StdDev (µs) | Samples | Status |
 |---|---|---|---|---|---|---|---|
-| Custom map (substitute) | 7 | 18 | 8.8 | 6-43 | 5.4 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Vanilla | 7 | 11 | 7.8 | 6-74 | 7.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Levit | 17 | 38 | 23.0 | 13-130 | 17.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| GetX | 129 | 177 | 137.1 | 116-308 | 33.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Riverpod | 132 | 178 | 140.0 | 123-295 | 28.8 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Custom map (substitute) | 7 | 10 | 8.1 | 6-76 | 6.9 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Vanilla | 7 | 10 | 7.4 | 5-17 | 1.4 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Levit | 14 | 30 | 17.6 | 10-196 | 19.6 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| GetX | 122 | 154 | 128.9 | 115-188 | 13.6 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Riverpod | 130 | 166 | 139.4 | 122-356 | 35.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
 
 ## Computed Chain (Deep Propagation)
 Measurement: Completed logic work (wall time)  
-Methodology: 3 (not comparable with earlier app results)
+Methodology: 4 (not comparable with earlier app results)
 Classification: Approximate  
 Note: An observed leaf consumes every root update through the closest computed/stream primitive.
 | Implementation | Median (µs) | p95 (µs) | Mean (µs) | Min-Max (µs) | StdDev (µs) | Samples | Status |
 |---|---|---|---|---|---|---|---|
-| Vanilla | 203 | 324 | 217.2 | 196-387 | 40.3 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| GetX | 365 | 443 | 373.4 | 342-498 | 30.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Levit | 797 | 898 | 809.0 | 756-978 | 40.9 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| BLoC | 31774 | 32660 | 32688.0 | 30604-112015 | 8032.4 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Riverpod | 354453 | 549503 | 380760.4 | 324270-873167 | 93040.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Vanilla | 202 | 275 | 213.7 | 191-427 | 37.8 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| GetX | 363 | 437 | 375.2 | 342-828 | 52.5 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Levit | 813 | 922 | 827.4 | 753-1070 | 55.5 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| BLoC | 32395 | 33421 | 32532.6 | 31417-34891 | 551.5 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Riverpod | 360677 | 366237 | 359841.4 | 348043-369500 | 4803.8 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
 
 ## Virtualized List: Visible Row Update (UI)
 Measurement: Widget-test pump wall time (not device rendering)  
-Methodology: 3 (not comparable with earlier app results)
+Methodology: 4 (not comparable with earlier app results)
 Classification: Comparative
 | Implementation | Median (µs) | p95 (µs) | Mean (µs) | Min-Max (µs) | StdDev (µs) | Samples | Status |
 |---|---|---|---|---|---|---|---|
-| GetX | 943 | 1412 | 1000.0 | 782-1992 | 209.6 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Vanilla | 993 | 1385 | 1037.2 | 825-1533 | 180.7 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Levit | 1106 | 1498 | 1116.1 | 805-2105 | 240.4 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Riverpod | 1363 | 2496 | 1499.4 | 964-4191 | 500.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| BLoC | 1964 | 2720 | 2000.7 | 1337-4201 | 444.9 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Vanilla | 1288 | 1774 | 1334.7 | 916-2022 | 246.7 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| GetX | 1299 | 1630 | 1318.4 | 882-2569 | 230.6 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Levit | 1336 | 1809 | 1386.8 | 892-2494 | 266.4 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Riverpod | 1687 | 2536 | 1782.6 | 1188-4594 | 488.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| BLoC | 2186 | 3140 | 2371.2 | 1568-9463 | 882.4 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
 
 ## Nested Leaf Rebuild (UI)
 Measurement: Widget-test pump wall time (not device rendering)  
-Methodology: 3 (not comparable with earlier app results)
+Methodology: 4 (not comparable with earlier app results)
 Classification: Comparative
 | Implementation | Median (µs) | p95 (µs) | Mean (µs) | Min-Max (µs) | StdDev (µs) | Samples | Status |
 |---|---|---|---|---|---|---|---|
-| Levit | 568 | 843 | 607.7 | 517-1050 | 99.3 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| GetX | 585 | 925 | 649.7 | 514-2023 | 211.4 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| BLoC | 649 | 1035 | 709.9 | 540-1171 | 156.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Vanilla | 670 | 1060 | 725.2 | 529-1293 | 169.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Riverpod | 937 | 1829 | 1028.1 | 607-3563 | 435.4 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| GetX | 726 | 1107 | 755.1 | 538-1304 | 150.4 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Levit | 747 | 1011 | 764.2 | 524-1405 | 153.6 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| BLoC | 764 | 1026 | 775.8 | 538-1159 | 125.4 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Vanilla | 777 | 1016 | 796.4 | 557-1240 | 127.8 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Riverpod | 1114 | 2053 | 1193.0 | 707-2801 | 404.9 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
 
 ## Dynamic Grid Churn (UI)
 Measurement: Widget-test pump wall time (not device rendering)  
-Methodology: 3 (not comparable with earlier app results)
+Methodology: 4 (not comparable with earlier app results)
 Classification: Comparative
 | Implementation | Median (µs) | p95 (µs) | Mean (µs) | Min-Max (µs) | StdDev (µs) | Samples | Status |
 |---|---|---|---|---|---|---|---|
-| GetX | 7786 | 11716 | 8339.2 | 6198-19848 | 2009.3 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| BLoC | 7981 | 10821 | 8419.3 | 6161-19573 | 2177.4 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Levit | 8192 | 10195 | 8522.4 | 6344-19325 | 1920.6 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Riverpod | 9073 | 11087 | 9288.1 | 7335-20927 | 1983.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Vanilla | 10316 | 14085 | 10595.0 | 7470-23393 | 2739.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| GetX | 9007 | 12559 | 9386.3 | 7429-22099 | 2335.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Levit | 9159 | 12157 | 9393.4 | 7329-20802 | 2143.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| BLoC | 9348 | 16657 | 10492.4 | 7516-64671 | 7695.3 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Riverpod | 9369 | 11689 | 9409.5 | 7442-21838 | 2091.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Vanilla | 10646 | 13524 | 10960.8 | 8044-23851 | 2379.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
 
 ## Progress Bar State Update (UI)
 Measurement: Widget-test pump wall time (not device rendering)  
-Methodology: 3 (not comparable with earlier app results)
+Methodology: 4 (not comparable with earlier app results)
 Classification: Comparative
 | Implementation | Median (µs) | p95 (µs) | Mean (µs) | Min-Max (µs) | StdDev (µs) | Samples | Status |
 |---|---|---|---|---|---|---|---|
-| Vanilla | 186 | 394 | 220.1 | 142-957 | 106.9 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Riverpod | 238 | 499 | 282.6 | 172-1020 | 137.6 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| GetX | 241 | 553 | 301.8 | 173-1485 | 180.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| BLoC | 243 | 599 | 299.2 | 180-899 | 140.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
-| Levit | 269 | 605 | 347.2 | 200-2021 | 236.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Vanilla | 166 | 292 | 190.0 | 141-751 | 71.1 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Riverpod | 225 | 518 | 268.1 | 172-1173 | 142.8 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| GetX | 235 | 475 | 302.1 | 167-2769 | 294.5 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| BLoC | 259 | 487 | 290.3 | 184-898 | 117.0 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
+| Levit | 273 | 616 | 348.3 | 200-1760 | 213.2 | 100 | OK — The benchmark completed successfully, its results passed verification, and its resources were cleaned up successfully. |
 

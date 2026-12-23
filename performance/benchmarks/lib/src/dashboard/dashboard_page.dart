@@ -17,16 +17,16 @@ class DashboardPage extends StatelessWidget {
 
     final controller = ref.put(() => AppBenchmarkController());
 
-    // Declarative Effect: Triggered when isMobile OR initialized status changes
+    // Open the drawer once, when the layout first becomes narrow. The width is
+    // written during build, so wait for the scaffold to mount.
     ref.own(
-      LxComputed(() {
-        if (isMobile.value && !hasInitializedDrawer.value) {
-          hasInitializedDrawer.value = true;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            scaffoldKey.currentState?.openEndDrawer();
-          });
-        }
-      }, eager: true),
+      LxWorker(isMobile, (narrow) {
+        if (!narrow || hasInitializedDrawer.value) return;
+        hasInitializedDrawer.value = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          scaffoldKey.currentState?.openEndDrawer();
+        });
+      }),
     );
 
     return (

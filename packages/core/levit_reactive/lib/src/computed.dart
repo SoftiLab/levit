@@ -70,6 +70,13 @@ class LxComputed<T> extends _ComputedBase<T> {
   bool _isConnecting = false;
   bool _changedWhileConnecting = false;
 
+  // How many listeners read this value again when notified, and so see its
+  // error. Other listeners only learn of a failure from the write.
+  int _readers = 0;
+  // Readers were told about a failure, so they have to hear of the recovery
+  // even if the result is the same as before.
+  bool _announcedFailure = false;
+
   final bool _staticDeps;
   final bool _eager;
   bool _hasStaticGraph = false;
@@ -114,7 +121,9 @@ class LxComputed<T> extends _ComputedBase<T> {
   /// - [staticDeps]: Locks the dependency set after initial evaluation for
   ///   graphs whose read set never changes while active.
   /// - [eager]: Recomputes immediately when invalidated while active rather
-  ///   than deferring until the next read.
+  ///   than deferring until the next read. If that fails, computed values and
+  ///   widgets that read this value get the error from their next read. With
+  ///   any other listener or a stream subscriber, the write throws it as well.
   /// - [name]: Optional visible diagnostic label.
   /// - [isSensitive]: Redacts diagnostic values from initialization. When
   ///   `false` (the default), the value is still redacted while it reads a
@@ -339,6 +348,8 @@ class LxComputed<T> extends _ComputedBase<T> {
     _hasPendingValueNotification = false;
     _ranAhead = false;
     _aheadValuePending = false;
+    _readers = 0;
+    _announcedFailure = false;
     if (_releaseDepth >= _maxNesting) {
       _deferredReleases.add(this);
       return;
@@ -412,7 +423,7 @@ class LxComputed<T> extends _ComputedBase<T> {
       _pendingEagerRecompute = false;
       final hadPending = _hasPendingValueNotification;
       if (!_isClosed && _isActive && _isDirty) {
-        _ensureFresh();
+        _refreshEagerly();
       }
       if (hadPending &&
           _hasPendingValueNotification &&
@@ -477,7 +488,7 @@ class LxComputed<T> extends _ComputedBase<T> {
           _pendingEagerRecompute = true;
           _notifyListenersOnly();
         } else {
-          _ensureFresh();
+          _refreshEagerly();
         }
         return;
       }
@@ -488,6 +499,41 @@ class LxComputed<T> extends _ComputedBase<T> {
       // Emit reactive update without forcing immediate recomputation.
       _notifyListenersOnly();
     }
+  }
+
+  @pragma('vm:prefer-inline')
+  void _refreshEagerly() {
+    try {
+      _ensureFresh();
+    } catch (error, stack) {
+      if (_readers == 0) rethrow;
+      _announceFailure(error, stack);
+    }
+  }
+
+  // Readers get the error when they read, as from a lazy value. The write
+  // still throws if anyone else observes this value.
+  @pragma('vm:never-inline')
+  void _announceFailure(Object error, StackTrace stack) {
+    final isHandled = !_hasStreamListener && _readers >= _listenerCount;
+    _announcedFailure = true;
+    try {
+      _publishMutation();
+    } catch (listenerError, listenerStack) {
+      if (isHandled) rethrow;
+      _reportFurtherListenerError(listenerError, listenerStack);
+    }
+    if (!isHandled) Error.throwWithStackTrace(error, stack);
+  }
+
+  void _addReader(void Function() listener) {
+    _readers++;
+    addListener(listener);
+  }
+
+  void _removeReader(void Function() listener) {
+    if (_readers > 0) _readers--;
+    removeListener(listener);
   }
 
   // Reusable tracker pool to reduce allocation pressure.
@@ -683,13 +729,19 @@ class LxComputed<T> extends _ComputedBase<T> {
     _notifiedDirty = false;
     _computedAt = _verifiedAt = readAt;
 
+    final announcesRecovery = _announcedFailure && notify && _isActive;
+    _announcedFailure = false;
+
     final version = _version;
-    if (_isEqual(_value, result)) {
+    final isSame = _isEqual(_value, result);
+    if (isSame) {
       if (identical(result, _value) && !_isImmutable(result)) {
         // The same object can have changed in place, so what depends on it
         // has to run again.
         _touch();
-        if (_isRefreshing && notify && _isActive) _notifyListenersOnly();
+        if (_isRefreshing && notify && _isActive && !announcesRecovery) {
+          _notifyListenersOnly();
+        }
       }
     } else if (!_isActive) {
       _value = result;
@@ -704,8 +756,10 @@ class LxComputed<T> extends _ComputedBase<T> {
       if (notify) _publishMutation();
     }
     // A reader can have handled the error, so even the old result is news.
+    final isUnpublished = isSame || _version == version;
     if (recovered && _version == version) _touch();
     if (!_isRunningAhead && _version != version) _aheadValuePending = false;
+    if (announcesRecovery && isUnpublished) _publishMutation();
   }
 
   @pragma('vm:prefer-inline')
@@ -1649,12 +1703,10 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
           id: identityHashCode(this),
           data: {'name': name, 'runtimeType': runtimeType.toString()},
         ),
-        () {
-          notifier.addListener(_onDependencyChanged);
-        },
+        () => _observe(notifier),
       );
     } else {
-      notifier.addListener(_onDependencyChanged);
+      _observe(notifier);
     }
     if (_multipleDependencies case final deps?) {
       deps.add(notifier);
@@ -1693,10 +1745,24 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
           id: identityHashCode(this),
           data: {'name': name, 'runtimeType': runtimeType.toString()},
         ),
-        () {
-          notifier.removeListener(_onDependencyChanged);
-        },
+        () => _stopObserving(notifier),
       );
+    } else {
+      _stopObserving(notifier);
+    }
+  }
+
+  void _observe(LevitReactiveNotifier notifier) {
+    if (notifier is LxComputed) {
+      notifier._addReader(_onDependencyChanged);
+    } else {
+      notifier.addListener(_onDependencyChanged);
+    }
+  }
+
+  void _stopObserving(LevitReactiveNotifier notifier) {
+    if (notifier is LxComputed) {
+      notifier._removeReader(_onDependencyChanged);
     } else {
       notifier.removeListener(_onDependencyChanged);
     }

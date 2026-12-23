@@ -266,7 +266,7 @@ class _LWatchElement extends ComponentElement
   void _attach(LevitReactiveNotifier notifier) {
     if (notifier is LxComputed) {
       _computedCount++;
-      notifier.addListener(_checkResultsCallback);
+      LxSpi.addReader(notifier, _checkResultsCallback);
     } else {
       notifier.addListener(_triggerRebuildCallback);
     }
@@ -275,7 +275,7 @@ class _LWatchElement extends ComponentElement
   void _detach(LevitReactiveNotifier notifier) {
     if (notifier is LxComputed) {
       _computedCount--;
-      notifier.removeListener(_checkResultsCallback);
+      LxSpi.removeReader(notifier, _checkResultsCallback);
     } else {
       notifier.removeListener(_triggerRebuildCallback);
     }
