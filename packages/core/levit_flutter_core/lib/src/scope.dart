@@ -8,7 +8,8 @@ part of '../levit_flutter_core.dart';
 ///
 /// [loading] and [error] are optional builders rendered during asynchronous
 /// predecessor draining (when replacing a scope) or when [configure] throws
-/// synchronously.
+/// synchronously. That failure is also reported through
+/// [FlutterError.reportError], so crash reporting sees it.
 ///
 /// **See also:** [LAsyncScope] for async `configure`, [LRouteScope] to bind a
 /// scope to a [ModalRoute], and [LScopedView] to own a scope and resolve a
@@ -174,7 +175,8 @@ class LScope extends _ScopeWidget {
 /// An asynchronous version of [LScope].
 ///
 /// Initializes the scope using an asynchronous [configure] callback and
-/// only renders [child] when initialization completes.
+/// only renders [child] when initialization completes. A failure renders
+/// [error] and is reported through [FlutterError.reportError].
 ///
 /// ```dart
 /// LAsyncScope(
@@ -250,8 +252,8 @@ abstract class _ScopeWidget extends StatefulWidget {
   /// Defaults to [SizedBox.shrink].
   final Widget Function(BuildContext context)? loading;
 
-  /// Rendered when initialization or replacement cleanup fails.
-  /// Defaults to a [Text] widget showing the error.
+  /// Rendered when initialization fails.
+  /// Defaults to a generic message that omits exception details.
   final Widget Function(BuildContext context, Object error)? error;
 }
 
@@ -332,7 +334,8 @@ class _ScopeState<W extends _ScopeWidget> extends State<W> {
     _renderedScope = scope;
     if (error != null) {
       return widget.error?.call(context, error) ??
-          Text('Scope error: $error', textDirection: TextDirection.ltr);
+          const Text('Unable to open this screen.',
+              textDirection: TextDirection.ltr);
     }
     if (scope != null) return _ScopeProvider(scope: scope, child: widget.child);
     return widget.loading?.call(context) ?? const SizedBox.shrink();

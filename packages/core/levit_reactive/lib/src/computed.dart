@@ -8,6 +8,9 @@ enum LxAsyncConcurrency {
   latest,
 
   /// Run at most one computation and coalesce changes into one trailing run.
+  ///
+  /// A run abandoned because every observer left does not hold back the run
+  /// that a new observer starts.
   exhaustLatest,
 }
 
@@ -20,11 +23,13 @@ enum LxAsyncConcurrency {
 /// reads still update subscriptions automatically.
 ///
 /// A computed value without listeners does not subscribe to its dependencies.
-/// Reading it outside a reactive observer reuses the last value while none of
-/// the reactive values it read has changed. Building a chain of computed
-/// values computes each link once. Values that read collection entries or run
-/// with dependency-graph diagnostics recompute on each read. Call [refresh]
-/// after changing non-reactive inputs.
+/// Whoever reads it observes those dependencies directly, and all readers share
+/// the last value while none of the reactive values it read has changed. Each
+/// link of a chain therefore runs once per change, however often it is read.
+/// Two cases compute again on each read: dependency-graph diagnostics, such as
+/// an attached monitor, and values that read collection entries while nothing
+/// observes the result. Call [refresh] after changing non-reactive inputs. This invalidates downstream readers
+/// even when the refreshed computed has no listeners.
 ///
 /// ```dart
 /// final firstName = 'John'.lx;
@@ -45,6 +50,21 @@ class LxComputed<T> extends _ComputedBase<T> {
   // Prevent duplicate reactive updates when dirty-state was already emitted.
   bool _notifiedDirty = false;
 
+  // Logical times at which this value last read its inputs, and at which it
+  // was last known to match them.
+  int _computedAt = 0;
+  int _verifiedAt = 0;
+  // A read recomputed this value before its input's notification arrived. That
+  // notification then has nothing left to invalidate.
+  bool _ranAhead = false;
+  bool _isRunningAhead = false;
+  // The value produced ahead still has to be announced to listeners.
+  bool _aheadValuePending = false;
+  // Observing an input can change it, for example by starting its producer.
+  // Such a change is handled once the result that read the input is published.
+  bool _isConnecting = false;
+  bool _changedWhileConnecting = false;
+
   final bool _staticDeps;
   final bool _eager;
   bool _hasStaticGraph = false;
@@ -54,10 +74,13 @@ class LxComputed<T> extends _ComputedBase<T> {
   // Memoizes reads while no listener keeps this computed active. The cache is
   // reused only while every recorded dependency keeps the version it had when
   // the value was computed.
+  // Inactive computations flatten their source reads into their consumer.
+  // Keep explicit refresh observable too, even with no reactive inputs.
+  LevitReactiveNotifier? _refreshSignal;
   bool _hasPullCache = false;
-  // Collection entry reads use per-address channels, so their reads keep the
-  // uncached path instead of allocating channels for pull-only values.
-  bool _pullCacheDisabled = false;
+  // Collection entry reads use per-address channels. Without a consumer that
+  // observes them, they keep the uncached path instead of allocating channels.
+  bool _readsEntries = false;
   T? _pullValue;
   List<LevitReactiveNotifier>? _pullDeps;
   List<int>? _pullVersions;
@@ -86,7 +109,9 @@ class LxComputed<T> extends _ComputedBase<T> {
   /// - [eager]: Recomputes immediately when invalidated while active rather
   ///   than deferring until the next read.
   /// - [name]: Optional visible diagnostic label.
-  /// - [isSensitive]: Redacts diagnostic values from initialization. Defaults to false.
+  /// - [isSensitive]: Redacts diagnostic values from initialization. When
+  ///   `false` (the default), the value is still redacted while it reads a
+  ///   sensitive source; assign `false` to [LxReactive.isSensitive] to opt out.
   LxComputed(
     this._compute, {
     bool Function(T previous, T current)? equals,
@@ -97,8 +122,12 @@ class LxComputed<T> extends _ComputedBase<T> {
   })  : _staticDeps = staticDeps,
         _eager = eager,
         super(_computeInitial(name, _compute),
-            name: name, isSensitive: isSensitive, equals: equals) {
+            name: name,
+            // The initial capture above precedes initialization observers.
+            isSensitive: isSensitive || _initialReadsSensitive,
+            equals: equals) {
     _isDirty = true;
+    _computedAt = _LevitReactiveCore._clock;
     // Initial dependencies are reused on first activation to avoid a second run.
     if (_initialDepStack.isNotEmpty) {
       final tracker = _initialDepStack.removeLast();
@@ -119,7 +148,7 @@ class LxComputed<T> extends _ComputedBase<T> {
 
       // The constructor value is also the first pull-only result.
       if (_initialHasCollectionReads) {
-        _pullCacheDisabled = true;
+        _readsEntries = true;
       } else if (!tracker.trackReactives) {
         _pullValue = _value;
         _pullDeps = deps;
@@ -138,12 +167,15 @@ class LxComputed<T> extends _ComputedBase<T> {
     }
   }
 
+  static bool get _initialReadsSensitive =>
+      LxBase._hasSensitiveSources &&
+      _initialDepStack.isNotEmpty &&
+      _initialDepStack.last.dependencies.any(_ComputedBase._isSensitiveSource);
+
   static T _computeInitial<T>(String? name, T Function() compute) {
     // Capture first dependency graph during initial compute.
     final tracker = _getTracker();
     tracker.trackReactives = LevitReactiveMiddleware._hasGraphChangeMiddlewares;
-    // Each link of a chain built from unobserved values is computed once.
-    tracker.reusesPullValues = true;
 
     final previousProxy = _LevitReactiveCore.proxy;
     _LevitReactiveCore.proxy = tracker;
@@ -166,14 +198,16 @@ class LxComputed<T> extends _ComputedBase<T> {
   ///   [LxWaiting] with the previous value retained. By default the previous
   ///   status stays visible. First activation always enters [LxWaiting],
   ///   even with an [initial] value.
-  /// - [showWaiting]: Deprecated alias, scheduled for removal in 0.4.0.
+  /// - [showWaiting]: Deprecated alias, scheduled for removal in 0.5.0.
   ///   A non-null [emitWaitingOnRecompute] takes precedence, including
   ///   `false`. If both are omitted, the effective value is `false`.
   /// - [staticDeps]: Locks the dependency graph after the first settled run.
   /// - [initial]: Optional non-null seed value (initial status starts as
   ///   [LxSuccess] holding [initial] before first activation).
   /// - [name]: Optional visible diagnostic label.
-  /// - [isSensitive]: Redacts diagnostic values from initialization. Defaults to false.
+  /// - [isSensitive]: Redacts diagnostic values from initialization. When
+  ///   `false` (the default), the value is still redacted while it reads a
+  ///   sensitive source; assign `false` to [LxReactive.isSensitive] to opt out.
   /// - [concurrency]: Admission policy for overlapping invalidations
   ///   ([LxAsyncConcurrency.latest] by default).
   /// {@endtemplate}
@@ -183,7 +217,7 @@ class LxComputed<T> extends _ComputedBase<T> {
     Future<T> Function() compute, {
     bool Function(T previous, T current)? equals,
     bool? emitWaitingOnRecompute,
-    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.4.0.')
+    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.5.0.')
     bool showWaiting = false,
     bool staticDeps = false,
     T? initial,
@@ -214,7 +248,7 @@ class LxComputed<T> extends _ComputedBase<T> {
     T Function() compute, {
     bool Function(T previous, T current)? equals,
     bool? emitWaitingOnRecompute,
-    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.4.0.')
+    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.5.0.')
     bool showWaiting = false,
     bool staticDeps = false,
     T? initial,
@@ -279,6 +313,8 @@ class LxComputed<T> extends _ComputedBase<T> {
     _isDirty = true;
     _pendingEagerRecompute = false;
     _hasPendingValueNotification = false;
+    _ranAhead = false;
+    _aheadValuePending = false;
     _cleanupSubscriptions();
   }
 
@@ -295,12 +331,30 @@ class LxComputed<T> extends _ComputedBase<T> {
           !_isPendingPropagate &&
           !_isPendingSyncBatch) {
         _hasPendingValueNotification = false;
+        _emitAheadValue();
         super._propagateNotify();
       }
+      // Otherwise this value is queued again and announces itself then.
       return;
     }
     _hasPendingValueNotification = false;
+    if (_isDirty) {
+      _aheadValuePending = false;
+    } else {
+      _emitAheadValue();
+    }
     super._propagateNotify();
+  }
+
+  void _emitAheadValue() {
+    if (!_aheadValuePending) return;
+    _aheadValuePending = false;
+    _emitToStream();
+  }
+
+  @override
+  void _emitToStream() {
+    if (!_isRunningAhead) super._emitToStream();
   }
 
   @override
@@ -315,6 +369,17 @@ class LxComputed<T> extends _ComputedBase<T> {
   @override
   void _onDependencyChanged() {
     if (_isClosed || !_isActive) return;
+    if (_isConnecting) {
+      _changedWhileConnecting = true;
+      return;
+    }
+    if (_ranAhead) {
+      if (!_isDirty && !_isComputing && !_hasNewerInput()) {
+        if (_aheadValuePending) _announceAhead();
+        return;
+      }
+      _ranAhead = false;
+    }
     if ((!_isDirty || _hasComputeError) && !_isComputing) {
       // Stream listeners require eager recompute to push latest value.
       if (_hasStreamListener || _eager) {
@@ -381,12 +446,7 @@ class LxComputed<T> extends _ComputedBase<T> {
         _isComputing = false;
       }
 
-      _hasComputeError = false;
-      _isDirty = false;
-      final notify = !_notifiedDirty;
-      _notifiedDirty = false;
-
-      _setValueInternal(resultValue, notifyListeners: notify);
+      _publishResult(resultValue, _LevitReactiveCore._clock);
       return;
     }
 
@@ -405,21 +465,44 @@ class LxComputed<T> extends _ComputedBase<T> {
         _hasComputeError = true;
         _isDirty = true;
         _notifiedDirty = false;
+        // Keep the last successful inputs plus the reads that can repair
+        // this failed branch. A successful pass restores exact tracking.
+        _LevitReactiveCore.proxy = previousProxy;
+        if (_isActive && !_isClosed) {
+          final recovery = LinkedHashSet<LevitReactiveNotifier>.identity()
+            ..addAll(_subscriptions)
+            ..addAll(tracker.dependencies);
+          _reconcileDependencies(recovery);
+        }
         rethrow;
       } finally {
         _LevitReactiveCore.proxy = previousProxy;
         _isComputing = false;
       }
 
-      _hasComputeError = false;
-      _isDirty = false;
-      final notify = !_notifiedDirty;
-      _notifiedDirty = false;
+      _inheritTrackedSensitivity(tracker, _orderedDependencies);
+      // Observe the inputs before publishing. A listener can write to them, or
+      // release the last other observer that keeps a collection entry alive.
+      final readAt = _LevitReactiveCore._clock;
+      if (_isActive && !_isClosed) _connect(tracker);
+      try {
+        _publishResult(resultValue, readAt);
+      } finally {
+        if (_changedWhileConnecting) {
+          _changedWhileConnecting = false;
+          _onDependencyChanged();
+        }
+      }
+    } finally {
+      // Also release on compute, comparator, notification, or middleware errors.
+      _releaseTracker(tracker);
+    }
+  }
 
-      _setValueInternal(resultValue, notifyListeners: notify);
-
-      // A value listener can deactivate or close this computed synchronously.
-      if (_isClosed || !_isActive) return;
+  void _connect(_DependencyTracker tracker) {
+    _isConnecting = true;
+    _changedWhileConnecting = false;
+    try {
       if (_staticDeps) _hasStaticGraph = true;
       if (tracker.matches(_orderedDependencies)) {
         // Membership is verified by reads, but upstream depth can still change.
@@ -436,15 +519,105 @@ class LxComputed<T> extends _ComputedBase<T> {
         );
       }
     } finally {
-      // Also release on compute, comparator, notification, or middleware errors.
-      _releaseTracker(tracker);
+      _isConnecting = false;
     }
   }
 
+  void _publishResult(T result, int readAt) {
+    _hasComputeError = false;
+    // The computation can release its own last observer. It then holds no
+    // subscriptions and has to run again for the next one.
+    _isDirty = !_isActive;
+    final notify = !_notifiedDirty && !_isRunningAhead;
+    _notifiedDirty = false;
+    _computedAt = _verifiedAt = readAt;
+
+    final version = _version;
+    _setValueInternal(result, notifyListeners: notify);
+    if (!_isRunningAhead && _version != version) _aheadValuePending = false;
+  }
+
+  @pragma('vm:prefer-inline')
   void _ensureFresh() {
-    if (_isDirty && !_isComputing) {
+    if (_isComputing) return;
+    if (_isDirty) {
       _recompute();
+    } else if (_LevitReactiveCore._mayHaveQueuedUpdates &&
+        _verifiedAt < _LevitReactiveCore._sourceClock) {
+      _verifyInputs();
     }
+  }
+
+  // An open batch or a running propagation can hold a change to an input that
+  // has not invalidated this value yet. Compare inputs directly, so a read
+  // never combines a new source value with a result derived from the old one.
+  @pragma('vm:never-inline')
+  void _verifyInputs() {
+    final now = _LevitReactiveCore._sourceClock;
+    if (!_hasChangedInput()) {
+      _verifiedAt = now;
+      return;
+    }
+
+    _isDirty = true;
+    _isRunningAhead = true;
+    final version = _version;
+    try {
+      _recompute();
+      _ranAhead = true;
+    } finally {
+      _isRunningAhead = false;
+    }
+    if (_version != version) {
+      _aheadValuePending = true;
+      _announceAhead();
+    }
+  }
+
+  bool _hasChangedInput() {
+    final deps = _orderedDependencies;
+    if (deps == null) return false;
+    for (var i = 0; i < deps.length; i++) {
+      final dep = deps[i];
+      if (dep is LxComputed && dep._isActive) {
+        try {
+          dep._ensureFresh();
+        } catch (_) {
+          // Recomputing reads the failing input again and reports its error.
+          return true;
+        }
+      }
+      if (dep._version > _computedAt) return true;
+    }
+    return false;
+  }
+
+  bool _hasNewerInput() {
+    final deps = _orderedDependencies;
+    if (deps == null) return false;
+    for (var i = 0; i < deps.length; i++) {
+      if (deps[i]._version > _computedAt) return true;
+    }
+    return false;
+  }
+
+  // Never notifies inside the read itself: listeners run with the update that
+  // is already pending, as they would for any other change in it.
+  void _announceAhead() {
+    _hasPendingValueNotification = true;
+    final asyncBatch = _LevitReactiveCore._asyncBatchDepth > 0
+        ? _LevitReactiveCore._currentAsyncBatch
+        : null;
+    if (asyncBatch != null) {
+      asyncBatch.notifiers.add(this);
+      return;
+    }
+    if (_enqueueDuringUpdate()) return;
+    // The read came from outside the asynchronous batch that wrote the input.
+    scheduleMicrotask(() {
+      if (!_aheadValuePending || _isClosed || !_isActive) return;
+      _LevitReactiveCore._deliver([this]);
+    });
   }
 
   @override
@@ -460,17 +633,23 @@ class LxComputed<T> extends _ComputedBase<T> {
       return super.value;
     }
 
-    // Pull-only values do not subscribe. Untracked reads and reads while a
-    // computed is being constructed reuse the last value. A constructing
-    // computed receives the same source reads it would otherwise capture.
-    if (!_pullCacheDisabled &&
-        !_isClosed &&
-        !LevitReactiveMiddleware._hasGraphChangeMiddlewares) {
-      final outer = _LevitReactiveCore.proxy;
-      if (outer == null) {
-        if (!_capturingCollection) return _readPull(null);
-      } else if (outer is _DependencyTracker && outer.reusesPullValues) {
-        return _readPull(outer);
+    // Pull-only values do not subscribe. Their reader observes the sources
+    // instead, and every reader shares the value while those are unchanged.
+    LevitReactiveObserver? consumer;
+    if (!_isClosed) {
+      consumer = _LevitReactiveCore.proxy;
+      if (consumer == null && _LevitReactiveCore._asyncTrackerDepth > 0) {
+        // After an `await`, the observer is only reachable through the zone.
+        final tracker =
+            Zone.current[_LevitReactiveCore.asyncComputedTrackerZoneKey];
+        if (tracker is LevitReactiveObserver) consumer = tracker;
+      }
+      consumer?.addNotifier(_refreshSignal ??= _RefreshSignal(this));
+      if ((consumer != null
+              ? consumer is! LevitReactiveReadResolver
+              : !_readsEntries) &&
+          !LevitReactiveMiddleware._hasGraphChangeMiddlewares) {
+        return _readPull(consumer);
       }
     }
 
@@ -485,20 +664,16 @@ class LxComputed<T> extends _ComputedBase<T> {
 
   // Returns the memoized pull-only value, or computes and records a new one.
   @pragma('vm:never-inline')
-  T _readPull(_DependencyTracker? outer) {
+  T _readPull(LevitReactiveObserver? consumer) {
     if (_pullBypassReads > 0) {
       _pullBypassReads--;
-      // Reads report to [outer] directly, as an uncached computation does.
+      // Reads report to [consumer] directly.
       return _compute();
     }
     if (_hasPullCache) {
       if (_isPullCacheCurrent()) {
         _pullMissStreak = 0;
-        if (outer != null) {
-          for (final dep in _pullDeps!) {
-            outer._add(dep);
-          }
-        }
+        if (consumer != null) _forwardReads(_pullDeps!, consumer);
         return _pullValue as T;
       }
       _hasPullCache = false;
@@ -516,12 +691,14 @@ class LxComputed<T> extends _ComputedBase<T> {
     final previousDeps = _pullDeps;
     final tracker = _getTracker()..trackReactives = false;
     tracker.expect(previousDeps);
+    final previousProxy = _LevitReactiveCore.proxy;
     _LevitReactiveCore.proxy = tracker;
     var reusedDeps = false;
     try {
       final result = _compute();
-      if (tracker.hasCollectionReads) {
-        _pullCacheDisabled = true;
+      _inheritTrackedSensitivity(tracker, previousDeps);
+      if (tracker.hasCollectionReads && consumer == null) {
+        // Nobody keeps these addresses observed after this read.
         _clearPullCache();
       } else if (previousDeps != null && tracker.matches(previousDeps)) {
         reusedDeps = true;
@@ -544,16 +721,33 @@ class LxComputed<T> extends _ComputedBase<T> {
       }
       return result;
     } finally {
-      _LevitReactiveCore.proxy = outer;
-      // Forward reads, including those before an error, as the uncached
-      // computation would have reported them to the enclosing computed.
-      if (outer != null) {
-        if (tracker.hasCollectionReads) outer.hasCollectionReads = true;
-        for (final dep in reusedDeps ? previousDeps! : tracker.dependencies) {
-          outer._add(dep);
-        }
+      _LevitReactiveCore.proxy = previousProxy;
+      _readsEntries = tracker.hasCollectionReads;
+      // Forward reads, including those before an error, as an uncached
+      // computation would have reported them to the consumer.
+      if (consumer != null) {
+        _forwardReads(
+          reusedDeps ? previousDeps! : tracker.dependencies,
+          consumer,
+        );
       }
       _releaseTracker(tracker);
+    }
+  }
+
+  void _forwardReads(
+    Iterable<LevitReactiveNotifier> reads,
+    LevitReactiveObserver consumer,
+  ) {
+    if (consumer is _DependencyTracker) {
+      if (_readsEntries) consumer.hasCollectionReads = true;
+      for (final dep in reads) {
+        consumer._add(dep);
+      }
+    } else {
+      for (final dep in reads) {
+        consumer.addNotifier(dep);
+      }
     }
   }
 
@@ -570,8 +764,9 @@ class LxComputed<T> extends _ComputedBase<T> {
         try {
           dep._ensureFresh();
         } catch (_) {
-          _clearPullCache();
-          rethrow;
+          // Computing again reads the failing input and reports it to the
+          // consumer, which needs it to recover.
+          return false;
         }
       }
       if (dep._version != versions[i]) return false;
@@ -611,20 +806,30 @@ class LxComputed<T> extends _ComputedBase<T> {
   @override
   void refresh() {
     _isDirty = true;
+    // Non-reactive inputs changed, so dependents must verify this value again.
+    _LevitReactiveCore._sourceClock = ++_LevitReactiveCore._clock;
     _clearPullCache();
     if (_isActive && !_isComputing) {
       _ensureFresh();
     }
+    _refreshSignal?.notify();
   }
 
   @override
   FutureOr<void> _closeSyncOrAsync() {
+    _refreshSignal?.dispose();
     _clearPullCache();
     return super._closeSyncOrAsync();
   }
 
   @override
-  String toString() => isSensitive ? 'LxComputed(***)' : 'LxComputed($value)';
+  String toString() {
+    if (isSensitive) return 'LxComputed(***)';
+    // Reading can discover a sensitive input, so format before checking again.
+    _pullBypassReads = 0;
+    final text = 'LxComputed($value)';
+    return isSensitive ? 'LxComputed(***)' : text;
+  }
 }
 
 /// An asynchronous computed value that reflects state transitions via [LxStatus].
@@ -657,8 +862,11 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
   int _executionId = 0;
   int _settledExecutionId = 0;
   bool _hasProducedResult = false;
-  bool _executionRunning = false;
+  // The execution that currently blocks others under exhaustLatest.
+  LxExecutionContext? _exclusiveExecution;
   bool _trailingExecutionRequested = false;
+  bool _rerunPending = false;
+  bool _hasPendingValueNotification = false;
   List<Completer<T>>? _waiters;
 
   final bool _staticDeps;
@@ -671,7 +879,7 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
     this._compute, {
     bool Function(T previous, T current)? equals,
     bool? emitWaitingOnRecompute,
-    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.4.0.')
+    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.5.0.')
     bool showWaiting = false,
     bool staticDeps = false,
     T? initial,
@@ -705,11 +913,15 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
 
   @override
   void _onInactive() {
-    final wasInFlight =
-        _executionId != _settledExecutionId || _trailingExecutionRequested;
+    final wasInFlight = !_isSettled;
     _isActive = false;
     _executionId++; // Cancel pending
     _trailingExecutionRequested = false;
+    _rerunPending = false;
+    _hasPendingValueNotification = false;
+    // The cancelled execution may never finish. It must not block a later
+    // activation.
+    _exclusiveExecution = null;
     _hasStaticGraph = false;
     final contexts = _executionContexts;
     if (contexts != null) {
@@ -732,22 +944,55 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
   @override
   void _onDependencyChanged() {
     if (_isClosed || _workCancelled || !_isActive) return;
+    // Several inputs can change in one update. Run once after all of them.
+    if (_enqueueDuringUpdate()) {
+      _rerunPending = true;
+      return;
+    }
     _run();
   }
 
+  @override
+  void _publishMutation() {
+    if (_LevitReactiveCore._mayHaveQueuedUpdates) {
+      _hasPendingValueNotification = true;
+    }
+    super._publishMutation();
+  }
+
+  @override
+  void _propagateNotify() {
+    final rerun = _rerunPending;
+    final notify = _hasPendingValueNotification || !rerun;
+    _rerunPending = false;
+    _hasPendingValueNotification = false;
+    try {
+      if (rerun) _run();
+    } finally {
+      if (notify && !_isPendingSyncBatch && !_isPendingPropagate) {
+        super._propagateNotify();
+      }
+    }
+  }
+
+  bool get _isSettled =>
+      _executionId == _settledExecutionId &&
+      !_trailingExecutionRequested &&
+      !_rerunPending;
+
   void _run() {
     if (_isClosed || _workCancelled || !_isActive) return;
-    if (concurrency == LxAsyncConcurrency.exhaustLatest && _executionRunning) {
+    if (_exclusiveExecution != null) {
       _trailingExecutionRequested = true;
       return;
-    }
-    if (concurrency == LxAsyncConcurrency.exhaustLatest) {
-      _executionRunning = true;
     }
 
     final context = _newExecution(
       cancelPrevious: concurrency == LxAsyncConcurrency.latest,
     );
+    if (concurrency == LxAsyncConcurrency.exhaustLatest) {
+      _exclusiveExecution = context;
+    }
     final myExecutionId = ++_executionId;
     final previous = _value;
     final isInitial = !_hasProducedResult;
@@ -763,7 +1008,7 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
       } catch (_) {
         context._complete();
         _executionContexts?.remove(context);
-        _finishExecution();
+        _finishExecution(context);
         rethrow;
       }
       if (_isClosed ||
@@ -772,7 +1017,7 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
           myExecutionId != _executionId) {
         context._complete();
         _executionContexts?.remove(context);
-        _finishExecution();
+        _finishExecution(context);
         return;
       }
     }
@@ -805,13 +1050,12 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
       LxSpi.proxy = tracker;
 
       try {
-        future = runZoned(
-          _compute,
-          zoneValues: {
+        future = _ZoneFrame.run(
+          {
             _LevitReactiveCore.asyncComputedTrackerZoneKey: tracker,
             LxExecutionContext._zoneKey: context,
           },
-          zoneSpecification: _staticAsyncZoneSpec,
+          _compute,
         );
       } catch (e, st) {
         syncError = e;
@@ -845,13 +1089,13 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
       } finally {
         context._complete();
         _executionContexts?.remove(context);
-        _finishExecution();
+        _finishExecution(context);
       }
       return;
     }
 
     // Async completion updates status only for the latest execution token.
-    _trackWork(
+    _trackExecution(
       future.then<void>(
         (result) {
           try {
@@ -875,7 +1119,7 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
               }
             }
           } finally {
-            _finishExecution();
+            _finishExecution(context);
           }
         },
         onError: (Object e, StackTrace st) {
@@ -899,7 +1143,7 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
               }
             }
           } finally {
-            _finishExecution();
+            _finishExecution(context);
           }
         },
       ),
@@ -907,9 +1151,9 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
     );
   }
 
-  void _finishExecution() {
-    if (concurrency != LxAsyncConcurrency.exhaustLatest) return;
-    _executionRunning = false;
+  void _finishExecution(LxExecutionContext context) {
+    if (!identical(_exclusiveExecution, context)) return;
+    _exclusiveExecution = null;
     if (!_trailingExecutionRequested || _isClosed || !_isActive) return;
 
     _trailingExecutionRequested = false;
@@ -975,7 +1219,7 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
   }
 
   Future<T> _waitActive() {
-    if (_executionId == _settledExecutionId && !_trailingExecutionRequested) {
+    if (_isSettled) {
       return _settledFutureOrCancelled();
     }
     final completer = Completer<T>();
@@ -1012,6 +1256,13 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
     }
   }
 
+  @override
+  bool _subscribeTo(LevitReactiveNotifier notifier) {
+    // Reads are reported before the result that can reveal them.
+    _inheritSensitivity([notifier]);
+    return super._subscribeTo(notifier);
+  }
+
   /// Re-runs the asynchronous computation if this computed value is active.
   ///
   /// Respects [concurrency] when an execution is already in progress and is a
@@ -1040,6 +1291,50 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
 
   bool _isActive = false;
   bool _isClosed = false;
+
+  bool _inheritsSensitivity = true;
+
+  /// Whether this value contains sensitive data.
+  ///
+  /// Becomes `true` automatically when the computation reads a sensitive
+  /// source, before the derived value reaches any observer, and stays `true`
+  /// if a later run no longer reads it. Assigning `false` declares the derived
+  /// value safe to show and stops this inheritance.
+  @override
+  bool get isSensitive => super.isSensitive;
+
+  @override
+  set isSensitive(bool value) {
+    if (!value) _inheritsSensitivity = false;
+    super.isSensitive = value;
+  }
+
+  static bool _isSensitiveSource(LevitReactiveNotifier source) =>
+      switch (source) {
+        // Channels are always redacted themselves; their collection decides.
+        _EntryChannel() => source.collection.isSensitive,
+        _RefreshSignal() => source.owner.isSensitive,
+        LxReactive<Object?>() => (source as LxReactive).isSensitive,
+        _ => false,
+      };
+
+  // Most programs mark nothing sensitive and never pay for the check.
+  bool get _mayInheritSensitivity =>
+      LxBase._hasSensitiveSources && !_isSensitive && _inheritsSensitivity;
+
+  void _inheritSensitivity(Iterable<LevitReactiveNotifier> sources) {
+    if (_mayInheritSensitivity && sources.any(_isSensitiveSource)) {
+      isSensitive = true;
+    }
+  }
+
+  void _inheritTrackedSensitivity(
+      _DependencyTracker tracker, List<LevitReactiveNotifier>? expected) {
+    if (!_mayInheritSensitivity) return;
+    // Asking a matching tracker for its reads would discard the match.
+    _inheritSensitivity(
+        tracker.matches(expected) ? expected! : tracker.dependencies);
+  }
 
   // Owned snapshot, never a pooled tracker's mutable storage. Null means that
   // subscriptions were released and an observed order cannot be reused.
@@ -1221,15 +1516,16 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
       return;
     }
 
-    // A large recapture already uses the tracker's dependency set.
+    // A large recapture already uses the tracker's dependency set. Subscribe
+    // first: releasing an old input can retire an entry this value now reads.
     final currentDeps = _subscriptions.toList(growable: false);
+    for (final dep in newDependencies) {
+      _subscribeTo(dep);
+    }
     for (final dep in currentDeps) {
       if (!newDependencies.contains(dep)) {
         _unsubscribeFrom(dep);
       }
-    }
-    for (final dep in newDependencies) {
-      _subscribeTo(dep);
     }
     final ordered = newDependencies.toList(growable: false);
     _recalculateGraphDepth(ordered);
@@ -1294,10 +1590,17 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
   ///
   /// The caller owns the returned [LxStream] and is responsible for calling
   /// [LxReactive.close] (or owning it via a controller/scope) when no longer
-  /// needed.
+  /// needed. The wrapper inherits sensitivity at creation.
   LxStream<R> transform<R>(Stream<R> Function(Stream<Val> stream) transformer) {
-    return LxStream<R>(transformer(stream));
+    return LxStream<R>(transformer(stream), isSensitive: isSensitive);
   }
+}
+
+// Reports an inactive computed to its reader. Its other inputs are reported
+// directly, so this also carries what the computed itself declares.
+final class _RefreshSignal extends LevitReactiveNotifier {
+  _RefreshSignal(this.owner);
+  final LxComputed<Object?> owner;
 }
 
 /// Captures all dependencies into a set (for Sync Computed).
@@ -1318,15 +1621,10 @@ class _DependencyTracker implements LevitReactiveObserver {
 
   bool hasCollectionReads = false;
 
-  // Whether unobserved computed values read by this capture may return their
-  // memoized value. Recomputations of active values read them directly.
-  bool reusesPullValues = false;
-
   _DependencyTracker();
 
   void clear() {
     hasCollectionReads = false;
-    reusesPullValues = false;
     // A matching read order never fills the fallback capture containers.
     if (_expected == null) {
       _listDeps.clear();

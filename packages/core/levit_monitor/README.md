@@ -22,8 +22,8 @@ Add `levit_monitor` when you need:
 
 ```yaml
 dependencies:
-  levit: ^0.3.1
-  levit_monitor: ^0.3.1
+  levit: ^0.4.0
+  levit_monitor: ^0.4.0
 ```
 
 ```dart
@@ -66,17 +66,26 @@ LevitMonitor.emitCustomEvent(
 - Primitives, lists, maps, `DateTime`, `Duration` (as `inMicroseconds`), and
   `Uri` serialize directly; other objects fall back to safe stringification
   (`toString()`), with cycle, 32-level nesting depth (`'<max depth>'`), and
-  non-finite number guards. (`LevitLogEvent` data also supports `toJson()`.)
+  non-finite number guards. (`LevitLogEvent` data also
+  supports `toJson()` and redacts sensitive reactives in its result.)
 - See [example/task_adapter.dart](https://github.com/softilab/levit/blob/main/packages/core/levit_monitor/example/task_adapter.dart)
   for bridging a `LevitTaskEngine` to `levit.tasks/tree` custom events.
 
 ## Awaited Lifecycle, Redaction & Retention
 
+The reactive task history map is redacted as a whole. Keep marking individual
+private task events sensitive. Derived stream wrappers copy sensitivity at
+creation, so configure it on the source first. Computed values that read a
+sensitive source are redacted too, unless you set `isSensitive = false` on them.
 - **Awaited attach/detach:** `LevitMonitor.attach`, `flush`, `detach`,
   `LevitMonitorMiddleware.updateTransport` (on `package:levit_monitor/spi.dart`),
   and transport `close` all return futures. Transport failures never corrupt
   application state and are aggregated in `LevitMonitorException` on awaited
   `flush` / `detach`.
+- **Errors stay visible:** The monitor records listener errors and still lets
+  them reach the code that wrote the value. If your `LevitMonitor.setFilter`
+  callback throws, that event is dropped and counted, the error is reported by
+  the next `flush` or `detach`, and the app is not affected.
 - **Auto-linking independence:** Attaching monitoring never alters the
   auto-linking setting (if you explicitly opted out via
   `Levit.disableAutoLinking()`, `LevitMonitor.attach()` preserves that choice).
@@ -110,7 +119,9 @@ LevitMonitor.emitCustomEvent(
 
 JSON remains the default. The built-in transports share the JSON text of a
 frozen event during fan-out. File output stays newline-delimited JSON and
-counts the encoded bytes, including the newline, against `maxBytes`.
+counts the encoded bytes, including the newline, against `maxBytes` (50 MiB by
+default). At the limit the transport drops and counts new events. Pass
+`maxBytes: null` only if something else rotates the file.
 
 To reduce WebSocket traffic during bursts, opt in on the producer.
 

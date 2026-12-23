@@ -66,14 +66,19 @@ void main() {
       // Async error with throwing listener still settles waiters.
       throwInListener = true;
       failAsync = true;
-      trigger.value = 3;
+      final reported = <Object>[];
+      void write(int value) => runZonedGuarded(
+          () => trigger.value = value, (error, _) => reported.add(error));
+      write(3);
       await expectLater(computed.wait, throwsStateError);
 
       failAsync = false;
-      trigger.value = 4;
+      write(4);
       expect(await computed.wait, 8);
+      await Future<void>.delayed(Duration.zero);
 
-      await expectLater(computed.close(), throwsA(isA<LxCleanupException>()));
+      expect(reported, [isStateError, isStateError]);
+      await computed.close();
       await trigger.close();
     },
   );

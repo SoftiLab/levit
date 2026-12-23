@@ -66,7 +66,10 @@ each event is still delivered separately.
 The task bridge reports execution metadata across engines in this isolate.
 Set `LevitTaskMetadata(sensitive: true)` on private tasks. Reattach the bridge
 when the user changes to rotate opaque identifiers. Mark sensitive reactives
-at construction with `isSensitive: true`. Names remain visible.
+at construction with `isSensitive: true`. Log data is redacted inside `toJson()`
+results too. Names remain visible. The monitor
+records listener errors without hiding them from the app. `LevitFileTransport`
+stops at 50 MiB unless you set `maxBytes`.
 
 If `list_sessions` is empty, check `LevitMonitor.isAttached` first, then
 `LevitMonitor.webSocketConnections`. An empty list means no built-in socket

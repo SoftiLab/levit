@@ -30,7 +30,7 @@ This package owns:
 
 ```yaml
 dependencies:
-  levit_dart_core: ^0.3.1
+  levit_dart_core: ^0.4.0
 ```
 
 ```dart
@@ -56,6 +56,11 @@ Future<void> main() async {
 
 ## Resource Ownership & Lifecycle Hooks
 
+Use `Levit.createScope` or the `Levit` facade to initialize the kit's
+reactive disposal adapter. A directly registered reactive then closes on
+removal, even with auto-linking disabled. The same rule applies to factory
+results. Keep borrowed reactives with their existing owner. The standalone
+`levit_scope` package has no dependency on the reactive runtime.
 Extend `LevitController` whenever a controller or service owns reactives,
 timers, subscriptions, or custom disposables (or implement `LevitDisposable`
 for simple 1-method `dispose()` services):
@@ -93,6 +98,9 @@ final class SessionService extends LevitController {
   resources close (closing is already active; new resources cannot be owned).
   Always delegate to `super.onInit()`, `await super.onBeforeClose()`, and
   `await super.onClose()`.
+- **Asynchronous `onInit`:** Nobody awaits it, so an error reaches the current
+  `Zone` when it happens. If teardown has already started, the error is part of
+  the disposal failure instead.
 - **Self-disposal guard:** Captured async initializers cannot dispose their own
   owner or containing scope (`StateError`). Request cancellation inside the
   initializer and await disposal externally. During failed factory cleanup,
@@ -109,12 +117,18 @@ Controller and store `lxAsyncComputed` helpers enter `LxWaiting` on first
 activation. Pass `emitWaitingOnRecompute: true` to enter it again on each
 recomputation with the previous value retained. The default keeps the
 previous status. Custom overrides and `LevitRef` implementations must accept
-`bool? emitWaitingOnRecompute` in 0.3.1 and forward
+`bool? emitWaitingOnRecompute` in 0.4.0 and forward
 `emitWaitingOnRecompute ?? showWaiting`. The deprecated `showWaiting` alias
-remains available until 0.4.0.
+remains available until 0.5.0.
 
 ## Stores & Scoped Overrides
 
+Circular store lookups raise `StateError`, including cycles between pending
+async builds. When a synchronous builder throws, the caller gets that error
+immediately. Await scope disposal to finish rollback in reverse ownership
+order and observe any cleanup failures in `LevitDisposalException`.
+When an asynchronous builder fails, every waiting caller gets the error and the
+next lookup builds again.
 `LevitStore` and `LevitAsyncStore` define reusable state recipes identified by
 the definition object plus optional variant tag. Child scopes inherit an
 ancestor store by default unless `localOnly: true` or a local override is

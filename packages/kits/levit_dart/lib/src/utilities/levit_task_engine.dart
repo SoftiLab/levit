@@ -10,6 +10,8 @@ part of '../kit_library.dart';
 ///
 /// Always own this engine in a controller via `own(...)` or await [dispose]
 /// when done; disposal waits cooperatively for active runners to finish.
+/// Cancelled work that does not stop gives up its slot to waiting work after
+/// [cancellationGrace].
 ///
 /// ```dart
 /// final engine = LevitTaskEngine(maxConcurrent: 4);
@@ -54,7 +56,8 @@ class LevitTaskEngine
 
   /// Lazy reactive snapshot of this engine's structured task-group tree.
   ///
-  /// Closed automatically when this engine is disposed.
+  /// Closed automatically when this engine is disposed. Synchronous listener
+  /// exceptions are isolated from admission, completion and cancellation.
   LxReadable<LevitTaskTreeSnapshot> get taskTree =>
       _taskTree ??= LxVar(LevitTaskTreeSnapshot._(rootGroup));
   int _pendingCount = 0;
@@ -63,7 +66,10 @@ class LevitTaskEngine
   /// their underlying queue entry.
   int get pendingCount => _pendingCount;
 
-  /// Number of task executions currently running.
+  /// Number of task executions currently running, including cancelled ones that
+  /// have not ended yet.
+  ///
+  /// Can exceed [maxConcurrent] after the [cancellationGrace].
   int get runningCount => _activeExecutions.length;
   int _priorityCursor = 0;
   static const _priorityCycle = [
@@ -79,7 +85,12 @@ class LevitTaskEngine
   void _notifyTaskTree() {
     final tree = _taskTree;
     if (tree != null && !tree.isDisposed) {
-      tree.value = LevitTaskTreeSnapshot._(rootGroup);
+      try {
+        tree.value = LevitTaskTreeSnapshot._(rootGroup);
+      } catch (_) {
+        // A tree observer must never strand an admitted task or interrupt
+        // terminal bookkeeping. Match the event observer isolation policy.
+      }
     }
   }
 
@@ -110,6 +121,40 @@ class LevitTaskEngine
     _schedulePump();
   }
 
+  Duration? _cancellationGrace;
+
+  /// How long cancelled or superseded work may keep its worker slot while
+  /// other work waits for one (defaults to 1 second).
+  ///
+  /// Cancellation is cooperative, so an operation that ignores it, such as a
+  /// plain HTTP request, keeps running. The time starts when a task has to wait
+  /// because every slot is taken. Afterwards, cancelled executions no longer
+  /// count towards [maxConcurrent] and the waiting work starts beside them.
+  /// They still count in [runningCount], and [drain] and [dispose] still wait
+  /// for them.
+  ///
+  /// Set `null` to keep the slot until the work has really ended, for example
+  /// when [maxConcurrent] is `1` to prevent any overlap. Work that never ends
+  /// then blocks its slot for good.
+  ///
+  /// Throws an [ArgumentError] when set to a negative duration.
+  Duration? get cancellationGrace => _cancellationGrace;
+
+  set cancellationGrace(Duration? value) {
+    _cancellationGrace = _checkGrace(value);
+    _graceTimer?.cancel();
+    _graceTimer = null;
+    _watchCancelledSlots();
+  }
+
+  static Duration? _checkGrace(Duration? value) {
+    if (value != null && value.isNegative) {
+      throw ArgumentError.value(
+          value, 'cancellationGrace', 'Must not be negative');
+    }
+    return value;
+  }
+
   /// The cache provider used by this engine.
   LevitTaskCacheProvider cacheProvider;
 
@@ -134,6 +179,9 @@ class LevitTaskEngine
   final Map<Object, _TaskGroup> _groups = {};
   final Map<String, _TaskExecution> _executions = {};
   final Set<_TaskExecution> _activeExecutions = {};
+  // Cancelled executions that still run but gave up their slot.
+  final Set<_TaskExecution> _withoutSlot = {};
+  Timer? _graceTimer;
   final Queue<_TaskExecution> _highPriorityQueue = Queue<_TaskExecution>();
   final Queue<_TaskExecution> _normalPriorityQueue = Queue<_TaskExecution>();
   final Queue<_TaskExecution> _lowPriorityQueue = Queue<_TaskExecution>();
@@ -145,6 +193,8 @@ class LevitTaskEngine
   /// * [maxConcurrent]: Maximum simultaneous executions (must be >= 1).
   /// * [maxPending]: Queue capacity limit (defaults to `256`; `null` for
   ///   unbounded; must be >= 1 when non-null).
+  /// * [cancellationGrace]: How long cancelled work may keep a slot that other
+  ///   work waits for (defaults to 1 second; `null` for no limit).
   /// * [cacheProvider]: Cache backend; defaults to
   ///   [LevitTaskCacheProvider.inMemory].
   /// * [onTaskError]: Optional fallback handler for terminal task errors.
@@ -152,15 +202,18 @@ class LevitTaskEngine
   ///   this engine.
   /// * [ownerPath]: Diagnostic owner label attached to events (defaults to `'?'`).
   ///
-  /// Throws a [RangeError] if [maxConcurrent] < 1 or [maxPending] < 1.
+  /// Throws a [RangeError] if [maxConcurrent] < 1 or [maxPending] < 1, and an
+  /// [ArgumentError] if [cancellationGrace] is negative.
   LevitTaskEngine({
     required int maxConcurrent,
     this.maxPending = 256,
+    Duration? cancellationGrace = const Duration(seconds: 1),
     LevitTaskCacheProvider? cacheProvider,
     this.onTaskError,
     this.onTaskEvent,
     this.ownerPath = '?',
   })  : _maxConcurrent = maxConcurrent,
+        _cancellationGrace = _checkGrace(cancellationGrace),
         cacheProvider = cacheProvider ?? LevitTaskCacheProvider.inMemory() {
     if (maxConcurrent < 1) {
       throw RangeError.range(maxConcurrent, 1, null, 'maxConcurrent');
@@ -221,24 +274,49 @@ class LevitTaskEngine
   }) {
     if (event == null) return;
     event._engineGeneratedIds = true;
-    try {
-      final callback =
-          onEvent ?? _executions[event.executionId]?.config.onEvent;
-      callback?.call(event);
-    } catch (_) {
-      // Per-execution instrumentation must never affect application work.
+    void emit() {
+      try {
+        final callback =
+            onEvent ?? _executions[event.executionId]?.config.onEvent;
+        callback?.call(event);
+      } catch (_) {
+        // Per-execution instrumentation must never affect application work.
+      }
+      try {
+        onTaskEvent?.call(event);
+      } catch (_) {
+        // Instrumentation must never affect application work.
+      }
+      LevitTaskMiddleware._emit(event);
     }
-    try {
-      onTaskEvent?.call(event);
-    } catch (_) {
-      // Instrumentation must never affect application work.
-    }
-    LevitTaskMiddleware._emit(event);
+
+    final running = _currentTaskZone?.execution;
+    running == null ? emit() : running.callback(emit);
+  }
+
+  // A leaf that awaits another task on its own engine can hold the only slot
+  // that task could run in. Code the leaf merely triggered is never awaited:
+  // lifecycle callbacks, reactive listeners, and workers or computed values.
+  bool _isSubmittingFromLeaf() {
+    final caller = _currentTaskZone?.execution;
+    return caller != null &&
+        caller.state == _TaskExecutionState.running &&
+        identical(caller.config.group.engine, this) &&
+        !LxSpi.isTriggeredBy(caller.leaf) &&
+        identical(LxExecutionContext.current, caller.reactiveContext);
   }
 
   /// Schedules [task] and returns its eventual result [Future].
   ///
-  /// Shorthand for `submit(...).result`. Use [submit] when you need execution
+  /// Like [submit], throws [StateError] when called by the body of a running
+  /// leaf on this engine. Use a group body to coordinate work.
+  ///
+  /// A failure reaches [onError] or [onTaskError] when one is set, and every
+  /// listener of the returned [Future]. If there is neither, it is reported to
+  /// the current [Zone] like any other unhandled asynchronous error, once per
+  /// execution. Cancelled, superseded and dropped work is never reported.
+  ///
+  /// Use [submit] when you need execution
   /// identity, per-execution cancellation, or a non-throwing [LevitTaskResult]
   /// via [LevitTaskExecution.outcome].
   ///
@@ -283,12 +361,20 @@ class LevitTaskEngine
       onEvent: onEvent,
       metadata: metadata,
       debugName: debugName,
-    ).result;
+    )._scheduledResult;
   }
 
   /// Submits [task] and returns a [LevitTaskExecution] handle exposing
   /// execution identity, [LevitTaskExecution.result],
   /// [LevitTaskExecution.outcome], and cooperative [LevitTaskExecution.cancel].
+  ///
+  /// The task runs in its submitting zone, including after queueing. A
+  /// coalesced replacement uses the newest submission's zone. Submitting
+  /// from the body of a running leaf on this engine throws [StateError] to
+  /// avoid a worker waiting on its own slot. Coordinate leaves in a group body.
+  /// Task callbacks, reactive listeners and workers triggered by a leaf may
+  /// submit follow-up work, also after an `await`, because the leaf does not
+  /// wait for them.
   ///
   /// * [id]: Logical task ID used for conflict handling and cancellation;
   ///   auto-generated when omitted. Conflict policies are scoped to the
@@ -340,6 +426,10 @@ class LevitTaskEngine
   }) {
     _ensureUsable();
 
+    if (_isSubmittingFromLeaf()) {
+      throw StateError(
+          'Coordinate same-engine tasks from a group body, outside a running leaf.');
+    }
     final taskId = id ?? _generateTaskId();
     final taskMetadata = metadata ??
         (debugName == null
@@ -374,7 +464,7 @@ class LevitTaskEngine
   /// its eventual result [Future].
   ///
   /// Both [input] and the returned [T] must be sendable across isolate
-  /// boundaries. Shorthand for `submitIsolate(...).result`.
+  /// boundaries. Unobserved failures are reported as described on [schedule].
   Future<T> scheduleIsolate<I, T>(
     LevitIsolateTask<I, T> task,
     I input, {
@@ -412,7 +502,7 @@ class LevitTaskEngine
       onEvent: onEvent,
       metadata: metadata,
       debugName: debugName,
-    ).result;
+    )._scheduledResult;
   }
 
   /// Submits a top-level or static [task] to run in a spawned `Isolate` and
@@ -420,7 +510,8 @@ class LevitTaskEngine
   ///
   /// [task] must be a top-level function or static method, and both [input] and
   /// the returned [T] must be sendable across isolate boundaries. See [submit]
-  /// for parameter semantics. The submitted callback runs one [LevitTaskContext.offload] step.
+  /// for parameter semantics. The submitted callback runs one
+  /// [LevitTaskContext.offload] step, whose isolate ends with [task].
   LevitTaskExecution<T> submitIsolate<I, T>(
     LevitIsolateTask<I, T> task,
     I input, {
@@ -608,6 +699,7 @@ class LevitTaskEngine
       disposition: disposition,
       result: execution.completer.future.then((value) => value as T),
       cancel: () => cancelExecution(execution.executionId),
+      execution: execution,
       takeCleanupFailure: () {
         final failure = execution.cleanupFailure;
         execution.cleanupFailure = null;
@@ -647,11 +739,39 @@ class LevitTaskEngine
 
   void _processQueue() {
     if (_disposed) return;
-    while (_pendingCount > 0 && _activeExecutions.length < _maxConcurrent) {
+    while (_pendingCount > 0 && _hasFreeSlot) {
       final execution = _takeNextEligible();
       if (execution == null) return;
       _start(execution);
     }
+    _watchCancelledSlots();
+  }
+
+  bool get _hasFreeSlot =>
+      _activeExecutions.length - _withoutSlot.length < _maxConcurrent;
+
+  // Runs a timer only while work waits for a slot that cancelled work holds.
+  void _watchCancelledSlots() {
+    final grace = _cancellationGrace;
+    if (grace == null ||
+        _graceTimer != null ||
+        _disposed ||
+        _pendingCount == 0 ||
+        _hasFreeSlot) {
+      return;
+    }
+    final cancelled = [
+      for (final execution in _activeExecutions)
+        if (execution.cancellation.isCancelled &&
+            !_withoutSlot.contains(execution))
+          execution,
+    ];
+    if (cancelled.isEmpty) return;
+    _graceTimer = Timer(grace, () {
+      _graceTimer = null;
+      _withoutSlot.addAll(cancelled.where(_activeExecutions.contains));
+      _processQueue();
+    });
   }
 
   _TaskExecution? _takeNextEligible() {
@@ -696,17 +816,18 @@ class LevitTaskEngine
     }
     _activeExecutions.add(execution);
     _notifyTaskTree();
-    final runner = runZoned(
-      () => _run(execution),
-      zoneValues: {
-        _taskZoneKey: (group: execution.config.group, execution: execution),
-      },
-    );
+    LxSpi.enterTriggerOwner();
+    final runner = LxSpi.forkZone(execution.config.zone, {
+      _taskZoneKey: _TaskZone(execution.config.group, execution.leaf),
+      LxSpi.triggerOwnerZoneKey: execution.leaf,
+    }).run(() => _run(execution));
     // Track the actual runner, including its async continuations/finally work.
     // A second completion proxy adds no lifetime protection.
     _runners.add(runner);
     unawaited(
       runner.whenComplete(() {
+        LxSpi.exitTriggerOwner();
+        execution.leaf.execution = null;
         _runners.remove(runner);
       }),
     );
@@ -714,6 +835,7 @@ class LevitTaskEngine
 
   Future<void> _run(_TaskExecution execution) async {
     final config = execution.config;
+    execution.reactiveContext = LxExecutionContext.current;
 
     try {
       // Keep admission asynchronous even without caching, without constructing
@@ -748,7 +870,7 @@ class LevitTaskEngine
       }
       if (cachedResult != null) {
         try {
-          config.onSuccess?.call(cachedResult.result);
+          execution.callback(() => config.onSuccess?.call(cachedResult.result));
         } catch (_) {
           // Result observers do not alter cached application work.
         }
@@ -763,7 +885,7 @@ class LevitTaskEngine
       }
 
       try {
-        config.onStart?.call();
+        execution.callback(() => config.onStart?.call());
       } catch (_) {
         // Start observers must not fail or strand task execution.
       }
@@ -834,6 +956,7 @@ class LevitTaskEngine
               taskId: execution.taskId,
               cachePolicy: config.cachePolicy,
               result: result,
+              cancellation: execution.cancellation,
               groupId: cacheScope,
             );
           }
@@ -848,7 +971,7 @@ class LevitTaskEngine
             return;
           }
           try {
-            config.onSuccess?.call(result);
+            execution.callback(() => config.onSuccess?.call(result));
           } catch (_) {
             // Result observers do not alter successful application work.
           }
@@ -963,7 +1086,7 @@ class LevitTaskEngine
     }
     execution.progress = value;
     try {
-      execution.config.onProgress?.call(value);
+      execution.callback(() => execution.config.onProgress?.call(value));
     } catch (_) {
       // Progress observers are instrumentation and must remain isolated.
     }
@@ -1009,9 +1132,11 @@ class LevitTaskEngine
     StackTrace deliveredStack = stackTrace;
     final handler = execution.config.onError ?? onTaskError;
     if (handler != null) {
+      execution.failureHandled = true;
       try {
-        handler(error, stackTrace);
+        execution.callback(() => handler(error, stackTrace));
       } catch (handlerError, handlerStack) {
+        execution.failureHandled = false;
         deliveredError = handlerError;
         deliveredStack = handlerStack;
       }
@@ -1059,12 +1184,20 @@ class LevitTaskEngine
       stackTrace: stackTrace,
     );
     _finalize(execution);
-    try {
-      onCancel?.call();
-    } catch (_) {
-      // Cancellation observers do not change cancellation semantics.
+    void notifyCancellation() {
+      try {
+        onCancel?.call();
+      } catch (_) {
+        // Cancellation observers do not change cancellation semantics.
+      }
+      _emitTaskEvent(event, onEvent: onEvent);
     }
-    _emitTaskEvent(event, onEvent: onEvent);
+
+    if (identical(_currentTaskZone?.execution, execution)) {
+      notifyCancellation();
+    } else {
+      execution.config.zone.run(notifyCancellation);
+    }
     execution.config.group._taskFinished(execution);
     if (!execution.completer.isCompleted) {
       execution.completer.completeError(
@@ -1106,6 +1239,7 @@ class LevitTaskEngine
     execution.deadlineTimer?.cancel();
     execution.deadlineTimer = null;
     _activeExecutions.remove(execution);
+    _withoutSlot.remove(execution);
     _executions.remove(execution.executionId);
     final group = _groups[execution.schedulingKey];
     if (group != null) {
@@ -1259,6 +1393,7 @@ class LevitTaskEngine
       _completeCancelled(execution, queuedReason);
     } else {
       _notifyTaskTree();
+      _watchCancelledSlots();
     }
   }
 
@@ -1311,6 +1446,8 @@ class LevitTaskEngine
   void requestCancel() {
     if (_disposed) return;
     _disposed = true;
+    _graceTimer?.cancel();
+    _graceTimer = null;
     rootGroup.cancel(
       const LevitTaskCancellationReason(LevitTaskCancellationKind.ownerClosed),
     );
@@ -1507,5 +1644,8 @@ void _levitTaskIsolateEntry(List<Object?> message) async {
     );
   } finally {
     context._close();
+    // The task owns this isolate. A timer or port it left open must not delay
+    // its result or keep the owner from closing.
+    exitCurrentIsolate();
   }
 }

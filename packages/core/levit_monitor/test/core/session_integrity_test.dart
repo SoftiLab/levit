@@ -35,6 +35,8 @@ class _Sink implements LevitTransport {
 
 class _Owner extends LevitController {}
 
+class _PrivateJobs extends LevitController with LevitReactiveTasksMixin {}
+
 class _Captured extends LevitController {
   late final field = lxComputed(() => 1);
   _Captured() {
@@ -267,6 +269,39 @@ void main() {
     expect(LevitMonitor.snapshot.toString(), isNot(contains('private-')));
     await adapter.dispose();
     await engine.dispose();
+  });
+
+  test('private task maps and filtered stream values stay out of all telemetry',
+      () async {
+    final sink = _Sink();
+    await LevitMonitor.attach(transport: sink, historyCapacity: 128);
+    LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);
+    final scope = Levit.createScope('jobs');
+    addTearDown(scope.dispose);
+    final jobs = scope.put(_PrivateJobs.new);
+    await jobs.runTask((_) => 'private-result',
+        id: 'private-id', metadata: const LevitTaskMetadata(sensitive: true));
+    await jobs.runTask((_) => 1, id: 'ordinary');
+    final input = StreamController<String>.broadcast();
+    final source = LxStream(input.stream, isSensitive: true);
+    final output = source.where((_) => true);
+    addTearDown(input.close);
+    addTearDown(source.close);
+    addTearDown(output.close);
+    output.addListener(() {});
+    input.add('private-stream');
+    await Future<void>.delayed(Duration.zero);
+    expect(output.status.valueOrNull, 'private-stream');
+    await LevitMonitor.flush();
+    expect(sink.rows.toString(), contains('ordinary'));
+    for (final data in [
+      sink.rows,
+      LevitMonitor.history.map((e) => e.data).toList(),
+      LevitMonitor.snapshot,
+      await sink.reconnect()
+    ]) {
+      expect(data.toString(), isNot(contains('private-')));
+    }
   });
 
   for (final capacity in [0, 32]) {

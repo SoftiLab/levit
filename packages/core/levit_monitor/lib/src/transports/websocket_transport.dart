@@ -152,7 +152,12 @@ class LevitWebSocketTransport extends LevitTransport {
 
   /// Connects to [serverUrl] using the platform WebSocket implementation (or
   /// [connectionBuilder] when supplied) with automatic exponential backoff
-  /// (`1s` to `32s` cap).
+  /// (`1s` to `32s` cap). The delay starts over once the relay acknowledges an
+  /// event.
+  ///
+  /// [onError] receives connection failures, including a relay that rejects a
+  /// message as too large. The complete state is sent as one message on every
+  /// connection, so raise the limit of the relay in that case.
   ///
   /// **Authentication & query parameters:**
   /// - On `dart:io` platforms (without a custom [connectionBuilder]), [token]
@@ -270,7 +275,8 @@ class LevitWebSocketTransport extends LevitTransport {
       (_) {
         if (!identical(_connection, connection) || _closing) return;
         _ready = true;
-        _retryAttempts = 0;
+        // A relay can accept the socket and still reject every message.
+        if (!requireAcknowledgement) _retryAttempts = 0;
         _onConnectController.add(null);
         _onReady?.call(this);
         _pump();
@@ -284,6 +290,7 @@ class LevitWebSocketTransport extends LevitTransport {
   }
 
   void _acknowledge() {
+    _retryAttempts = 0;
     _ackTimer?.cancel();
     _ackTimer = null;
     _inFlight?.complete.complete();

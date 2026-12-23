@@ -22,32 +22,42 @@ Future<void> main(List<String> args) async {
     return;
   }
 
-  final server = await LevitMcpServer.start(
-    config: config,
-    channel: stdioChannel(input: stdin, output: stdout),
-    logSink: stderr,
-  );
-
-  final signalSubscriptions = <StreamSubscription<ProcessSignal>>[];
-  void watchSignal(ProcessSignal signal) {
-    signalSubscriptions.add(
-      signal.watch().listen((_) {
-        unawaited(server.close());
-      }),
-    );
+  // Listen before announcing the relay, so that an early signal still ends the
+  // process in an orderly way.
+  final stopRequested = Completer<void>();
+  for (final signal in [
+    ProcessSignal.sigint,
+    if (!Platform.isWindows) ProcessSignal.sigterm,
+  ]) {
+    signal.watch().listen((_) {
+      // A second signal does not wait for the shutdown.
+      if (stopRequested.isCompleted) exit(1);
+      stopRequested.complete();
+    });
   }
 
-  watchSignal(ProcessSignal.sigint);
-  if (!Platform.isWindows) {
-    watchSignal(ProcessSignal.sigterm);
-  }
-
+  final LevitMcpServer server;
   try {
-    await server.done;
-  } finally {
-    for (final sub in signalSubscriptions) {
-      await sub.cancel();
-    }
-    await server.close();
+    server = await LevitMcpServer.start(
+      config: config,
+      channel: stdioChannel(input: stdin, output: stdout),
+      logSink: stderr,
+    );
+  } on SocketException catch (error) {
+    stderr
+      ..writeln('Error: Cannot listen on 127.0.0.1:${config.port}.')
+      ..writeln('${error.osError?.message ?? error.message}.')
+      ..writeln(
+        'If another levit_mcp is running, stop it or choose a different '
+        '--port and connect your app to that port.',
+      );
+    await stderr.flush();
+    exit(69);
   }
+
+  await Future.any([server.done, stopRequested.future]);
+  await server.close();
+  // An open stdin or a producer that is slow to disconnect must not keep the
+  // process alive.
+  exit(0);
 }

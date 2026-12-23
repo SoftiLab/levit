@@ -1,7 +1,27 @@
-## 0.3.1
+## 0.4.0
 
-- Require `levit_reactive`, `levit_scope` and `levit_dart_core` at `^0.3.1`.
-  The monitoring protocol is unchanged.
+The planned 0.3.1 release was skipped. Its changes are included here. See the
+[0.4.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-040)
+for migration notes.
+
+### Breaking
+
+- Attaching the monitor no longer keeps listener errors from the code that wrote
+  the value. Your own `onReactiveError` middleware still handles them.
+- `LevitFileTransport` stops at 50 MiB by default. Set `maxBytes` to change the
+  limit, or pass `null` if something else rotates the file.
+- `LevitLogEvent.toJson()` expands objects that have a `toJson()` method and
+  redacts sensitive reactives in the result. It used to return the object.
+
+### Fixed
+
+- Drop and count an event when the filter throws, and report the error from the
+  next `flush` or `detach`, instead of breaking the application write.
+- Record a write only if it was applied.
+- Report a message that the relay finds too large to `onError`, and keep slowing
+  down retries until the relay acknowledges an event.
+
+Requires `levit_reactive`, `levit_scope` and `levit_dart_core` at `^0.4.0`.
 
 ## 0.3.0
 

@@ -1,8 +1,49 @@
-## 0.3.1
+## 0.4.0
+
+The planned 0.3.1 release was skipped. Its changes are included here. See the
+[0.4.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-040)
+for migration notes.
+
+### Breaking
+
+- Asynchronous `LxWorker` failures go to the current `Zone` even when worker
+  statistics are enabled. So do errors thrown by `onProcessingError`.
+- An error thrown by an observer when an `LxFuture` or `LxAsyncComputed`
+  completes goes to the current `Zone` right away instead of surfacing from
+  `close()`.
+- `LxStream` reports a failed subscription, such as a second listen on a
+  single-subscription stream, as an `LxError` instead of throwing.
+- Computed values that read a sensitive source, and streams derived from one,
+  are now sensitive too. Set `isSensitive = false` on a derived value that is
+  safe to show.
+- Closed collections no longer change their backing storage. `removeAt`,
+  `removeLast`, `update` and `putIfAbsent` throw `StateError` after close, and
+  other mutations do nothing.
+
+### Added
 
 - Add `emitWaitingOnRecompute` to `LxAsyncComputed`, `LxComputed.async` and
   `LxComputed.deferred`. The default remains `false`. A non-null value takes
-  precedence over `showWaiting`, deprecated for removal in 0.4.0.
+  precedence over `showWaiting`, deprecated for removal in 0.5.0.
+- Add the SPI marker `LevitReactiveErrorObserver` for tools that record listener
+  errors without handling them, and `LxSpi` hooks for triggered work and zones.
+
+### Fixed
+
+- Stop workers, async computed values and async batches that keep triggering
+  their own next run from growing memory or overflowing the stack.
+- Return current computed values when they are read inside a synchronous or
+  asynchronous batch.
+- Run a computed value without listeners once per change, however often other
+  computed values or observers read it. Chains that read each value twice used
+  to double the work at every level.
+- Start one `LxAsyncComputed` run when a batch changes several of its inputs,
+  and don't let an abandoned run hold back the run of a new observer.
+- Invalidate consumers when an inactive computed value is refreshed, and let a
+  failed eager computed value recover when an input it read changes.
+- Keep a worker running after its callback, error handler or statistics
+  listener throws.
+- Keep the entries when a reactive map is assigned a view of itself.
 - Preserve normal notification order and coalescing for writes inside
   listeners while an unrelated `batchAsync` is open.
 

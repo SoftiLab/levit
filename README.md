@@ -337,8 +337,8 @@ Levit stands on the shoulders of ideas proven across Dart, Flutter, and other ec
 
 ## Beta Status & Contributing
 
-Levit `0.3.1` is in **public beta**. [Upgrade all direct Levit dependencies
-together](docs/using/UPGRADING.md#upgrading-to-levit-031). Since `0.2.0`,
+Levit `0.4.0` is in **public beta**. [Upgrade all direct Levit dependencies
+together](docs/using/UPGRADING.md#upgrading-to-levit-040). Since `0.2.0`,
 `LWatch` and automatically watched views follow
 the identity of each reactive object. If a getter creates a new wrapper on
 every read, [move it to the controller](docs/using/UPGRADING.md#upgrading-to-levit-020)

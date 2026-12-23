@@ -120,7 +120,9 @@ class Levit {
 
   /// Instantiates and registers a dependency.
   ///
-  /// The [builder] is executed immediately.
+  /// The [builder] is executed immediately. A directly registered [LxReactive]
+  /// is owned by this registration and closed on removal, including when
+  /// auto-linking is disabled. Collection contents remain borrowed.
   /// If [permanent] is `true`, the instance survives a *non-forced* [reset].
   /// Scope disposal always force-clears permanent registrations so they do not
   /// leak across disposed scopes. Prefer `permanent: true` on root or
@@ -374,7 +376,24 @@ class Levit {
   static LevitScopeMiddleware? _autoDisposeMiddleware;
   static bool _autoLinkingDisabledByUser = false;
 
+  static bool _resourcesInstalled = false;
+
+  static void _installResources() {
+    if (_resourcesInstalled) return;
+    LsSpi.installResourceAdapter(
+      matches: (item) => item is LxReactive,
+      check: (item) {
+        if (item is LxReactive && LxSpi.isExecuting(item)) {
+          throw StateError('A reactive cannot remove its own registration.');
+        }
+      },
+      close: (item) => LxSpi.closeSyncOrAsync(item as LxReactive),
+    );
+    _resourcesInstalled = true;
+  }
+
   static void _ensureDefaultAutoLinking() {
+    _installResources();
     if (!_autoLinkingDisabledByUser) {
       if (_autoLinkMiddleware == null) {
         enableAutoLinking();
@@ -414,6 +433,7 @@ class Levit {
   /// `lx*` shorthand such as `lxComputed`, `lxAsyncComputed`, `lxStream`, or
   /// `lxFuture`).
   static void enableAutoLinking() {
+    _installResources();
     _autoLinkingDisabledByUser = false;
     if (_autoLinkMiddleware != null) {
       if (!Lx.containsMiddleware(_autoLinkMiddleware!)) {
@@ -434,6 +454,7 @@ class Levit {
   /// Advanced option for applications that prefer fully manual `own(...)`
   /// registration without constructor/`onInit` capture zones.
   static void disableAutoLinking() {
+    _installResources();
     _autoLinkingDisabledByUser = true;
     if (_autoLinkMiddleware == null) return; // Already disabled
 

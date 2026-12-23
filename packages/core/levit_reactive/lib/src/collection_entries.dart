@@ -24,7 +24,15 @@ final class _EntryChannel extends LxBase<Object?> {
       _name ??= '${collection.name ?? collection.runtimeType}[$id]';
 
   @override
-  void _protectedOnInactive() => retireIfUnused();
+  void _protectedOnInactive() {
+    // A running capture may already have read this channel. Keep it until the
+    // capture had time to observe it.
+    if (_LevitReactiveCore.proxy != null) {
+      collection._scheduleRetireCheck(this);
+    } else {
+      retireIfUnused();
+    }
+  }
 
   void retireIfUnused() {
     if (isDisposed || hasListener) return;
@@ -506,6 +514,9 @@ mixin _PreciseCollection<C> on LxVar<C> {
     _singleWrite = false;
     _written = null;
     _forceRefresh = false;
+    // Entry listeners run before whole-collection listeners. A computed they
+    // read must already see that the collection changed.
+    _touch();
     try {
       if (!LevitReactiveMiddleware._hasBatchMiddlewares) {
         _LevitReactiveCore._batchDepth++;
@@ -558,6 +569,7 @@ mixin _PreciseCollection<C> on LxVar<C> {
 
   @override
   void mutate(void Function(C) mutator) {
+    if (isDisposed) return;
     try {
       mutator(_value);
     } finally {
@@ -567,6 +579,7 @@ mixin _PreciseCollection<C> on LxVar<C> {
 
   @override
   void updateValue(C Function(C) update) {
+    if (isDisposed) return;
     final C next;
     try {
       next = update(_value);

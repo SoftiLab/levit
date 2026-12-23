@@ -10,6 +10,51 @@ abstract final class LsSpi {
   static final Object _zoneScopeKey = Object();
   static bool _zoneKeyExposed = false;
 
+  static bool Function(Object)? _ownsResource;
+  static FutureOr<void> Function(Object)? _closeResource;
+  static void Function(Object)? _checkResource;
+
+  /// Installs the kit's internal, unstable reactive disposal adapter once per
+  /// isolate. [matches] selects directly registered resources and factory
+  /// results. [check] rejects self-disposal before removal. [close] is awaited
+  /// after native disposal interfaces have taken precedence.
+  static void installResourceAdapter({
+    required bool Function(Object) matches,
+    required void Function(Object) check,
+    required FutureOr<void> Function(Object) close,
+  }) {
+    _ownsResource ??= matches;
+    _checkResource ??= check;
+    _closeResource ??= close;
+  }
+
+  /// Internal, unstable hook for failed store construction. Scope teardown
+  /// waits for [cleanup] and reports failures even after registration removal.
+  static Future<void> trackRollback(
+      LevitScope scope, Object owner, Future<void> Function() cleanup) {
+    Future<void> rollback() async {
+      try {
+        await cleanup();
+      } catch (error, stack) {
+        (scope._cancellationFailures ??= []).add(LevitDisposalFailure(
+          resource: owner,
+          error: error,
+          stackTrace: stack,
+        ));
+      }
+    }
+
+    if (scope.isClosing || scope.isDisposed) return rollback();
+    return Future<void>.value(scope.runInitialization(rollback));
+  }
+
+  /// Internal, unstable hook for registered instances that construct their
+  /// value after registration. Lookups made in [scope] while [build] runs count
+  /// as dependencies of [consumer], which therefore closes before them.
+  static R runConstruction<R>(
+          LevitScope scope, Object consumer, R Function() build) =>
+      scope._guardInitialization(build, consumer: consumer);
+
   /// The [Zone] key used to identify the active [LevitScope].
   ///
   /// **Side effect:** Reading this getter permanently disables the zero-zone
@@ -320,6 +365,18 @@ extension LevitScopeImplicitScopeExtension on LevitScope {
   ///
   /// Returns the result of [callback].
   R run<R>(R Function() callback) {
+    if (identical(Zone.current[LsSpi._zoneScopeKey], this)) {
+      // The zone already binds this scope, across asynchronous gaps too. Another
+      // zone would only nest, once per run, under work that keeps triggering
+      // itself. A synchronous bridge to another scope must still step aside.
+      final previousSync = Ls._syncScope;
+      Ls._syncScope = null;
+      try {
+        return callback();
+      } finally {
+        Ls._syncScope = previousSync;
+      }
+    }
     return runZoned(
       callback,
       zoneValues: {LsSpi._zoneScopeKey: this},

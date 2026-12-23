@@ -118,12 +118,12 @@ abstract class LevitRef {
   /// First activation enters [LxWaiting]. Set [emitWaitingOnRecompute] to
   /// `true` to enter [LxWaiting] again on recomputation, retaining the last
   /// value. A non-null setting overrides the deprecated [showWaiting] alias
-  /// (removed in 0.4.0). The effective default is `false`.
+  /// (removed in 0.5.0). The effective default is `false`.
   LxAsyncComputed<T> lxAsyncComputed<T>(
     Future<T> Function() compute, {
     bool Function(T previous, T current)? equals,
     bool? emitWaitingOnRecompute,
-    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.4.0.')
+    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.5.0.')
     bool showWaiting = false,
     bool staticDeps = false,
     T? initial,
@@ -177,9 +177,8 @@ abstract class LevitRef {
 /// - If a synchronous builder throws, any resources already registered via
 ///   `ref.own` / `ref.onDispose` (and auto-linked reactives) are disposed in
 ///   reverse order and the failed registration is removed so subsequent
-///   lookups retry cleanly. (Contrast with [LevitAsyncStore], where an
-///   asynchronously rejected `Future<T>` remains cached until `delete` or scope
-///   disposal.)
+///   lookups retry cleanly. A store whose value is a `Future` that rejects
+///   follows the [LevitAsyncStore] rules.
 ///
 /// ```dart
 /// final counterStore = LevitStore<LxInt>((ref) {
@@ -246,8 +245,10 @@ class LevitStore<T> {
   /// inheriting from ancestors.
   ///
   /// Throws a [StateError] on circular store dependencies, or rethrows any
-  /// error thrown while building the store value (after cleaning up partially
-  /// owned resources).
+  /// synchronous builder error immediately. The scope awaits rollback of
+  /// partially owned resources and reports cleanup failures on disposal.
+  /// Circular lookups after an await fail the asynchronous build with a
+  /// [StateError].
   T findIn(LevitScope scope, {Object? tag, bool localOnly = false}) {
     Levit._ensureDefaultAutoLinking();
     final instanceKey =
@@ -342,9 +343,10 @@ class LevitStore<T> {
 /// - Cyclic store dependencies throw a [StateError].
 /// - If the builder throws synchronously before returning a `Future<T>`,
 ///   partially owned resources are disposed and the next lookup retries.
-/// - If the returned `Future<T>` rejects asynchronously, captured reactives
-///   are disposed, **but the rejected `Future<T>` remains cached** in the
-///   scope until [delete] / [deleteIn] or scope disposal.
+/// - If the returned `Future<T>` rejects asynchronously, lookups that were
+///   already waiting receive the error, partially owned resources are
+///   disposed, and the next lookup runs the builder again. A temporary outage
+///   therefore never disables the store for the rest of the scope's lifetime.
 ///
 /// ```dart
 /// final configStore = LevitStore.async<AppConfig>((ref) async {
@@ -443,29 +445,87 @@ class _LevitStoreInstance extends LevitController implements LevitRef {
     final disposers = _disposers;
     owned.clear();
     _disposers = null;
-    for (final item in items) {
-      final custom = disposers?[item];
-      try {
-        final result =
-            custom != null ? custom() : Levit._levitDisposeItem(item);
-        if (result is Future) {
-          unawaited(result.catchError((Object _, StackTrace __) {}));
+    Future<void> rollback() async {
+      final failures = <LevitDisposalFailure>[];
+      for (final item in items) {
+        final custom = disposers?[item];
+        try {
+          final result =
+              custom != null ? custom() : Levit._levitDisposeItem(item);
+          if (result is Future) await result;
+        } catch (error, stackTrace) {
+          failures.add(LevitDisposalFailure(
+            resource: item,
+            error: error,
+            stackTrace: stackTrace,
+          ));
         }
-      } catch (_) {}
+      }
+      if (failures.isNotEmpty) throw LevitDisposalException.aggregate(failures);
+    }
+
+    _trackCapturedInitialization(LsSpi.trackRollback(scope, this, rollback));
+  }
+
+  // Track edges only between unfinished builders. A zone stack alone misses
+  // cycles between two stores whose initial lookups started independently.
+  Set<_LevitStoreInstance>? _dependencies;
+  bool _pendingBuild = false;
+
+  void _recordDependency() {
+    for (var node = Zone.current[LevitController._initializationZone]
+            as _OwnerInitialization?;
+        node != null;
+        node = node.parent) {
+      final caller = node.owner;
+      if (!node.active || caller is! _LevitStoreInstance) continue;
+      final pending = [this];
+      final visited = Set<_LevitStoreInstance>.identity();
+      while (pending.isNotEmpty) {
+        final next = pending.removeLast();
+        if (identical(next, caller)) {
+          throw StateError('Circular LevitStore dependency detected.');
+        }
+        if (visited.add(next) && next._dependencies != null) {
+          pending.addAll(next._dependencies!);
+        }
+      }
+      (caller._dependencies ??= Set.identity()).add(this);
+      return;
     }
   }
 
+  void _finishBuild() {
+    _pendingBuild = false;
+    _dependencies = null;
+  }
+
+  // Callers already waiting share the failure. The next lookup builds again.
+  void _discardFailedBuild() {
+    _finishBuild();
+    _builderRun = false;
+    _value = null;
+    if (!scope.isClosing && !scope.isDisposed) _releaseFailedBuildOwned();
+  }
+
   dynamic get value {
+    if (_isBuilding) {
+      throw StateError('Circular LevitStore dependency detected.');
+    }
+    if (!_builderRun || _pendingBuild) _recordDependency();
     if (!_builderRun) {
-      if (_isBuilding) {
-        throw StateError('Circular LevitStore dependency detected.');
-      }
       _isBuilding = true;
       try {
         // Capture builder-created reactives so store-owned state is auto-disposed.
         // `_builderRun` stays false on failure, allowing a retry on next read.
         _value = _AutoLinkScope.runCaptured(
-          () => _runInitialization(() => _builder(this)),
+          () => scope.run(
+            () => _runInitialization(
+              // The registration precedes the lookups made here, so tell the
+              // scope which dependencies must outlive this store.
+              () => LsSpi.runConstruction(scope, this, () => _builder(this)),
+            ),
+          ),
           (captured, _) {
             for (final reactive in captured) {
               _adoptCaptured(reactive);
@@ -475,11 +535,12 @@ class _LevitStoreInstance extends LevitController implements LevitRef {
           onSettled: _trackCapturedInitialization,
         );
         if (_value is Future && !scope.isClosing && !scope.isDisposed) {
+          _pendingBuild = true;
           unawaited(
             scope.trackInitialization(
               (_value as Future).then<void>(
-                (_) {},
-                onError: (Object _, StackTrace __) {},
+                (_) => _finishBuild(),
+                onError: (Object _, StackTrace __) => _discardFailedBuild(),
               ),
             ),
           );
@@ -490,6 +551,7 @@ class _LevitStoreInstance extends LevitController implements LevitRef {
         rethrow;
       } finally {
         _isBuilding = false;
+        if (!_pendingBuild) _dependencies = null;
       }
     }
     return _value;

@@ -33,6 +33,7 @@ void main() {
 
         await tester.pump();
         expect(find.textContaining('async create fail'), findsOneWidget);
+        expect(tester.takeException(), isException);
       });
     });
 

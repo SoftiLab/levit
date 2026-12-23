@@ -11,6 +11,8 @@ enum _IsolateTaskMessage {
 }
 
 class _TaskExecutionConfig {
+  // Coalescing replaces the configuration, including the submitter context.
+  final Zone zone = Zone.current;
   FutureOr<dynamic> Function(LevitTaskContext context) task;
   LevitTaskPriority priority;
   LevitRetryPolicy? retryPolicy;
@@ -62,6 +64,18 @@ class _TaskExecution {
   LevitTaskSkipReason? cancellationReason;
   LevitDisposalFailure? cleanupFailure;
 
+  LxExecutionContext? reactiveContext;
+
+  // Also stands for this execution as the owner of what it triggers.
+  late final _Leaf leaf = _Leaf(this);
+
+  // Whether a failure still needs a destination other than its future.
+  bool failureHandled = false;
+  bool resultObserved = false;
+
+  // Callbacks run beside the task body, which never waits for them.
+  void callback(void Function() run) => LxSpi.runTriggered(leaf, run);
+
   _TaskExecution({
     required this.taskId,
     required this.schedulingKey,
@@ -70,6 +84,54 @@ class _TaskExecution {
     required this.queuedAt,
     required this.config,
   });
+}
+
+// The future returned by schedule-style calls. Unlike a [LevitTaskExecution]
+// handle, it is the only place a failure can surface, so a failure that nobody
+// observes or handles reaches the zone. Cancellation is not a failure.
+final class _ScheduledResult<T> implements Future<T> {
+  _ScheduledResult(this._result, this._execution) {
+    _result.then<void>((_) {}, onError: (Object error, StackTrace stackTrace) {
+      if (_execution.resultObserved ||
+          _execution.failureHandled ||
+          // Child groups report the failures of their tasks themselves.
+          !_execution.config.group._root ||
+          error is LevitTaskCancelledException) {
+        return;
+      }
+      // Joined callers share one failure.
+      _execution.resultObserved = true;
+      Zone.current.handleUncaughtError(error, stackTrace);
+    });
+  }
+
+  final Future<T> _result;
+  final _TaskExecution _execution;
+
+  Future<T> get _observed {
+    _execution.resultObserved = true;
+    return _result;
+  }
+
+  @override
+  Stream<T> asStream() => _observed.asStream();
+
+  @override
+  Future<T> catchError(Function onError, {bool Function(Object error)? test}) =>
+      _observed.catchError(onError, test: test);
+
+  @override
+  Future<R> then<R>(FutureOr<R> Function(T value) onValue,
+          {Function? onError}) =>
+      _observed.then(onValue, onError: onError);
+
+  @override
+  Future<T> timeout(Duration timeLimit, {FutureOr<T> Function()? onTimeout}) =>
+      _observed.timeout(timeLimit, onTimeout: onTimeout);
+
+  @override
+  Future<T> whenComplete(FutureOr<void> Function() action) =>
+      _observed.whenComplete(action);
 }
 
 class _TaskGroup {

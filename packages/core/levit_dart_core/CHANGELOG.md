@@ -1,14 +1,40 @@
-## 0.3.1
+## 0.4.0
 
-- Add `emitWaitingOnRecompute` to `lxAsyncComputed`. The default remains
-  `false`. The `showWaiting` alias is deprecated for removal in 0.4.0.
+The planned 0.3.1 release was skipped. Its changes are included here. See the
+[0.4.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-040)
+for migration notes.
+
+### Breaking
+
 - **Breaking for custom implementations** of `lxAsyncComputed` on
   `LevitController` and `LevitRef`. Accept the new named parameter
   `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting`.
+- A reactive registered directly, or returned by a registered factory, closes
+  when its registration is removed, even with auto-linking disabled. Remove
+  duplicate ownership.
+- A `LevitAsyncStore` whose builder failed builds again on the next lookup. It
+  used to return the same error until it was deleted.
+- Circular lookups between async stores throw `StateError` instead of never
+  completing.
+- A failed asynchronous `onInit` goes to the current `Zone` when it fails. It
+  joins the disposal failure only if teardown had already started.
+- Stores close before the stores and services that their builders used.
+- Teardown reports a step that has not finished after 30 seconds and closes the
+  rest. Change the limit with `scope.drainTimeout`.
+
+### Added
+
+- Add `emitWaitingOnRecompute` to `lxAsyncComputed`. The default remains
+  `false`. The `showWaiting` alias is deprecated for removal in 0.5.0.
+
+### Fixed
+
+- Wait for the rollback of a failed store build when its scope closes, and
+  report cleanup failures.
 - Avoid false missing-capture warnings when an async factory or `onInit` is
   pending in an unrelated context.
-- Require `levit_scope` and `levit_reactive` at `^0.3.1` to include the
-  `batchAsync` notification fix.
+
+Requires `levit_scope` and `levit_reactive` at `^0.4.0`.
 
 ## 0.3.0
 

@@ -3,9 +3,9 @@ import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:levit_flutter/levit_flutter.dart';
-import 'package:rxdart/rxdart.dart' as rxdart;
 import '../../harness/benchmark_config.dart';
 import '../../harness/benchmark.dart';
+import '../counter_state.dart';
 
 class FanOutBenchmark extends Benchmark {
   @override
@@ -17,10 +17,6 @@ class FanOutBenchmark extends Benchmark {
 
   @override
   bool get isUI => false;
-
-  @override
-  String implementationLabel(Framework framework) =>
-      framework == Framework.bloc ? 'RxDart' : framework.label;
 
   @override
   BenchmarkImplementation createImplementation(Framework framework) {
@@ -225,7 +221,7 @@ class GetXFanOutBenchmark extends BenchmarkImplementation {
 // --- Riverpod ---
 class RiverpodFanOutBenchmark extends BenchmarkImplementation {
   late ProviderContainer container;
-  final sourceProvider = StateProvider<int>((ref) => 0);
+  final sourceProvider = counterProvider();
   final List<Provider<int>> dependents = [];
   int expectedSource = 0;
   final List<int> lastValues = [];
@@ -249,7 +245,7 @@ class RiverpodFanOutBenchmark extends BenchmarkImplementation {
   @override
   Future<void> run() async {
     final notifier = container.read(sourceProvider.notifier);
-    notifier.state++;
+    notifier.increment();
     expectedSource++;
     await container.pump();
   }
@@ -277,23 +273,23 @@ class RiverpodFanOutBenchmark extends BenchmarkImplementation {
   }
 }
 
-// --- BLoC (RxDart) ---
+// --- BLoC ---
 class BlocFanOutBenchmark extends BenchmarkImplementation {
-  late rxdart.BehaviorSubject<int> source;
+  late CounterCubit source;
   final List<StreamSubscription> subs = [];
   final List<int> lastValues = [];
   int expectedSource = 0;
 
   @override
   Future<void> setup() async {
-    source = rxdart.BehaviorSubject.seeded(0);
+    source = CounterCubit();
     subs.clear();
     lastValues
       ..clear()
       ..addAll(List.filled(BenchmarkConfig.fanOutDependents, 0));
     for (int i = 0; i < BenchmarkConfig.fanOutDependents; i++) {
       subs.add(
-        source.listen((val) {
+        source.stream.listen((val) {
           lastValues[i] = val + i;
         }),
       );
@@ -303,7 +299,7 @@ class BlocFanOutBenchmark extends BenchmarkImplementation {
 
   @override
   Future<void> run() async {
-    source.add(source.value + 1);
+    source.increment();
     expectedSource++;
     await Future.microtask(() {});
   }
@@ -315,11 +311,11 @@ class BlocFanOutBenchmark extends BenchmarkImplementation {
         throw StateError("Fan-out consumer $i did not receive $expectedSource");
       }
     }
-    if (source.value != expectedSource ||
+    if (source.state != expectedSource ||
         lastValues.last !=
             expectedSource + BenchmarkConfig.fanOutDependents - 1) {
       throw StateError(
-        'BLoC fan-out mismatch: source=${source.value}, last=${lastValues.last}, expected=$expectedSource',
+        'BLoC fan-out mismatch: source=${source.state}, last=${lastValues.last}, expected=$expectedSource',
       );
     }
   }

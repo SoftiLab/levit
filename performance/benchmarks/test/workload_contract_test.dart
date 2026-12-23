@@ -195,18 +195,14 @@ void main() {
   test(
     'report names actual primitives and separates frame timing from wall time',
     () {
-      expect(FanOutBenchmark().implementationLabel(Framework.bloc), 'RxDart');
-      expect(
-        BatchVsUnBatchedBenchmark().implementationLabel(Framework.bloc),
-        'ValueNotifier (substitute)',
-      );
+      expect(FanOutBenchmark().implementationLabel(Framework.bloc), 'BLoC');
       expect(
         ScopedDIBenchmark().implementationLabel(Framework.bloc),
         'Custom map (substitute)',
       );
       final result = BenchmarkResult(
         framework: Framework.bloc,
-        implementationLabel: 'RxDart',
+        implementationLabel: 'Custom map (substitute)',
         benchmarkName: 'fixture',
         classification: BenchmarkClassification.approximate,
         samplesMicros: [7000, 9000],
@@ -232,10 +228,13 @@ void main() {
         ],
       };
       final report = BenchmarkReporter.generateMarkdownReport(results: results);
-      expect(report, contains('RxDart'));
+      expect(report, contains('Custom map (substitute)'));
       expect(report, isNot(contains('| BLoC |')));
       expect(report, contains('Update to frame end'));
-      expect(report, contains('| RxDart | 100 | 300 | 200 | 400 | 2 |'));
+      expect(
+        report,
+        contains('| Custom map (substitute) | 100 | 300 | 200 | 400 | 2 |'),
+      );
       expect(report, contains('OK — ${result.statusAssessment}'));
       expect(
         report,
@@ -248,7 +247,7 @@ void main() {
       final raw = jsonDecode(
         BenchmarkReporter.generateJsonReport(results: results),
       );
-      expect(raw['methodologyVersion'], 2);
+      expect(raw['methodologyVersion'], 3);
       expect(raw['results'][0]['samplesMicros'], [7000, 9000]);
       expect(raw['results'][0]['frameTimings'], result.frameTimings);
       expect(raw['results'][0]['statusAssessment'], result.statusAssessment);

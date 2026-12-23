@@ -233,7 +233,8 @@ class _LevitTaskCancellation {
 
   bool get isCancelled => _isCancelled;
   Future<void> get cancelled {
-    final completed = _cancelled ??= Completer<void>();
+    final completed = _cancelled ??=
+        LxSpi.applicationZone.run<Completer<void>>(Completer<void>.new);
     if (_isCancelled && !completed.isCompleted) completed.complete();
     return completed.future;
   }
@@ -828,7 +829,9 @@ enum LevitTaskSubmissionDisposition {
 /// A lightweight handle for one scheduled or joined execution.
 ///
 /// [result] is pre-marked with `.ignore()` internally so callers that only
-/// await [outcome] will not trigger unhandled zone errors. Calling [cancel] on
+/// await [outcome] will not trigger unhandled zone errors. A caller that keeps
+/// neither must pass `onError` or use [LevitTaskEngine.schedule], which reports
+/// failures nobody observes. Calling [cancel] on
 /// a [LevitTaskSubmissionDisposition.joined] handle cancels the shared
 /// underlying execution.
 ///
@@ -848,7 +851,7 @@ class LevitTaskExecution<T> {
 
   /// Observes every terminal state without throwing.
   late final Future<LevitTaskResult<T>> outcome =
-      result.then<LevitTaskResult<T>>(
+      _observedResult.then<LevitTaskResult<T>>(
     LevitTaskSuccess<T>.new,
     onError: (Object error, StackTrace stack) => switch (error) {
       LevitTaskSupersededException() => LevitTaskSuperseded<T>(),
@@ -861,6 +864,18 @@ class LevitTaskExecution<T> {
 
   final void Function() _cancel;
   final LevitDisposalFailure? Function()? _takeCleanupFailure;
+  final _TaskExecution? _execution;
+
+  Future<T> get _observedResult {
+    _execution?.resultObserved = true;
+    return result;
+  }
+
+  // Skipped submissions have no execution and nothing to report.
+  Future<T> get _scheduledResult => switch (_execution) {
+        final execution? => _ScheduledResult<T>(result, execution),
+        null => result,
+      };
 
   LevitTaskExecution._({
     required this.taskId,
@@ -869,7 +884,9 @@ class LevitTaskExecution<T> {
     required this.result,
     required void Function() cancel,
     LevitDisposalFailure? Function()? takeCleanupFailure,
+    _TaskExecution? execution,
   })  : _cancel = cancel,
+        _execution = execution,
         _takeCleanupFailure = takeCleanupFailure {
     // A handle may be observed through outcome later. Mark the source handled
     // immediately, without eagerly allocating an unused outcome future/value.
@@ -1305,6 +1322,10 @@ class _InMemoryTaskCacheProvider implements LevitTaskCacheProvider {
 }
 
 /// Configuration for caching a task's result.
+///
+/// Reads bypass the cache during writes to the same provider object and key.
+/// Within one isolate, the last writer to finish reconciles the newest
+/// payload or removes a cancelled result. Writes remain best effort.
 ///
 /// {@category Tasks & Concurrency}
 class LevitTaskCachePolicy<T> {

@@ -309,7 +309,10 @@ final class LevitTaskGroup
   final Set<_TaskExecution> _tasks = {};
   final List<AsyncError> _failures = [];
   final _LevitTaskCancellation _cancellation = _LevitTaskCancellation();
-  final Completer<void> _done = Completer<void>();
+  // A future keeps the zone it was created in. Leaving out Levit's own zones
+  // keeps a chain of groups from retaining its predecessors.
+  final Completer<void> _done =
+      LxSpi.applicationZone.run<Completer<void>>(Completer<void>.new);
   final bool _root;
   Timer? _deadlineTimer;
   bool _bodyStarted = false;
@@ -466,12 +469,9 @@ final class LevitTaskGroup
     _bodyRunning = true;
     late T result;
     try {
-      result = await runZoned(
-        () => body(this),
-        zoneValues: {
-          _taskZoneKey: (group: this, execution: _currentTaskZone?.execution),
-        },
-      );
+      result = await LxSpi.forkZone(Zone.current, {
+        _taskZoneKey: _TaskZone(this, _currentTaskZone?.leaf),
+      }).run(() => body(this));
     } catch (error, stack) {
       if (error is LevitTaskCancelledException) {
         cancel(error.reason);
@@ -538,7 +538,11 @@ final class LevitTaskGroup
       );
 
   /// Schedules a leaf task in this group and returns its eventual result
-  /// [Future] (shorthand for `submit(...).result`).
+  /// [Future].
+  ///
+  /// A failure in a child group is also part of [run]'s result. On
+  /// [LevitTaskEngine.rootGroup], a failure that nobody observes is reported as
+  /// described on [LevitTaskEngine.schedule].
   Future<T> schedule<T>(
     FutureOr<T> Function(LevitTaskContext) body, {
     String? id,
@@ -558,7 +562,7 @@ final class LevitTaskGroup
         deadline: deadline,
         cachePolicy: cachePolicy,
         metadata: metadata,
-      ).result;
+      )._scheduledResult;
 
   /// Cooperatively cancels this group, every child group, and every admitted
   /// task using [reason].
@@ -659,7 +663,25 @@ final class LevitTaskGroup
 }
 
 final Object _taskZoneKey = Object();
-typedef _TaskZone = ({LevitTaskGroup group, _TaskExecution? execution});
+
+// Identifies the running group and leaf to code in their zone.
+final class _TaskZone {
+  _TaskZone(this.group, this.leaf);
+
+  final LevitTaskGroup group;
+  final _Leaf? leaf;
+
+  _TaskExecution? get execution => leaf?.execution;
+}
+
+// Stands for a leaf in zones that can outlive it. Releasing the execution once
+// it has finished keeps a chain of tasks from retaining its predecessors.
+final class _Leaf {
+  _Leaf(this.execution);
+
+  _TaskExecution? execution;
+}
+
 _TaskZone? get _currentTaskZone => Zone.current[_taskZoneKey] as _TaskZone?;
 
 /// Immutable, value-free snapshot of a live [LevitTaskGroup] tree.

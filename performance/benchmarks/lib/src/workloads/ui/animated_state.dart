@@ -186,7 +186,16 @@ class GetXAnimatedBenchmark extends BenchmarkImplementation {
 }
 
 // --- Riverpod ---
-final _animProgressProvider = StateProvider<double>((ref) => 0.0);
+class _ProgressNotifier extends Notifier<double> {
+  @override
+  double build() => 0.0;
+
+  void updateProgress(double value) => state = value;
+}
+
+final _animProgressProvider = NotifierProvider<_ProgressNotifier, double>(
+  _ProgressNotifier.new,
+);
 
 class RiverpodAnimatedBenchmark extends BenchmarkImplementation {
   late ProviderContainer container;
@@ -201,8 +210,9 @@ class RiverpodAnimatedBenchmark extends BenchmarkImplementation {
   @override
   Future<void> run() async {
     frameCount++;
-    container.read(_animProgressProvider.notifier).state =
-        (frameCount % 120) / 120.0;
+    container
+        .read(_animProgressProvider.notifier)
+        .updateProgress((frameCount % 120) / 120.0);
   }
 
   @override

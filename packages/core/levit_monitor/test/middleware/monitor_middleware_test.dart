@@ -276,7 +276,7 @@ void main() {
         throw StateError('boom');
       });
 
-      reactive.value = 1;
+      expect(() => reactive.value = 1, throwsStateError);
       await Future<void>.delayed(Duration.zero);
 
       final errorEvent = transport.events
@@ -294,7 +294,7 @@ void main() {
         throw StateError('boom');
       });
 
-      reactive.value = 1;
+      expect(() => reactive.value = 1, throwsStateError);
       await Future<void>.delayed(Duration.zero);
 
       final errorEvent = transport.events

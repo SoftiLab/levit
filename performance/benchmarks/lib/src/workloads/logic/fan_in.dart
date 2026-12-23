@@ -3,10 +3,10 @@ import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:levit_flutter/levit_flutter.dart';
-import 'package:rxdart/rxdart.dart' as rxdart;
 import '../../harness/benchmark_config.dart';
 import '../../harness/benchmark_observer.dart';
 import '../../harness/benchmark.dart';
+import '../counter_state.dart';
 
 class FanInBenchmark extends Benchmark {
   @override
@@ -18,10 +18,6 @@ class FanInBenchmark extends Benchmark {
 
   @override
   bool get isUI => false;
-
-  @override
-  String implementationLabel(Framework framework) =>
-      framework == Framework.bloc ? 'RxDart' : framework.label;
 
   @override
   BenchmarkImplementation createImplementation(Framework framework) {
@@ -237,7 +233,7 @@ class GetXFanInBenchmark extends BenchmarkImplementation {
 class RiverpodFanInBenchmark extends BenchmarkImplementation {
   late ProviderContainer container;
   final observed = BenchmarkObserver<int>();
-  final List<StateProvider<int>> inputProviders = [];
+  final List<CounterProvider> inputProviders = [];
   late Provider<int> outputProvider;
   int expectedOutput = BenchmarkConfig.fanInInputs;
 
@@ -246,7 +242,7 @@ class RiverpodFanInBenchmark extends BenchmarkImplementation {
     container = ProviderContainer();
     inputProviders.clear();
     for (int i = 0; i < BenchmarkConfig.fanInInputs; i++) {
-      inputProviders.add(StateProvider((ref) => 1));
+      inputProviders.add(counterProvider(1));
     }
 
     outputProvider = Provider((ref) {
@@ -265,7 +261,7 @@ class RiverpodFanInBenchmark extends BenchmarkImplementation {
   @override
   Future<void> run() async {
     final notifier = container.read(inputProviders[0].notifier);
-    notifier.state++;
+    notifier.increment();
     expectedOutput++;
     await observed.waitFor(expectedOutput);
   }
@@ -289,38 +285,41 @@ class RiverpodFanInBenchmark extends BenchmarkImplementation {
   }
 }
 
-// --- BLoC (RxDart) ---
+// --- BLoC ---
 class BlocFanInBenchmark extends BenchmarkImplementation {
-  final List<rxdart.BehaviorSubject<int>> inputs = [];
-  late StreamSubscription sub;
-  int latestOutput = BenchmarkConfig.fanInInputs;
+  final List<CounterCubit> inputs = [];
+  final List<StreamSubscription<int>> subs = [];
+  late CounterCubit output;
   int expectedOutput = BenchmarkConfig.fanInInputs;
   final observed = BenchmarkObserver<int>();
 
   @override
   Future<void> setup() async {
     inputs.clear();
+    subs.clear();
     for (int i = 0; i < BenchmarkConfig.fanInInputs; i++) {
-      inputs.add(rxdart.BehaviorSubject.seeded(1));
+      inputs.add(CounterCubit(1));
+    }
+    output = CounterCubit(BenchmarkConfig.fanInInputs);
+
+    void update(int _) {
+      int sum = 0;
+      for (final input in inputs) {
+        sum += input.state;
+      }
+      output.update(sum);
     }
 
-    final output = rxdart.Rx.combineLatestList(inputs).map((list) {
-      return list.fold(0, (a, b) => a + b);
-    });
-
-    sub = output.listen((value) {
-      latestOutput = value;
-      observed.record(value);
-    });
+    for (final input in inputs) {
+      subs.add(input.stream.listen(update));
+    }
+    subs.add(output.stream.listen(observed.record));
     expectedOutput = BenchmarkConfig.fanInInputs;
-    latestOutput = BenchmarkConfig.fanInInputs;
-    await observed.waitFor(BenchmarkConfig.fanInInputs);
-    observed.count = 0;
   }
 
   @override
   Future<void> run() async {
-    inputs[0].add(inputs[0].value + 1);
+    inputs[0].increment();
     expectedOutput++;
     await observed.waitFor(expectedOutput);
   }
@@ -330,18 +329,21 @@ class BlocFanInBenchmark extends BenchmarkImplementation {
     if (observed.count != expectedOutput - BenchmarkConfig.fanInInputs) {
       throw StateError('Incomplete fan-in consumer delivery');
     }
-    if (latestOutput != expectedOutput) {
+    if (observed.value != expectedOutput) {
       throw StateError(
-        'BLoC fan-in mismatch: expected $expectedOutput, got $latestOutput',
+        'BLoC fan-in mismatch: expected $expectedOutput, got ${observed.value}',
       );
     }
   }
 
   @override
   Future<void> teardown() async {
-    await sub.cancel();
+    for (final s in subs) {
+      await s.cancel();
+    }
     for (final i in inputs) {
       await i.close();
     }
+    await output.close();
   }
 }

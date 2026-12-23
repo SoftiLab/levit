@@ -5,6 +5,7 @@ import 'package:levit_flutter/levit_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../harness/benchmark.dart';
+import '../counter_state.dart';
 
 class DynamicGridBenchmark extends Benchmark {
   @override
@@ -288,7 +289,7 @@ class BlocDynamicGrid extends _DynamicGridBase {
   }
 }
 
-final gridVersionProvider = StateProvider<int>((ref) => 0);
+final gridVersionProvider = counterProvider();
 
 class RiverpodDynamicGrid extends _DynamicGridBase {
   late ProviderContainer container;
@@ -301,7 +302,7 @@ class RiverpodDynamicGrid extends _DynamicGridBase {
 
   @override
   void notifyUpdate() {
-    container.read(gridVersionProvider.notifier).state = updateVersion;
+    container.read(gridVersionProvider.notifier).update(updateVersion);
   }
 
   @override

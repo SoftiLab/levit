@@ -174,9 +174,9 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
 
   /// Transforms the stream of changes using [transformer].
   ///
-  /// Returns a new [LxStream] reflecting the transformed data.
+  /// Returns a caller-owned [LxStream] with the current sensitivity flag.
   LxStream<R> transform<R>(Stream<R> Function(Stream<T> stream) transformer) {
-    return LxStream<R>(transformer(stream));
+    return LxStream<R>(transformer(stream), isSensitive: isSensitive);
   }
 }
 

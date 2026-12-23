@@ -94,7 +94,9 @@ void main() {
     );
 
     await tester.pumpAndSettle();
-    expect(find.textContaining('Scope error: Bad state: boom'), findsOneWidget);
+    expect(find.text('Unable to open this screen.'), findsOneWidget);
+    expect(find.textContaining('boom'), findsNothing);
+    expect(tester.takeException(), isStateError);
     expect(closed, 1);
   });
 
@@ -118,7 +120,9 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Scope error:'), findsOneWidget);
+    expect(find.text('Unable to open this screen.'), findsOneWidget);
+    expect(find.textContaining('boom'), findsNothing);
+    expect(tester.takeException(), isStateError);
     expect(closed, 1);
   });
 

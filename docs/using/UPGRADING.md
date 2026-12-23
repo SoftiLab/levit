@@ -3,19 +3,132 @@
 If your app already uses Levit, follow the sections for each version you cross.
 For a move from Riverpod, Bloc, Cubit or GetX, see [Migrating to Levit](MIGRATING.md).
 
-## Upgrading to Levit 0.3.1
+## Upgrading to Levit 0.4.0
 
-Existing `^0.3.0` constraints allow this patch. To require the new option
-and the fixes, set all direct Levit dependencies
-to `^0.3.1`, including development dependencies and the `levit_lints` plugin
-in `analysis_options.yaml` if used. Run `flutter pub get` or `dart pub get`
-and rerun your tests.
+Upgrade directly from `0.3.0`. The planned `0.3.1` changes ship in `0.4.0`.
+Change every direct Levit constraint to `^0.4.0` together, including
+development dependencies and the `levit_lints` plugin in
+`analysis_options.yaml` if you use it. A constraint such as `^0.3.0` excludes
+`0.4.0`. Run `flutter pub get` or `dart pub get` and rerun your tests.
+The [minimum SDK versions](SDK_COMPATIBILITY.md#minimums-by-package) are unchanged.
+
+**This release changes behavior.** Most apps compile without edits, but errors
+that Levit used to hide now reach your crash reporting, and some teardown and
+task rules are stricter. Read the sections for the features you use.
+
+### Errors and failures
+
+- Expect errors that Levit used to hide. Each of these now reaches your crash
+  reporting, so handle the ones you consider normal:
+  - A failed `runTask(...)` or `schedule(...)` goes to the current `Zone` if
+    nobody listens to its future and there is no `onError` or `onTaskError`.
+    Cancelled, superseded and dropped work stays quiet.
+  - A failed `LScope` or `LAsyncScope` setup and a failed `LAsyncView`
+    resolution go to `FlutterError.reportError`, with or without an `error:`
+    builder. In widget tests that provoke one, call `tester.takeException()`.
+  - A failed asynchronous `onInit` goes to the current `Zone` when it fails.
+    It is part of the disposal failure only if teardown had already started.
+  - A failed asynchronous `LxWorker` callback goes to the current `Zone` even
+    when worker statistics are enabled. So does an error thrown by its
+    `onProcessingError` handler.
+  - An error thrown by a listener, worker or eager computed value when an
+    `LxFuture` or `LxAsyncComputed` completes goes to the current `Zone` right
+    away. It used to stay hidden until `close()`, which threw it.
+  - Attaching `LevitMonitor` no longer keeps listener errors from the code that
+    wrote the value. Your own `onReactiveError` middleware still handles them.
+- Expect `LxStream` to turn a subscription failure, such as listening to a
+  single-subscription stream twice, into an `LxError` instead of throwing.
+- Expect the default error widgets to show a generic message instead of the
+  exception text. Update tests that look for the raw text, or pass a localized
+  error builder.
+
+### Tasks and background work
+
+- Move same-engine task submissions out of running leaves and into group
+  bodies. Nested submission from the body of a leaf now throws `StateError`
+  synchronously. Task callbacks, reactive listeners and workers may still
+  submit follow-up work, also after an `await`. Queued tasks keep the
+  submitter's zone, including coalesced replacements.
+- Check task engines that rely on their slots to keep work apart, such as one
+  with `maxConcurrent: 1`. Cancelled or superseded work that does not stop now
+  gives up its slot after 1 second if other work waits for one, so the two can
+  overlap. Before, a few hung requests could block every later search. Make the
+  work stop when it is cancelled, or set `cancellationGrace: null` on the engine
+  to keep the old rule. Tasks queued under the same ID with `runQueued` still
+  run one after the other.
+- Remove workarounds that restarted long chains of work. A worker, async
+  computed value or task that keeps triggering its own next run no longer grows
+  memory or overflows the stack. Zones that your code opens inside each run,
+  such as `runZonedGuarded`, or alternating `scope.run` calls on different
+  scopes, still nest. Open them once around the whole chain.
+
+### Scopes, stores and teardown
+
+- Expect `LScope` and `LAsyncScope` to open the next scope even if the previous
+  one fails to close. The failure is reported, and `retry()` is only needed
+  after a failed setup. A predecessor that has not closed within 5 seconds is
+  reported and left closing in the background. Pass a
+  `LevitScopeLifecycleController(replacementTimeout: null)` to wait without a
+  limit when both scopes need exclusive access to the same resource.
+- Check cleanup that can take longer than 30 seconds, such as finishing an
+  upload. Teardown now gives up on each step after that time, reports a
+  `TimeoutException` that names the resource, and closes everything else. The
+  abandoned work keeps running and can meet resources that are already closed.
+  Raise `scope.drainTimeout` on the scope that owns the work, set it to `null` to
+  wait without a limit as before, or change `LevitScope.defaultDrainTimeout` for
+  the whole app.
+- Isolate tasks now end as soon as they return, even with timers or ports left
+  open.
+- Check code that relies on teardown order. A dependency now closes after the
+  dependencies that looked it up while they were being built, even if it was
+  registered later. Circular lookups fail with a `StateError` that lists the
+  path.
+- Expect a `LevitAsyncStore` whose builder failed to build again on the next
+  lookup. It used to return the same error until it was deleted.
+- Register tenant-specific dependencies in their own scope. Lazy builders
+  and setup hooks now resolve from the scope that owns the registration.
+- Direct reactive registrations through the kits close on removal. Remove
+  duplicate ownership. Await teardown to observe store rollback failures.
+  Circular async store lookups now fail with `StateError`.
+
+### Widgets and collections
+
+- Expect `LWatch` to run its builder again, up to four times in one build, when
+  subscribing to a source starts it and changes its value. A stream or async
+  value that fails at once now shows its error instead of staying on
+  `LxWaiting`. A builder that throws stays subscribed to what it read, so a
+  later valid value repairs the widget. Keep builders free of side effects.
+- Stop editing closed collections. Operations that must produce a removed
+  element or an updated map value now throw `StateError`.
+
+### Sensitive data and logs
+
+- Review displays of values derived from sensitive sources. An `LxComputed` or
+  `LxAsyncComputed` that reads one is now redacted too. Set
+  `isSensitive = false` on a derived value that is safe to show.
+- Mark sensitive sources before deriving streams. The reactive task history
+  map is redacted by default. Continue marking sensitive task events.
+- Expect log data with a `toJson()` method to be expanded and redacted when the
+  event is serialized. `LevitLogEvent.toJson()` returns the result, not the
+  object.
+
+### Monitoring and MCP tools
+
+- Check scripts that call `levit_mcp` tools. Unknown arguments are now errors,
+  and `inspect_scope_tree` returns at most 200 scopes plus registrations unless
+  you pass `limit`. The server accepts messages up to 16 MiB, so larger apps can
+  connect. Change that with `--max-message-bytes`.
+- Expect `LevitWebSocketTransport` to report a message that the relay finds too
+  large to `onError`, and to keep slowing down its retries until the relay
+  acknowledges an event.
+- Set `maxBytes` on `LevitFileTransport` if you need more than 50 MiB. The file
+  used to grow without a limit.
 
 ### Waiting during recomputation
 
 Rename `showWaiting:` to `emitWaitingOnRecompute:` on `lxAsyncComputed`,
 `LxAsyncComputed`, `LxComputed.async` and `LxComputed.deferred`. The old name
-still works in `0.3.x` and is deprecated for removal in `0.4.0`.
+still works in `0.4.x` and is deprecated for removal in `0.5.0`.
 
 ```dart
 late final results = lxAsyncComputed(
@@ -42,7 +155,7 @@ computation. Code that only calls the helper can migrate by renaming the argumen
   and number of notifications for writes made inside listeners.
 - Creating a reactive while an unrelated async factory or `onInit` is
   pending no longer triggers a missing capture list warning.
-- The DevTools extension and the default MCP server handshake report `0.3.1`.
+- The DevTools extension and the default MCP server handshake report `0.4.0`.
 
 ## Upgrading to Levit 0.3.0
 

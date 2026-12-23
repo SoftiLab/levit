@@ -281,6 +281,22 @@ void main() {
     },
   );
 
+  test('async initialization errors of a live owner reach the zone once',
+      () async {
+    Levit.enableAutoLinking();
+    addTearDown(Levit.disableAutoLinking);
+    final scope = Levit.createScope('live owner');
+    final reported = <Object>[];
+    runZonedGuarded(
+      () => scope.put(() => AsyncOwner(Future.error(StateError('init')))),
+      (error, _) => reported.add(error),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(reported, [isStateError]);
+    await scope.dispose();
+    expect(reported, hasLength(1));
+  });
+
   test('async owner initialization errors remain in awaited cleanup', () async {
     Levit.enableAutoLinking();
     addTearDown(Levit.disableAutoLinking);

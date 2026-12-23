@@ -53,6 +53,9 @@ final class LevitMcpConfig {
   final int maxConnections;
 
   /// Maximum bytes accepted per frame, including all grouped updates.
+  ///
+  /// An app sends its complete state in one frame whenever it connects, so
+  /// this also limits how much state a monitored app can have.
   final int maxMessageBytes;
 
   /// Maximum number of recent events retained per session snapshot.
@@ -73,7 +76,7 @@ final class LevitMcpConfig {
   /// - [allowWebOrigins]: Empty (rejects all browser `Origin` headers).
   /// - [maxSessions]: `16` (must be `>= 1`).
   /// - [maxConnections]: `32` (must be `>= 1`).
-  /// - [maxMessageBytes]: `262144` (256 KiB; must be `>= 1024`).
+  /// - [maxMessageBytes]: `16777216` (16 MiB; must be `>= 1024`).
   /// - [historyCapacity]: `500` (must be `>= 0`).
   /// - [maxVariables]: `4096` (must be `>= 1`).
   /// - [maxTaskTreeDepth]: `16` (must be `>= 1`).
@@ -94,7 +97,7 @@ final class LevitMcpConfig {
     Set<String> allowWebOrigins = const {},
     this.maxSessions = 16,
     this.maxConnections = 32,
-    this.maxMessageBytes = 256 * 1024,
+    this.maxMessageBytes = 16 * 1024 * 1024,
     this.historyCapacity = 500,
     this.maxVariables = 4096,
     this.maxTaskTreeDepth = 16,
@@ -164,6 +167,13 @@ final class LevitMcpConfig {
           defaultsTo: '32',
           help: 'Maximum concurrent WebSocket producer connections.',
         )
+        ..addOption(
+          'max-message-bytes',
+          defaultsTo: '${16 * 1024 * 1024}',
+          help:
+              'Maximum bytes per message. An app sends its complete state in '
+              'one message when it connects.',
+        )
         ..addFlag(
           'help',
           abbr: 'h',
@@ -178,7 +188,7 @@ final class LevitMcpConfig {
   ///
   /// Supported flags: `--port` (`-p`), `--token` (`-t`), `--allow-web-origin`
   /// (repeatable), `--history-capacity`, `--max-sessions`, `--max-connections`,
-  /// and `--help` (`-h`).
+  /// `--max-message-bytes`, and `--help` (`-h`).
   ///
   /// Token precedence is `--token` > `environment['LEVIT_MCP_TOKEN']` >
   /// auto-generated 128-bit hex token via [generateAuthToken] using [random].
@@ -229,6 +239,7 @@ final class LevitMcpConfig {
       historyCapacity: parsePositiveInt('history-capacity', min: 0),
       maxSessions: parsePositiveInt('max-sessions', min: 1),
       maxConnections: parsePositiveInt('max-connections', min: 1),
+      maxMessageBytes: parsePositiveInt('max-message-bytes', min: 1024),
       random: random,
     );
   }

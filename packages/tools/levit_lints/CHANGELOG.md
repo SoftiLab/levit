@@ -1,6 +1,8 @@
-## 0.3.1
+## 0.4.0
 
-- Update plugin setup examples for Levit 0.3.1. The lint rules are unchanged.
+The planned 0.3.1 release was skipped.
+
+- Update plugin setup examples for Levit 0.4.0. The lint rules are unchanged.
 
 ## 0.3.0
 

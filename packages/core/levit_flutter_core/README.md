@@ -37,7 +37,7 @@ Register dependencies in the owning `LScope.configure` callback with `scope.put<
 
 ```yaml
 dependencies:
-  levit_flutter_core: ^0.3.1
+  levit_flutter_core: ^0.4.0
 ```
 
 ```dart
@@ -76,6 +76,10 @@ void main() {
 
 ## Keeping observations stable
 
+`LBuilder` and `LStatusBuilder` switch subscriptions by source identity.
+Moving a selector to a different scope reevaluates even a stable callback.
+Default status, async view and scope error widgets hide exception details.
+Use a custom error builder for localized, user-safe recovery instructions.
 `LWatch` follows the object read on each build. Changing a name or owner ID
 only affects diagnostics. Switching between two live fields with the same
 label moves the subscription to the selected field.
@@ -157,6 +161,13 @@ LAsyncScope(
 - **Serialized & coalesced:** Rapid argument changes coalesce to the latest
   configuration while the previous generation finishes cleanup; an obsolete
   initializer cannot close a newer scope.
+- **Never stuck on the old scope:** A previous scope that fails to close is
+  reported and the next one opens. One that is still closing after 5 seconds is
+  reported and finishes in the background. Set `replacementTimeout` on the
+  lifecycle controller to change the limit, or `null` to always wait.
+- **Reported setup failures:** Errors from `configure`, and from the resolver of an
+  `LAsyncView`, render `error:` and go to `FlutterError.reportError`. Widget
+  tests that provoke one need `tester.takeException()`.
 - **View resolution:** Consuming `LView` / `LAsyncView` resolve on mount, scope
   change, or explicit `args` change—a new resolver closure alone does not
   refetch. Pass `localOnly: true` to `.store` constructors or use
@@ -217,7 +228,7 @@ to let `LStatusBuilder` render a waiting state during refresh with the last
 value retained. First activation always enters `LxWaiting`. Overrides must
 accept `bool? emitWaitingOnRecompute` and forward
 `emitWaitingOnRecompute ?? showWaiting` until the deprecated alias is removed
-in 0.4.0.
+in 0.5.0.
 
 - **`LxReadable<T>` builders:** `LBuilder`, `LSelectorBuilder`, and
   `LStatusBuilder` accept any `LxReadable<T>`. `LStatusBuilder.onWaiting`,

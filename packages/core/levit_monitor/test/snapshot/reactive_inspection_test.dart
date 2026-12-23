@@ -88,8 +88,18 @@ void main() {
       () async {
     final input = 0.lx;
     final completion = Completer<void>();
-    final worker =
-        LxWorker(input, (_) => completion.future, enableMonitoring: true);
+    final uncaught = <Object>[];
+    final zone = Zone.current.fork(
+        specification: ZoneSpecification(
+            handleUncaughtError: (_, __, ___, error, ____) =>
+                uncaught.add(error)));
+    final worker = zone.run(() => LxWorker(
+        input,
+        (_) => Future.wait<void>([
+              completion.future
+                  .then((_) => throw StateError('private worker failure')),
+            ]),
+        enableMonitoring: true));
     addTearDown(input.close);
     addTearDown(worker.close);
     Map stats() {
@@ -97,10 +107,11 @@ void main() {
       return snapshot.variables[worker.id]!.structuredValue!['value'] as Map;
     }
 
-    input.value++;
+    zone.run(() => input.value++);
     expect(stats(), containsPair('isProcessing', true));
-    completion.completeError(StateError('private worker failure'));
+    completion.complete();
     await Future<void>.delayed(Duration.zero);
+    expect(uncaught, [isStateError]);
     final finished = stats();
     expect(finished['runCount'], 1);
     expect(finished['isAsync'], true);

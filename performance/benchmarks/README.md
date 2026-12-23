@@ -20,11 +20,26 @@ pass a file from [`tool/targets/`](tool/targets/) to Flutter with `--target`.
 | [`tool/`](tool/) | Report generators that launch benchmarks and write the retained reports. |
 | [`tool/targets/`](tool/targets/) | Flutter entrypoints for workload comparisons, profiling, and verification. |
 
-## App methodology 2
+## App methodology 3
 
-The November 2026 app-harness corrections change the work being timed. Earlier
-copied app reports (including the 2026-11-11 report) are **not comparable** with
-new results. This is independent of the native `release_performance.dart`
+Every framework column uses the current, non-legacy API of the version in
+`pubspec.lock`:
+
+| Column | Mutable state | Derived state |
+| --- | --- | --- |
+| Riverpod | `Notifier` with `NotifierProvider` | `Provider` and `FutureProvider` |
+| BLoC | `Cubit` | A `Cubit` that listens to its source's stream |
+| GetX | `.obs` values | Workers and listeners |
+| Vanilla | `ValueNotifier` | Listeners |
+
+Methodology 2 used Riverpod's `StateProvider`, and RxDart or `ValueNotifier` in
+place of BLoC in five workloads. It also made the GetX diamond wait for a timer
+after each update. The diamond now waits on microtasks. Results from earlier
+methodologies are **not comparable** with new results.
+
+The November 2026 app-harness corrections (methodology 2) changed the work being
+timed. Earlier copied app reports, including the 2026-11-11 report, predate them.
+This is independent of the native `release_performance.dart`
 candidate-versus-reference harness described below.
 
 An iteration includes mutation, required computation, and consumer delivery.
@@ -38,12 +53,14 @@ UI unmount and awaited resource cleanup finish before the next implementation.
 - Fan-out consumes every computed output on every source change.
 - The diamond and observed chain consume a result after **each** root update.
   Diamond intermediate notification counts can differ, so it stays approximate.
+- The production chain is 1,000 values deep. The cost per value in Riverpod 3.5
+  grows with that depth, so one sample took about a minute on an Apple silicon
+  Mac. Clear the Riverpod or chain selection for a quick dashboard run.
 - Batch remains a feature demonstration, with different intermediate work. Its
   final aggregate is consumed inside timing. It is not a framework ranking.
 - The DI demo measures warm root lookup plus increment, not scoped-widget
-  lookup, registration, or disposal. Custom-map substitutes are named as such.
-- Graph/async fixtures that use RxDart are labeled **RxDart**. The batch fixture
-  using ValueNotifier is labeled **ValueNotifier (substitute)**, not BLoC.
+  lookup, registration, or disposal. BLoC has no lookup outside the widget tree,
+  so its row uses a custom map and is labeled **Custom map (substitute)**.
 - The list is virtualized, contains 1,000 items, and updates its first visible
   row. It measures whole-list notification/rebuild, not per-row state selection.
 - The grid replaces 50 of 200 **keyed** items and checks that visible elements

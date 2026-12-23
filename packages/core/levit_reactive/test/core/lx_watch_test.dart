@@ -94,27 +94,31 @@ void main() {
       watcher.close();
     });
 
-    test('captures async processing errors', () async {
-      final count = 0.lx;
-      final completer = Completer<void>();
+    test('records async processing errors and still reports them to the zone',
+        () async {
+      final reported = <Object>[];
+      await runZonedGuarded(() async {
+        final count = 0.lx;
+        final completer = Completer<void>();
 
-      final watcher = LxWorker(count, (_) async {
-        await completer.future;
-        throw 'async oops';
-      });
+        final watcher = LxWorker(count, (_) async {
+          await completer.future;
+          throw 'async oops';
+        });
 
-      count.value++;
-      await Future.delayed(Duration.zero);
-      expect(watcher.value.isProcessing, isTrue);
+        count.value++;
+        await Future.delayed(Duration.zero);
+        expect(watcher.value.isProcessing, isTrue);
 
-      completer.complete();
-      await Future.delayed(Duration.zero);
+        completer.complete();
+        await Future.delayed(Duration.zero);
 
-      expect(watcher.value.isProcessing, isFalse);
-      expect(watcher.value.runCount, 1);
-      expect(watcher.value.error, 'async oops');
-
-      watcher.close();
+        expect(watcher.value.isProcessing, isFalse);
+        expect(watcher.value.runCount, 1);
+        expect(watcher.value.error, 'async oops');
+        watcher.close();
+      }, (error, _) => reported.add(error));
+      expect(reported, ['async oops']);
     });
 
     test('dispose stops tracking', () async {

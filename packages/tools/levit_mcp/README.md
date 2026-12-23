@@ -23,7 +23,7 @@ Cursor, Gemini CLI, etc.).
 - **MCP tools:**
   - `list_sessions` — Active and recently disconnected app sessions.
   - `capture_baseline`, `compare_snapshot`, `clear_baseline` — [Compare lifecycle observations](#compare-lifecycle-observations) within one session.
-  - `inspect_scope_tree` — Live DI scope hierarchy, registrations, and cleanup state.
+  - `inspect_scope_tree` — Live DI scope hierarchy, registrations, and cleanup state. Returns at most `limit` scopes plus registrations (default 200, maximum 2000), outer scopes first. When `truncated` is true, pass a returned scope ID as `rootScopeId` to see more of it. `omittedChildren` and `omittedRegistrations` show where entries are missing.
   - `inspect_reactive_graph` — Redacted reactive variables, computed edges and listener counts. Use `reactiveId` to isolate one instance when labels repeat. Check `reactiveDetailsAvailable` for producer support for reactive kinds, structured previews and opt-in worker stats.
   - `inspect_dependencies` — Search nodes with `query`, then pass a returned ID as `anchor` with the same `sessionId` to follow incoming or outgoing relationships, including worker-to-source `observes` edges. Narrow the query when `truncated` is true.
   - `create_watch` — Supply a numeric `reactiveId`, an `operator` and a JSON scalar `value`. For example, `{"reactiveId":7,"operator":">","value":1}` records overshoots. Equality supports numbers, strings, booleans and null. Ordering requires numbers.
@@ -69,6 +69,11 @@ dart pub global activate --source path /absolute/path/to/levit/packages/tools/le
 levit_mcp --port 9200 --token dev-local-token
 ```
 
+Every running `levit_mcp` needs its own port. MCP clients usually start one
+server each, so give a second client a different `--port` and point the app you
+want to inspect at that port. A server whose port is taken exits with code 69
+and says so on `stderr`.
+
 If `--token` and `LEVIT_MCP_TOKEN` are omitted, `levit_mcp` generates a 128-bit
 cryptographic token and prints it to `stderr`.
 
@@ -99,6 +104,10 @@ The relay validates the frame before applying updates in order, then
 acknowledges the last sequence. Timelines and watches see each update.
 JSON producers continue to work unchanged.
 
+If a large app never appears in `list_sessions`, pass `onError:` to
+`LevitWebSocketTransport.connect`. It reports a state that is larger than
+`--max-message-bytes`.
+
 For Flutter Web debug sessions, explicitly opt in to the dev-server origin:
 
 ```bash
@@ -115,9 +124,13 @@ levit_mcp --port 9200 --token dev-local-token --allow-web-origin http://localhos
 | `--history-capacity` | `500` | Maximum recent events retained per session snapshot (`>= 0`). |
 | `--max-sessions` | `16` | Maximum sessions retained simultaneously (`>= 1`). |
 | `--max-connections` | `32` | Maximum concurrent WebSocket producer connections (`>= 1`). |
+| `--max-message-bytes` | `16777216` | Maximum bytes per message (`>= 1024`). An app sends its complete state in one message when it connects. |
 | `--help`, `-h` | `false` | Print CLI usage and exit. |
 
 ## Interpreting monitoring state
+
+Tools reject arguments they do not know, so a misspelled filter is an error
+and never returns unfiltered data.
 
 Start with `list_sessions`. Pin the resulting `sessionId` across queries,
 especially when multiple apps or isolates share a relay. Successful calls
@@ -155,7 +168,10 @@ the selected tool's arguments.
 
 One metadata baseline is retained per session. Its `baselineSeq` appears in
 `list_sessions`. It survives a disconnect until cleared, the session is evicted
-or a replacement snapshot moves the sequence backwards. A disconnected
+or a replacement snapshot moves the sequence backwards. That happens when an
+app restarts with the same session ID, which also ends its watches and clears
+its recent errors. At capacity, the disconnected session that was inactive the
+longest is evicted. A disconnected
 comparison is historical. DevTools has an independent baseline.
 
 Read `totals` for before, after and delta. Under `changes`, each nonempty group

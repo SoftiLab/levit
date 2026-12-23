@@ -28,7 +28,7 @@ Reactive state lives in `levit_reactive`; Flutter bindings live in
 
 ```yaml
 dependencies:
-  levit_scope: ^0.3.1
+  levit_scope: ^0.4.0
 ```
 
 ```dart
@@ -57,6 +57,11 @@ Use an explicit `LevitScope` reference directly, or `Ls.currentScope` /
 
 ## Awaited Disposal & Ownership Contracts
 
+Builders, factories and initialization hooks resolve ambient dependencies
+from the registering scope, including after an await. Register per-session
+services in the session scope. During deletion or reset, Levit requests
+cancellation from admitted owners before waiting for initialization.
+A cooperative initializer can await its cancellation signal.
 `LevitScopeDisposable.onClose()` and `LevitDisposable.dispose()` may be
 asynchronous. Always await `delete`, `reset`, and `dispose`:
 
@@ -69,7 +74,9 @@ await scope.dispose();
 ```
 
 - **LIFO & failure-aggregating:** Pending construction and initialization finish
-  before registered resources close in reverse order. All cleanup attempts run;
+  before registered resources close in reverse order. A dependency closes after
+  everything that looked it up while being built, even if it was registered
+  later. All cleanup attempts run;
   failures (including deletion/disposal middleware failures) are reported
   together in `LevitDisposalException`.
 - **Owned children by default:** Child scopes created via `createScope` are
@@ -84,6 +91,13 @@ await scope.dispose();
   initialization that would wait on itself. Wrap external setup work with
   `await scope.runInitialization(...)` to admit, drain, and guard it under the
   same contract.
+- **Bounded teardown:** Teardown waits up to 30 seconds for each unfinished step.
+  It then records a `TimeoutException`, closes everything else, and closes a
+  service that a late builder still delivers. Abandoned work is not stopped. Set
+  `scope.drainTimeout` for a scope and its children (`null` waits without a
+  limit), or `LevitScope.defaultDrainTimeout` for the whole app.
+- **Circular dependencies:** A builder that waits for itself, directly or through
+  others, fails with a `StateError` that lists the path (`A -> B -> A`).
 - **Disposal observation:** `scope.disposed` stays pending while active and
   completes after cleanup; await `dispose()` to observe cleanup errors.
 

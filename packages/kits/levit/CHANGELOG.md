@@ -1,13 +1,54 @@
-## 0.3.1
+## 0.4.0
 
-- Add `emitWaitingOnRecompute` to `lxAsyncComputed`. The default remains
-  `false`. The `showWaiting` alias is deprecated for removal in 0.4.0.
+The planned 0.3.1 release was skipped. Its changes are included here. See the
+[0.4.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-040)
+for migration notes.
+
+### Breaking
+
 - **Breaking for custom implementations** of `lxAsyncComputed` on
   `LevitController` and `LevitRef`. Accept the new named parameter
   `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting`.
-- Require `levit_dart` at `^0.3.1`. Unrelated async batches preserve nested
-  listener notifications, and pending initialization no longer causes false
-  auto-linking warnings.
+- Submitting a task from the body of a running task on the same engine throws
+  `StateError`. Coordinate work from a group body. Task callbacks, listeners and
+  workers can still submit follow-up work.
+- A failed `runTask(...)` or `schedule(...)` goes to the current `Zone` if nobody
+  listens to its future and there is no `onError` or `onTaskError`. Cancelled,
+  superseded and dropped work stays quiet.
+- Queued tasks run in the zone, and so the scope, that submitted them. A
+  coalesced task uses the zone of the latest submission.
+- Cancelled or superseded work that does not stop gives up its slot after
+  1 second if other work waits for one, and can then overlap it. Set
+  `taskEngine.cancellationGrace = null` to rule that out.
+- Errors that used to stay hidden now reach the current `Zone`: failed
+  asynchronous `onInit` and `LxWorker` callbacks, and observer errors when an
+  async value completes.
+- Teardown closes a dependency after the registrations that used it, and
+  circular lookups throw `StateError`.
+- Teardown reports a step that has not finished after 30 seconds and closes the
+  rest. Change the limit with `scope.drainTimeout`.
+- Directly registered reactives close when their registration is removed.
+- A failed `LevitAsyncStore` builds again on the next lookup.
+- Values derived from sensitive sources are sensitive too.
+
+### Added
+
+- Add `emitWaitingOnRecompute` to `lxAsyncComputed`. The default remains
+  `false`. The `showWaiting` alias is deprecated for removal in 0.5.0.
+- Add `LevitScope.drainTimeout`, `LevitScope.defaultDrainTimeout` and
+  `LevitTaskEngine.cancellationGrace`.
+
+### Fixed
+
+- Run a computed value without listeners once per change, however often other
+  computed values read it.
+- Stop workers, async computed values and tasks that keep triggering their own
+  next run from growing memory or overflowing the stack.
+- Return current computed values when they are read inside a batch.
+- Preserve nested listener notifications during unrelated async batches and
+  avoid false auto-linking warnings during async initialization.
+
+Requires `levit_dart` at `^0.4.0`.
 
 ## 0.3.0
 

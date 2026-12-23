@@ -26,7 +26,7 @@ recommended app-level single import, use [`levit`](https://pub.dev/packages/levi
 
 ```yaml
 dependencies:
-  levit_dart: ^0.3.1
+  levit_dart: ^0.4.0
 ```
 
 ```dart
@@ -103,7 +103,8 @@ handle, cancellation, cache, and conflict policies apply.
 Inside a running native task, use `await ctx.offload(render, input)` to run one
 CPU-bound step in its existing worker slot. The isolate receives the same task
 ID, execution ID, attempt, and cooperative cancellation. The engine waits for
-isolate exit before admitting the next task or retrying. Import `tasks.dart`
+isolate exit before admitting the next task or retrying. The isolate ends when
+the worker returns, even if it left a timer or port open. Import `tasks.dart`
 to name `LevitIsolateTaskContext` in the top-level or static worker signature.
 For a multi-stage job, pass `progressStart` and `progressEnd` to map the
 worker's 0–1 progress into its share of the parent task. For example, a resize
@@ -115,6 +116,18 @@ Await successive offloads in order. Web callers should select a browser implemen
 
 ## Structured Workflows
 
+Coordinate work from a group body. Submitting another leaf from the body of a
+running leaf on the same engine throws `StateError` synchronously, even with
+spare slots. Task callbacks such as `onSuccess`, and listeners or workers that
+react to a write inside the leaf, can submit follow-up work, also after an
+`await`. Each queued task runs in its submission zone. A coalesced task uses
+the latest submission's zone. Tree listener errors cannot block completion.
+
+History eviction and `clearCompleted()` leave live work in sibling groups
+alone. Busy checks include concurrent executions sharing an ID. Explicit
+`clearTask(id)` still cancels matching work. Overlapping cache writes to the
+same provider object and key are reconciled within one isolate. Persistence
+remains best effort and shared backends need their own concurrency controls.
 Both task mixins expose a supervisor-root `taskGroup`. Start coordinated
 workflows with `taskGroup.runGroup((group) async { ... })`; child workflow
 groups default to `cancelOnError` and await every descendant's `finally` block:
@@ -148,7 +161,17 @@ Key scheduling and lifecycle guarantees:
 - **Outcomes & shutdown:** `LevitTaskExecution.outcome` distinguishes success
   (including nullable `null`), failure, cancellation, dropping, and supersession.
   `await taskEngine.dispose()` closes admission, signals cancellation, and waits
-  for running bodies and `finally` cleanup—there is no implicit hard timeout.
+  for running bodies and `finally` cleanup without a limit of its own. An owning
+  scope gives up after its `drainTimeout` (30 seconds by default).
+- **Work that ignores cancellation:** Cancelled or superseded work keeps running
+  until it stops by itself. If other work waits for a slot, it gives up its own
+  after `cancellationGrace` (1 second by default) and the two can overlap. Pass
+  `null` to `LevitTaskEngine` when that must never happen.
+- **Unhandled failures:** `runTask(...)` and `schedule(...)` report a failure to
+  the current `Zone` if nobody listens to the returned future and there is no
+  `onError` or `onTaskError`. Cancelled, superseded and dropped work is never
+  reported. A handle from `submit(...)` leaves the failure to its `result` and
+  `outcome`.
 - **Aggregate tracking & telemetry:** Attach `LevitTaskTracker` under a
   long-lived owner for app-wide busy/blocking state, observe live groups via
   `taskEngine.taskTree`, or subscribe to `LevitTaskMiddleware` in your
@@ -181,8 +204,8 @@ publishers can continue sending `levit.tasks/tree`.
 
 For `lxAsyncComputed`, set `emitWaitingOnRecompute: true` to enter
 `LxWaiting` on refresh while retaining the previous value. First activation
-always enters `LxWaiting`. Replace `showWaiting` before 0.4.0. See the
-[0.3.1 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-031)
+always enters `LxWaiting`. Replace `showWaiting` before 0.5.0. See the
+[0.4.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-040)
 if you override this helper.
 
 Use `lxAsyncMap<K, T>` (which owns a `LevitAsyncMap<K, T>` and automatically
@@ -261,6 +284,8 @@ countdown.start();  // Start a fresh run.
 
 ## Sensitive task diagnostics
 
+The reactive `tasks` map is sensitive from creation because keys can contain
+private IDs. Task event telemetry has its own sensitivity setting.
 Mark every submission that uses a private key with
 `LevitTaskMetadata(sensitive: true)`. Before invoking the emitter,
 `LevitTaskTelemetry` replaces the logical task ID and owner path with

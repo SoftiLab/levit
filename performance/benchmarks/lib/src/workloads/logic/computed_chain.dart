@@ -1,10 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 import '../../harness/benchmark_config.dart';
 import '../../harness/benchmark.dart';
+import '../counter_state.dart';
 
 class ComputedChainBenchmark extends Benchmark {
   @override
@@ -42,26 +42,21 @@ class ComputedChainBenchmark extends Benchmark {
   }
 }
 
-class _ChainCubit extends Cubit<int> {
-  _ChainCubit(int initial) : super(initial);
-  void update(int val) => emit(val);
-}
-
 class BlocComputedChain extends BenchmarkImplementation {
-  late _ChainCubit root;
-  late _ChainCubit leaf;
-  final List<_ChainCubit> chain = [];
+  late CounterCubit root;
+  late CounterCubit leaf;
+  final List<CounterCubit> chain = [];
   final List<dynamic> subs = [];
   int expectedRoot = 0;
 
   @override
   Future<void> setup() async {
-    root = _ChainCubit(0);
-    _ChainCubit current = root;
+    root = CounterCubit(0);
+    CounterCubit current = root;
 
     for (int i = 0; i < BenchmarkConfig.computedChainIterations; i++) {
       final prev = current;
-      final next = _ChainCubit(prev.state + 1);
+      final next = CounterCubit(prev.state + 1);
 
       // Chain loop
       final sub = prev.stream.listen((val) {
@@ -300,14 +295,14 @@ class GetXComputedChain extends BenchmarkImplementation {
 // --- Riverpod ---
 class RiverpodComputedChain extends BenchmarkImplementation {
   late ProviderContainer container;
-  late StateProvider<int> rootProvider;
+  late CounterProvider rootProvider;
   late Provider<int> leafProvider;
   int expectedRoot = 0;
 
   @override
   Future<void> setup() async {
     container = ProviderContainer();
-    rootProvider = StateProvider((ref) => 0);
+    rootProvider = counterProvider();
 
     var currentProvider = Provider<int>((ref) => ref.watch(rootProvider) + 1);
 
@@ -327,7 +322,7 @@ class RiverpodComputedChain extends BenchmarkImplementation {
     final notifier = container.read(rootProvider.notifier);
 
     for (int i = 0; i < BenchmarkConfig.computedChainRunIterations; i++) {
-      notifier.state++;
+      notifier.increment();
       container.read(leafProvider);
     }
     expectedRoot += BenchmarkConfig.computedChainRunIterations;

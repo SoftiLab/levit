@@ -39,29 +39,56 @@ void main() {
       await controller.close();
     });
 
-    test(
-      'static stream does not survive reactivation if single-subscription',
-      () async {
-        // Create a raw single subscription stream
-        final controller = StreamController<int>();
-        final stream = controller.stream;
+    test('a single-subscription source reports an error status on remount',
+        () async {
+      final controller = StreamController<int>();
+      final lxStream = LxStream(controller.stream);
+      void listener() {}
 
-        // By using the standard constructor, we wrap the *existing* instance.
-        final lxStream = LxStream(stream);
+      lxStream.addListener(listener);
+      controller.add(1);
+      await Future<void>.delayed(Duration.zero);
+      lxStream.removeListener(listener);
 
-        // First mount works
-        final sub1 = lxStream.valueStream.listen((_) {});
-        await Future<void>.delayed(Duration.zero);
+      // The wrapped instance cannot be listened to again. The screen that
+      // remounts it gets a status to render instead of an exception.
+      lxStream.addListener(listener);
+      expect(lxStream.status, isA<LxError<int>>());
+      expect(lxStream.status.errorOrNull, isStateError);
+      expect(lxStream.status.lastValue, 1);
+      await controller.close();
+    });
 
-        // Unmount cancels the subscription
-        await sub1.cancel();
+    test('a throwing deferred factory reports an error and is tried again',
+        () async {
+      var attempts = 0;
+      final lxStream = LxStream<int>.defer(() {
+        if (++attempts == 1) throw StateError('offline');
+        return Stream.value(5);
+      }, completionPolicy: LxStreamCompletionPolicy.retain);
+      void listener() {}
 
-        // Remounting a single-subscription static stream crashes
-        // because we try to listen to the *same* static instance.
-        expect(() => lxStream.valueStream.listen((_) {}), throwsStateError);
+      lxStream.addListener(listener);
+      lxStream.addListener(() {});
+      expect(lxStream.status.errorOrNull, isStateError);
+      expect(attempts, 1);
+      await lxStream.close();
 
-        await controller.close();
-      },
-    );
+      attempts = 0;
+      final events = <Object?>[];
+      final raw = LxStream<int>.defer(() {
+        if (++attempts == 1) throw StateError('offline');
+        return Stream.value(5);
+      });
+      final first = raw.valueStream
+          .listen(events.add, onError: (Object error) => events.add('$error'));
+      await Future<void>.delayed(Duration.zero);
+      expect(events, ['Bad state: offline']);
+      await first.cancel();
+      raw.addListener(listener);
+      await Future<void>.delayed(Duration.zero);
+      expect(raw.status.valueOrNull, 5);
+      await raw.close();
+    });
   });
 }

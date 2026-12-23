@@ -148,12 +148,12 @@ mixin LevitStateMixin<W extends StatefulWidget> on State<W> {
   /// First activation enters [LxWaiting]. Set [emitWaitingOnRecompute] to
   /// `true` to enter [LxWaiting] again on recomputation, retaining the last
   /// value. A non-null setting overrides the deprecated [showWaiting] alias
-  /// (removed in 0.4.0). The effective default is `false`.
+  /// (removed in 0.5.0). The effective default is `false`.
   LxAsyncComputed<T> lxAsyncComputed<T>(
     Future<T> Function() compute, {
     bool Function(T previous, T current)? equals,
     bool? emitWaitingOnRecompute,
-    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.4.0.')
+    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.5.0.')
     bool showWaiting = false,
     bool staticDeps = false,
     T? initial,

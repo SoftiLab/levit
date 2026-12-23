@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'package:test/test.dart';
 import 'package:levit_reactive/levit_reactive.dart';
 
@@ -50,6 +51,16 @@ void main() {
   });
 
   group('LxMap.assign', () {
+    test('assigning a view of the same map keeps its entries', () {
+      final map = {'a': 1, 'b': 2}.lx;
+
+      map.assign(UnmodifiableMapView(map.value));
+      expect(map, {'a': 1, 'b': 2});
+
+      map.assign(map.cast<String, int>());
+      expect(map, {'a': 1, 'b': 2});
+    });
+
     test('assign replaces all entries in one notification', () async {
       final map = {'a': 1, 'b': 2}.lx;
       var notifyCount = 0;

@@ -73,17 +73,34 @@ final class LxCleanupException implements Exception {
 ///
 /// {@category Reactive State}
 final class LxExecutionContext {
-  LxExecutionContext._(this._owner) : _parent = current;
+  LxExecutionContext._(this._owner) : _parent = _pruned(current);
 
   static final Object _zoneKey = Object();
   final Object _owner;
-  final LxExecutionContext? _parent;
+  LxExecutionContext? _parent;
   Completer<void>? _cancelled;
   bool _isCancelled = false;
   bool _completed = false;
 
   /// The context of the current worker/computed callback, if any.
   static LxExecutionContext? get current => Zone.current[_zoneKey];
+
+  // Drops finished executions, which can no longer wait for anything, so that
+  // a chain of runs does not keep all of its predecessors alive.
+  static LxExecutionContext? _pruned(LxExecutionContext? context) {
+    LxExecutionContext? skipFinished(LxExecutionContext? context) {
+      while (context != null && context._completed) {
+        context = context._parent;
+      }
+      return context;
+    }
+
+    final nearest = skipFinished(context);
+    for (var node = nearest; node != null; node = node._parent) {
+      node._parent = skipFinished(node._parent);
+    }
+    return nearest;
+  }
 
   /// Whether [resource] is executing in the current asynchronous context.
   static bool _isExecuting(Object resource) {
@@ -122,8 +139,7 @@ final class LxExecutionContext {
     _completed = true;
   }
 
-  R _run<R>(R Function() action) =>
-      runZoned(action, zoneValues: {_zoneKey: this});
+  R _run<R>(R Function() action) => _ZoneFrame.run({_zoneKey: this}, action);
 }
 
 /// Tracks completion separately from cancellation; shared by async sources.
@@ -145,6 +161,26 @@ mixin _LxAsyncLifecycle<T> on LxBase<T> implements LxAsyncResource {
     if (_workCancelled) context._cancel();
     (_executionContexts ??= {}).add(context);
     return context;
+  }
+
+  /// Tracks an execution until it settles. Its own outcome is already handled,
+  /// so an error here comes from code that observed the result.
+  void _trackExecution(Future<void> future, [LxExecutionContext? context]) =>
+      _trackWork(
+        future.then<void>((_) {}, onError: _reportObserverError),
+        context,
+      );
+
+  /// Reports an error that no caller is left to receive.
+  ///
+  /// It surfaces now instead of waiting for [close]. Once cleanup has started,
+  /// it is part of the cleanup failure.
+  void _reportObserverError(Object error, StackTrace stackTrace) {
+    if (_workCancelled) {
+      (_cleanupFailures ??= []).add(AsyncError(error, stackTrace));
+    } else {
+      Zone.current.handleUncaughtError(error, stackTrace);
+    }
   }
 
   void _trackWork(Future<void> future, [LxExecutionContext? context]) {

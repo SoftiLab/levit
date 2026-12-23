@@ -23,6 +23,7 @@ class LevitMonitorMiddleware
         LevitScopeMiddleware,
         LevitDependencyInitObserver,
         LevitScopeProgressObserver,
+        LevitReactiveErrorObserver,
         LevitReactiveMetadataObserver {
   bool _enabled = false;
 
@@ -59,6 +60,7 @@ class LevitMonitorMiddleware
   bool _closed = false;
   bool _paused = false;
   int _droppedEvents = 0;
+  int _listenerErrors = 0;
 
   /// Total events dropped by this middleware buffer and [transport].
   int get droppedEvents => _droppedEvents + transport.droppedEvents;
@@ -285,7 +287,15 @@ class LevitMonitorMiddleware
   LevitEventEnvelope? _addToBuffer(LevitMonitorEvent event,
       {bool captureForBatch = false}) {
     if (_closed || !_enabled) return null;
-    final publish = LevitMonitor.shouldProcess(event);
+    var publish = false;
+    try {
+      publish = LevitMonitor.shouldProcess(event);
+    } catch (error, stack) {
+      // This runs inside application writes. A broken filter must not break
+      // them, and must not let through what it was meant to hold back.
+      _droppedEvents++;
+      _recordFailure(error, stack);
+    }
     if (!publish && !captureForBatch) return null;
     try {
       final frozen = event.freeze();
@@ -406,9 +416,7 @@ class LevitMonitorMiddleware
     LxReactive reactive,
     LevitReactiveChange change,
   ) {
-    return (value) {
-      final origin = includeStackTrace ? StackTrace.current : null;
-      next(value);
+    void record(StackTrace? origin) {
       final event = LevitReactiveChangeEvent(
         sessionId: sessionId,
         reactive: reactive,
@@ -421,6 +429,20 @@ class LevitMonitorMiddleware
       final batching = Levit.isBatching;
       final write = _addToBuffer(event, captureForBatch: batching);
       if (batching) _batchWrites[change] = write;
+    }
+
+    return (value) {
+      final origin = includeStackTrace ? StackTrace.current : null;
+      final listenerErrors = _listenerErrors;
+      try {
+        next(value);
+      } catch (_) {
+        // A failing listener means that the write happened. Without one,
+        // another middleware rejected it.
+        if (_listenerErrors != listenerErrors) record(origin);
+        rethrow;
+      }
+      record(origin);
     };
   }
 
@@ -523,6 +545,7 @@ class LevitMonitorMiddleware
       onReactiveError = _onReactiveError;
 
   void _onReactiveError(Object error, StackTrace? stack, LxReactive? reactive) {
+    _listenerErrors++;
     _addToBuffer(
       LevitReactiveErrorEvent(
         sessionId: sessionId,

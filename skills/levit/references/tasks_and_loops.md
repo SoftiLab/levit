@@ -1,4 +1,4 @@
-# Structured Tasks, Async Maps & Loops (Levit 0.3.1)
+# Structured Tasks, Async Maps & Loops (Levit 0.4.0)
 
 ## Choosing an entry point
 
@@ -17,6 +17,12 @@ import 'package:levit_flutter/tasks.dart'; // or package:levit/tasks.dart
 
 ## Controller Task Execution
 
+Submit sibling tasks from a group body. Nested submissions from the body of a
+running leaf on the same engine throw `StateError`. Task callbacks, listeners
+and workers can submit follow-up work. A failed `runTask` / `schedule` whose
+future nobody listens to reaches the current `Zone` unless `onError` or
+`onTaskError` handles it. Queued work keeps the submitter's
+zone. Pruning task history leaves active tasks in other groups running.
 ```dart
 class SaveController extends LevitController with LevitReactiveTasksMixin {
   Future<void> saveDocument(Document doc) async {
@@ -42,6 +48,7 @@ class SaveController extends LevitController with LevitReactiveTasksMixin {
 - **Search and refresh.** Use one task ID for requests that update the same results. Invalidate the revision before debouncing, forward cancellation to the transport and check `task.throwIfCancelled()` after I/O. Publish only if the revision still matches and the owner is open. See the [catalog sync example](../../../packages/kits/levit_flutter/example/lib/catalog_sync.dart) for the full sequence, and the [append feed example](../../../examples/async_catalog/lib/feed.dart) for load-more pagination.
 - **Retries:** Configure retries explicitly via `LevitRetryPolicy` with an application error classifier and capped delays; cancellation/deadline exceptions bypass retry.
 - **Concurrency & limits:** Controller mixins default to `maxConcurrentTasks = 8` and pending capacity `256`.
+- **Work that ignores cancellation:** Cancelled or superseded work that keeps running gives up its slot after `taskEngine.cancellationGrace` (1 second) when other work waits, and may overlap it. Forward cancellation to the transport and set request timeouts. Use `null` when overlap must never happen.
 - **Workflow groups:** Use `controller.taskGroup.runGroup(...)` for coordinated child tasks (cancels siblings on error by default). Group deadlines include queue time.
 - **Isolates:** Use `scheduleIsolate`, `submitIsolate`, or `runIsolateTask` as one-step `ctx.offload` shorthands. Observe `isolateStarted` and `isolateFinished` on the parent execution. Cancellation reaches the worker and cleanup waits for exit. Inside a running native task, await `ctx.offload(worker, input)` to keep its slot, identity, and cancellation.
 - **Disposal:** Task mixins drain active runners in `onBeforeClose()` before owned resources close. Always delegate `await super.onBeforeClose()`.

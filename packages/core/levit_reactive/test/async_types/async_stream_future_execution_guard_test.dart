@@ -19,8 +19,13 @@ class _BatchOnlyMiddleware extends LevitReactiveMiddleware {
 
 void main() {
   test('LxFuture preserves LxSuccess when a success listener throws', () async {
+    final errors = <Object>[];
     final completer = Completer<int>();
-    final lxFuture = LxFuture<int>(completer.future);
+    late final LxFuture<int> lxFuture;
+    runZonedGuarded(
+      () => lxFuture = LxFuture<int>(completer.future),
+      (error, _) => errors.add(error),
+    );
     lxFuture.addListener(() {
       if (lxFuture.status is LxSuccess<int>) {
         throw StateError('listener failure');
@@ -32,7 +37,8 @@ void main() {
 
     expect(lxFuture.status, isA<LxSuccess<int>>());
     expect(lxFuture.status.valueOrNull, 42);
-    await expectLater(lxFuture.close(), throwsA(isA<LxCleanupException>()));
+    expect(errors, [isStateError]);
+    await lxFuture.close();
   });
 
   test(

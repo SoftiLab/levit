@@ -1,13 +1,48 @@
-## 0.3.1
+## 0.4.0
 
-- Add `emitWaitingOnRecompute` to `lxAsyncComputed`. The default remains
-  `false`. The `showWaiting` alias is deprecated for removal in 0.4.0.
+The planned 0.3.1 release was skipped. Its changes are included here. See the
+[0.4.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-040)
+for migration notes.
+
+### Breaking
+
 - **Breaking for custom implementations** of `lxAsyncComputed` on
   `LevitController`, `LevitRef` and `LevitStateMixin`. Accept the new named parameter
   `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting`.
-- Require `levit_dart_core` at `^0.3.1` so widget-local reactives no longer
-  trigger false capture warnings during unrelated async initialization.
-  Nested listener writes also keep their order during unrelated async batches.
+- Failed `LScope` and `LAsyncScope` setup and failed `LAsyncView` resolution are
+  reported through `FlutterError.reportError`, with or without an `error:`
+  builder. In widget tests that provoke one, call `tester.takeException()`.
+- A replacement scope opens even if its predecessor fails to close, or has not
+  closed after 5 seconds. The failure is reported. Pass
+  `LevitScopeLifecycleController(replacementTimeout: null)` to wait without a
+  limit.
+- Closing a scope reports a step that has not finished after 30 seconds and
+  closes the rest. Change the limit with `scope.drainTimeout`.
+- `LWatch` can run its builder up to four times in one build when subscribing to
+  a source changes its value. Keep builders free of side effects.
+- Default error widgets show a generic message instead of the exception text.
+  Pass an error builder for localized or detailed messages.
+
+### Added
+
+- Add `emitWaitingOnRecompute` to `lxAsyncComputed`. The default remains
+  `false`. The `showWaiting` alias is deprecated for removal in 0.5.0.
+- Add `LevitScopeLifecycleController.replacementTimeout`.
+
+### Fixed
+
+- Show the error of a stream or async computed value that fails as soon as
+  `LWatch` subscribes to it. It used to stay on `LxWaiting`.
+- Keep `LWatch` subscribed when its builder throws, so that a later valid value
+  repairs the widget.
+- Follow a collection entry that only a previous dependency of `LWatch`
+  observed.
+- Compare `LBuilder` and `LStatusBuilder` sources by identity, so that replacing
+  a source with an equal one switches the subscription.
+- Re-evaluate a stable `LSelectorBuilder` selector when it moves to another
+  scope.
+
+Requires `levit_dart_core` at `^0.4.0`.
 
 ## 0.3.0
 

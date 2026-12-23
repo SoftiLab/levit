@@ -20,6 +20,14 @@ class MockTransport extends LevitTransport {
   Future<void> close() async {}
 }
 
+class _RejectingMiddleware extends LevitReactiveMiddleware {
+  @override
+  LevitReactiveOnSet get onSet => (next, reactive, change) => (value) {
+        if (value == -1) throw ArgumentError.value(value);
+        next(value);
+      };
+}
+
 void main() {
   group('LevitMonitor Error Tracking', () {
     late MockTransport transport;
@@ -37,15 +45,12 @@ void main() {
     test('Captures LevitReactiveErrorEvent when listener throws', () async {
       final rx = 0.lx.named('fail_rx');
 
-      // We need to use runZonedGuarded or expectAsync because the error is caught by Levit
-      // and then sent to monitor. The monitor send is synchronous in the middleware.
-
       rx.addListener(() {
         throw Exception('Listener Failure');
       });
 
-      // Trigger the error (Levit catches it, so it won't crash the test)
-      rx.value = 1;
+      // The monitor observes the error, and the writer still receives it.
+      expect(() => rx.value = 1, throwsException);
 
       // Wait for async StreamController in LevitMonitorMiddleware to process events
       await Future.delayed(Duration.zero);
@@ -68,7 +73,7 @@ void main() {
       final rx = 0.lx;
       rx.addListener(() => throw 'Boom');
 
-      rx.value = 1;
+      expect(() => rx.value = 1, throwsA('Boom'));
 
       await Future.delayed(Duration.zero);
 
@@ -82,6 +87,50 @@ void main() {
         isTrue,
       );
     });
+  });
+
+  test('only writes that were applied are recorded when a write throws',
+      () async {
+    final transport = MockTransport();
+    final middleware = LevitMonitorMiddleware(transport: transport)..enable();
+    final rejecting = _RejectingMiddleware();
+    Levit.addStateMiddleware(rejecting);
+    addTearDown(() => Levit.removeStateMiddleware(rejecting));
+    final rx = 0.lx;
+    rx.addListener(() => throw StateError('listener'));
+    expect(() => rx.value = 1, throwsStateError);
+    expect(() => rx.value = -1, throwsArgumentError);
+    await Future<void>.delayed(Duration.zero);
+    expect(rx.value, 1);
+    expect(
+        transport.sentEvents
+            .map((event) => event.toJson())
+            .where((event) => event['type'] == 'state_change')
+            .map((event) => '${event['newValue']}'),
+        ['1']);
+    await middleware.close();
+    await rx.close();
+  });
+
+  test('a throwing filter holds events back without breaking the app',
+      () async {
+    final transport = MockTransport();
+    LevitMonitor.setFilter((_) => throw StateError('filter'));
+    addTearDown(() => LevitMonitor.setFilter(null));
+    final middleware = LevitMonitorMiddleware(transport: transport)..enable();
+    final rx = 0.lx;
+    rx.value = 1;
+    Levit.batch(() => rx.value = 2);
+    expect(rx.value, 2);
+    expect(middleware.droppedEvents, greaterThan(0));
+    await expectLater(
+      middleware.flush(),
+      throwsA(isA<LevitMonitorException>().having(
+          (error) => error.failures.first.error, 'failure', isStateError)),
+    );
+    expect(transport.sentEvents, isEmpty);
+    await middleware.close().catchError((Object _) {});
+    await rx.close();
   });
 
   test(

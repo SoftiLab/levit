@@ -220,7 +220,9 @@ class _LViewState<T> extends State<LView<T>> {
 /// [LAsyncView] resolves a [Future] dependency (defaulting to
 /// `context.levit.findAsync<T>()`) and renders [loading], [error], or
 /// [builder] / [buildView] (success) states. Resolution is memoized per bound
-/// scope; use [args] to re-trigger resolution when inputs change.
+/// scope; use [args] to re-trigger resolution when inputs change. A failed
+/// resolution renders [error] and is reported through
+/// [FlutterError.reportError].
 ///
 /// When [autoWatch] is `true` (default), read reactives directly in
 /// [buildView] / [builder] without wrapping the entire return in another
@@ -251,7 +253,7 @@ class LAsyncView<T> extends StatefulWidget {
   /// Builder for the loading state. Defaults to `SizedBox.shrink()`.
   final Widget Function(BuildContext context)? loading;
 
-  /// Builder for the error state. Defaults to `Center(child: Text('Error: $err'))`.
+  /// Builder for the error state. Defaults to `Center(child: Text('Unable to load data.'))`.
   final Widget Function(BuildContext context, Object error)? error;
 
   /// Explicit keys for re-resolution. Resolver identity alone does not trigger
@@ -328,10 +330,11 @@ class LAsyncView<T> extends StatefulWidget {
   /// Builds the error widget when async resolution fails with [err].
   ///
   /// Subclasses may override this instead of passing [error]. Defaults to
-  /// `Center(child: Text('Error: $err'))`.
+  /// `Center(child: Text('Unable to load data.'))`.
   @protected
   Widget buildError(BuildContext context, Object err) =>
-      error?.call(context, err) ?? Center(child: Text('Error: $err'));
+      error?.call(context, err) ??
+      const Center(child: Text('Unable to load data.'));
 
   @override
   State<LAsyncView<T>> createState() => _LAsyncViewState<T>();
@@ -386,8 +389,17 @@ class _LAsyncViewState<T> extends State<LAsyncView<T>> {
   Widget build(BuildContext context) {
     if (_needsResolve) {
       // Future is memoized per scope/args lifecycle to avoid repeated async resolution.
-      _future = _resolveFuture();
+      final future = _future = _resolveFuture();
       _needsResolve = false;
+      future.then<void>((_) {}, onError: (Object error, StackTrace stack) {
+        // Results that are no longer shown failed because nobody needs them.
+        if (!mounted || !identical(future, _future)) return;
+        _reportScopeError(
+          error,
+          stack,
+          'while resolving $T for ${widget.runtimeType}',
+        );
+      });
     }
     return FutureBuilder<T>(
       future: _future,

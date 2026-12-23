@@ -115,7 +115,16 @@ sealed class LevitMonitorEvent {
         seen.remove(value);
       }
     }
-    return value;
+    if (value is String || value is bool || value is LxReactive) return value;
+    // The encoder calls toJson itself, without looking for sensitive
+    // reactives in the result. Reactive collections encode as plain data.
+    final Object? json;
+    try {
+      json = (value as dynamic).toJson();
+    } catch (_) {
+      return value;
+    }
+    return _redactNested(json, depth: depth + 1, active: active);
   }
 
   /// Safeguard for dependency instance payloads: emit only runtime type.
@@ -679,6 +688,9 @@ class LevitLogEvent extends LevitMonitorEvent {
   final LevitLogLevel level;
 
   /// The primary data or message being logged. Can be a string or a serializable object.
+  ///
+  /// [toJson] expands objects that have a `toJson()` method and redacts every
+  /// sensitive reactive it finds in the result, at any depth.
   final Object? data;
 
   /// Whether log payload and error details must be redacted.
@@ -731,22 +743,12 @@ class LevitLogEvent extends LevitMonitorEvent {
     }
     if (data is num) return data.isFinite ? data : data.toString();
     if (data is String || data is bool) return data;
-    final sanitized = data is Map || data is Iterable
-        ? LevitMonitorEvent._redactNested(data)
-        : data;
     try {
-      // Attempt to encode to check if serializable or if it has `toJson()`
-      jsonEncode(sanitized);
-      return sanitized;
+      final cleaned = LevitMonitorEvent._redactNested(data);
+      jsonEncode(cleaned); // Anything else is not serializable.
+      return cleaned;
     } catch (_) {
-      try {
-        final rawJson = (sanitized as dynamic).toJson();
-        final cleaned = LevitMonitorEvent._redactNested(rawJson);
-        jsonEncode(cleaned);
-        return cleaned;
-      } catch (_) {
-        return LevitMonitorEvent._stringify(sanitized);
-      }
+      return LevitMonitorEvent._stringify(data);
     }
   }
 }

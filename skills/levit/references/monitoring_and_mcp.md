@@ -22,6 +22,7 @@ object below represents one tool call. Substitute returned IDs and sequences.
 - Check `connected` and `lastSeq`. A disconnected session is historical.
   A connected session with `healthy: false` can have only informational findings.
   Use a relevant `nextQueries` suggestion by passing its `name` and `arguments`.
+  Unknown arguments are errors, so correct the name instead of dropping the filter.
   An empty report cannot rule out an application bug.
 - If the relay is missing or empty, see [monitoring setup](monitoring_setup.md).
   When live data is unavailable, use source inspection and a focused test.
@@ -83,6 +84,10 @@ the expected owner lifetime in a teardown test. Clear your baseline when done.
   {"name":"query_timeline","arguments":{"sessionId":"field","scopeId":7,"category":"di","sinceSeq":-1,"limit":20}}
 ]
 ```
+
+`inspect_scope_tree` returns outer scopes first, up to `limit` scopes plus
+registrations (default 200). When `truncated` is true, pass a returned scope ID
+as `rootScopeId` before concluding that a scope or registration is missing.
 
 Check the registering scope, including ancestors. Compare `progress` and its
 `registrations` before and after the lifetime ends. A scope-level count of

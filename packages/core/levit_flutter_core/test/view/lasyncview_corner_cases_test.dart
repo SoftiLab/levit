@@ -32,6 +32,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('Custom Error'), findsOneWidget);
+    expect(tester.takeException(), isException);
   });
   testWidgets('LAsyncView didUpdateWidget', (tester) async {
     final resolver1 = (BuildContext c) async => 'val1';

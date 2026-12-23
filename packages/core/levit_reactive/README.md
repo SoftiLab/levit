@@ -28,7 +28,7 @@ Dependency injection lives in `levit_scope`; Flutter bindings live in
 
 ```yaml
 dependencies:
-  levit_reactive: ^0.3.1
+  levit_reactive: ^0.4.0
 ```
 
 ```dart
@@ -53,6 +53,10 @@ Future<void> main() async {
 
 ## Reads, Batching & Computed Dependencies
 
+Calling `refresh()` also invalidates consumers of an inactive computed.
+After a dynamic eager computation fails, changing an input read in the
+failed branch can trigger recovery. The next successful run drops unused
+dependencies.
 - **Read vs. write:** `count()` and `count.value` read; assign with
   `count.value = next` (including for nullable values).
 - **Dynamic tracking by default:** `LxComputed` tracks dependencies dynamically
@@ -61,6 +65,10 @@ Future<void> main() async {
   `staticDeps: true` only when every evaluation reads the exact same reactive
   inputs; inactive/closed computations release subscriptions and reconnect when
   observation resumes.
+- **Reuse without listeners:** A computed value that nobody listens to runs once
+  per change when other computed values or observers read it, however often they
+  do. Reading collection entries outside a computed value or observer computes
+  each time.
 - **Context-local batching:** `Lx.batch` coalesces synchronous notifications;
   `Lx.batchAsync` defers notifications within the current async context without
   rolling back writes on error. A pending batch in another context preserves
@@ -76,7 +84,8 @@ Async computed values and `LxWorker` accept `LxAsyncConcurrency`:
 - `latest` (default): invalidations may overlap and only the latest result is
   published.
 - `exhaustLatest`: runs one execution at a time and coalesces intermediate
-  changes into one trailing run.
+  changes into one trailing run. If every observer leaves and a new one arrives,
+  the new run does not wait for the abandoned one.
 
 ```dart
 final results = LxComputed.async(
@@ -86,11 +95,14 @@ final results = LxComputed.async(
 );
 ```
 
+Changing several inputs in one batch starts one run. Errors from asynchronous
+`LxWorker` callbacks reach the current `Zone`, with or without statistics.
+
 `LxAsyncComputed`, `LxComputed.async` and `LxComputed.deferred` enter
 `LxWaiting` on first activation, even with an initial value. By default later
 runs keep the previous status. Set `emitWaitingOnRecompute: true` to enter
 `LxWaiting` again with the previous value retained. A non-null setting takes
-precedence over `showWaiting`, deprecated for removal in 0.4.0.
+precedence over `showWaiting`, deprecated for removal in 0.5.0.
 
 Use `LxWorker.withContext` when a side effect can cooperate with cancellation:
 
@@ -127,6 +139,11 @@ async computed transitions do this automatically).
 
 ## Collection Entries
 
+After close, collection mutations leave borrowed storage untouched. Void
+mutations are ignored, boolean mutations return false and map removal
+returns null. List removals that must return an element, `update` and
+`putIfAbsent` throw `StateError`. Raw references to the backing data remain
+under the caller's control.
 Use `selected.contains(id)` inside a reactive computation to observe one set
 member. Adding or removing a different ID leaves that computation idle.
 Iterating an `LxSet` observes the whole set. Cached lazy iterables and cast
@@ -166,6 +183,13 @@ void teardown() {
 }
 ```
 
+- **Listener errors:** The first error a listener throws is rethrown to the code
+  that wrote the value, after every other listener ran. If the update
+  comes from a completing `LxFuture` or `LxAsyncComputed`, the error goes to the
+  current `Zone`. A middleware with `onReactiveError` handles these errors instead. Diagnostics tools implement
+  `LevitReactiveErrorObserver` from `spi.dart` to record them without hiding
+  them.
+
 - **Opt-in diagnostics:** Worker statistics default off (`Lx.enableWatchMonitoring`).
   Implement `LevitReactiveMetadataObserver` (imported from
   `package:levit_reactive/spi.dart`) to observe name, owner, and sensitivity
@@ -188,6 +212,12 @@ observation switches to checking all watched keys.
 
 ## Metadata on the first event
 
+Stream transformations and reductions, including `transform` on reactive
+values and `asLxStream` on futures, inherit the source's sensitivity at
+creation. Mark the source sensitive before creating derived wrappers.
+Computed values are sensitive while they read a sensitive source, directly or
+through other computed values. Set `isSensitive = false` on a derived value that
+is safe to show, such as `isSignedIn`.
 Use `.lxVar()` to create a scalar or `.lxVarNullable()` when you also
 need to assign `null`. Both accept `name` and `isSensitive`. The defaults
 are unnamed and visible. Labels stay visible even when values are masked.

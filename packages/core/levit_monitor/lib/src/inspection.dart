@@ -226,6 +226,19 @@ final class LevitWatchList {
     _rules.remove(id);
   }
 
+  /// Prepares for a producer that restarted with the same session ID.
+  ///
+  /// Ends every watch, since reactive IDs of the new run belong to other
+  /// instances, and accepts sequence numbers from the start again. Hits that
+  /// were already retained stay readable.
+  void restart() {
+    for (final rule in watches) {
+      rule._ended = true;
+    }
+    _context.clear();
+    _lastSeq = -1;
+  }
+
   /// Reconciles ended instances and redaction after hydrating a snapshot.
   void reconcile(LevitStateSnapshot snapshot) {
     for (final rule in watches) {

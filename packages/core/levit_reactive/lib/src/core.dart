@@ -11,6 +11,51 @@ class _BatchContext {
   final entries = <(LxReactive, LevitReactiveChange)>[];
 }
 
+// A zone forked by Levit, together with every value Levit added on the way.
+final class _ZoneFrame {
+  _ZoneFrame(this.base, this.values);
+
+  static final Object _key = Object();
+
+  /// The innermost enclosing zone that Levit did not create.
+  final Zone base;
+  final Map<Object?, Object?> values;
+  late final Zone zone;
+
+  /// Forks a zone that behaves like a child of [parent] with [values].
+  ///
+  /// Work that triggers its own next run starts each run inside the zone of the
+  /// previous one. Nesting those zones would keep every past run alive and
+  /// deepen each zone lookup until the stack overflows. A fork made directly in
+  /// a Levit zone therefore replaces that zone and carries its values over.
+  /// Zones created by the application in between are never skipped.
+  static Zone fork(Zone parent, Map<Object?, Object?> values) {
+    final outer = parent[_key] as _ZoneFrame?;
+    final replaces = outer != null && identical(outer.zone, parent);
+    final merged = {if (replaces) ...outer.values, ...values};
+    final frame = _ZoneFrame(replaces ? outer.base : parent, merged);
+    merged[_key] = frame;
+    final tracks =
+        merged[_LevitReactiveCore.asyncComputedTrackerZoneKey] != null;
+    return frame.zone = frame.base.fork(
+      specification: tracks ? _staticAsyncZoneSpec : null,
+      zoneValues: merged,
+    );
+  }
+
+  /// The current zone without the ones that Levit added directly to it.
+  static Zone get applicationZone {
+    final current = Zone.current;
+    final frame = current[_key] as _ZoneFrame?;
+    return frame != null && identical(frame.zone, current)
+        ? frame.base
+        : current;
+  }
+
+  static R run<R>(Map<Object?, Object?> values, R Function() body) =>
+      fork(Zone.current, values).run(body);
+}
+
 // Pending notifiers ordered by graph depth, then by arrival.
 //
 // Each depth has its own FIFO bucket, so taking the next notifier does not scan
@@ -125,6 +170,16 @@ class _LevitReactiveCore {
 
   static int _batchDepth = 0;
 
+  // Logical time of the latest version change of any notifier, and of the
+  // latest change that did not itself come from recomputing a sync computed.
+  // Comparing them lets a computed detect an input that has changed but whose
+  // notification is still queued.
+  static int _clock = 0;
+  static int _sourceClock = 0;
+
+  /// Whether some written value may not have reached its dependents yet.
+  static bool get _mayHaveQueuedUpdates => !_fastNotify || _asyncBatchDepth > 0;
+
   /// Whether a batch operation is in progress.
   static bool get isBatching =>
       _batchDepth > 0 || (_asyncBatchDepth > 0 && _currentBatch != null);
@@ -176,6 +231,7 @@ class _LevitReactiveCore {
 
   static void _flushGlobalBatch() {
     if (_batchQueue.isEmpty) return;
+    if (_zonedDelivery && _deliverTriggered(_flushGlobalBatch)) return;
 
     _batchDepth++;
     _updateFastNotify();
@@ -215,6 +271,21 @@ class _LevitReactiveCore {
     }
   }
 
+  /// Runs one ordinary ordered synchronous flush for the full set.
+  static void _deliver(Iterable<LevitReactiveNotifier> notifiers) {
+    _batchDepth++;
+    _updateFastNotify();
+    try {
+      for (final notifier in notifiers) {
+        if (!notifier._disposed) _enqueueBatched(notifier);
+      }
+    } finally {
+      _batchDepth--;
+      _updateFastNotify();
+      if (_batchDepth == 0) _flushGlobalBatch();
+    }
+  }
+
   /// Internal zone key for async tracking.
   static final Object asyncComputedTrackerZoneKey = Object();
 
@@ -223,6 +294,35 @@ class _LevitReactiveCore {
 
   static int _asyncTrackerDepth = 0;
   static int _asyncBatchDepth = 0;
+
+  // Runtime owners, such as running tasks, that tell what they do apart from
+  // what their writes merely trigger.
+  static int _triggerOwners = 0;
+  static final Object _triggerOwnerZoneKey = Object();
+  static final Object _triggeredByZoneKey = Object();
+
+  // Whether delivery depends on the zone of the write. Ordinary writes pay
+  // for this one check only.
+  static bool _zonedDelivery = false;
+
+  static void _updateZonedDelivery() {
+    _zonedDelivery = _asyncBatchDepth > 0 || _triggerOwners > 0;
+  }
+
+  static R _runTriggered<R>(Object owner, R Function() body) =>
+      _ZoneFrame.run({_triggeredByZoneKey: owner}, body);
+
+  /// Runs [deliver] marked as triggered by the owner of the current zone, or
+  /// returns `false` when there is none or it is marked already.
+  static bool _deliverTriggered(void Function() deliver) {
+    if (_triggerOwners == 0) return false;
+    final owner = Zone.current[_triggerOwnerZoneKey] as Object?;
+    if (owner == null || identical(Zone.current[_triggeredByZoneKey], owner)) {
+      return false;
+    }
+    _runTriggered(owner, deliver);
+    return true;
+  }
 
   static void _enterAsyncScope() {
     _asyncTrackerDepth++;
@@ -276,7 +376,7 @@ class _LevitReactiveCore {
       _batchDepth++;
       _updateFastNotify();
       try {
-        return runZoned(callback, zoneValues: {_batchZoneKey: context});
+        return _ZoneFrame.run({_batchZoneKey: context}, callback);
       } finally {
         context.open = false;
         _batchDepth--;
@@ -302,30 +402,19 @@ class _LevitReactiveCore {
     final change = LevitReactiveBatch(context.entries, isAsync: true);
     Future<R> execute() async {
       _asyncBatchDepth++;
+      _updateZonedDelivery();
       try {
-        return await runZoned(callback, zoneValues: {_batchZoneKey: context});
+        return await _ZoneFrame.run({_batchZoneKey: context}, callback);
       } finally {
         context.open = false;
         _asyncBatchDepth--;
+        _updateZonedDelivery();
         try {
           final parent = _currentAsyncBatch;
           if (parent != null) {
             parent.notifiers.addAll(context.notifiers);
           } else {
-            // Enter the ordinary ordered synchronous flush once for the full set.
-            _batchDepth++;
-            _updateFastNotify();
-            try {
-              for (final notifier in context.notifiers) {
-                if (!notifier._disposed) {
-                  _enqueueBatched(notifier);
-                }
-              }
-            } finally {
-              _batchDepth--;
-              _updateFastNotify();
-              if (_batchDepth == 0) _flushGlobalBatch();
-            }
+            _deliver(context.notifiers);
           }
         } finally {
           context.notifiers.clear();
@@ -408,9 +497,10 @@ abstract interface class LxReactive<T> implements LxReadable<T> {
   /// - [LxVar]: writes (`value =`, `mutate`, `updateValue`, `refresh`) silently
   ///   no-op while reading `value` returns the last stored value; `bind` throws
   ///   [StateError].
-  /// - [LxList], [LxMap], [LxSet]: mutations skip notifications while still
-  ///   modifying the underlying backing collection; borrowed entries
-  ///   ([LxListEntry], [LxMapEntry]) throw [StateError] on access or listen.
+  /// - [LxList], [LxMap], [LxSet]: mutations leave the backing collection
+  ///   unchanged, and those that must return an element or value throw
+  ///   [StateError]; borrowed entries ([LxListEntry], [LxMapEntry]) throw
+  ///   [StateError] on access or listen.
   /// - [LxStream], [LxFuture]: `restart`/`restartDeferred` and `valueStream`
   ///   throw [StateError].
   Future<void> close();
@@ -492,9 +582,17 @@ class LevitReactiveNotifier {
   /// Used to ensure correct notification order.
   int _graphDepth = 0;
 
-  /// Monotonic mutation counter used by inactive computed values to detect
-  /// upstream changes between construction and first activation.
+  /// Logical time of the latest change, used by computed values to detect an
+  /// input that changed before its notification arrives.
   int _version = 0;
+
+  @pragma('vm:prefer-inline')
+  void _touch() {
+    final now = ++_LevitReactiveCore._clock;
+    _version = now;
+    // A computed changes only because one of its sources already did.
+    if (this is! LxComputed) _LevitReactiveCore._sourceClock = now;
+  }
 
   /// Returns the current depth in the dependency graph.
   int get graphDepth => _graphDepth;
@@ -504,13 +602,18 @@ class LevitReactiveNotifier {
 
   /// Adds a listener.
   ///
-  /// When a listener throws and no reactive-error middleware is registered,
+  /// When a listener throws and no middleware handles reactive errors,
   /// the rest of the update still runs: the remaining listeners and every
   /// queued dependent are notified. The first error is then rethrown to the
   /// code that wrote the value, and any later error from the same update is
   /// reported to the current [Zone]. Register a [LevitReactiveMiddleware] with
   /// [LevitReactiveMiddleware.onReactiveError] to handle listener errors
-  /// without throwing.
+  /// without throwing. Attaching a monitor does not handle them.
+  ///
+  /// When the update comes from an async source that completes, such as an
+  /// [LxFuture] or [LxAsyncComputed], no code is left to receive the error and
+  /// it goes to the [Zone] of that source. If the source is closing already,
+  /// the error is part of its [LxCleanupException].
   void addListener(void Function() listener) {
     if (_disposed) return;
 
@@ -578,17 +681,25 @@ class LevitReactiveNotifier {
   /// Notifies all listeners of a change.
   void notify() {
     if (_disposed) return;
-    _version++;
-
-    // Only this zone's open batch can defer delivery. Forcing unrelated
-    // writes through the propagation queue would coalesce nested writes.
-    if (_LevitReactiveCore._asyncBatchDepth > 0) {
-      final asyncBatch = _LevitReactiveCore._currentAsyncBatch;
+    if (_LevitReactiveCore._zonedDelivery) {
+      // Only this zone's open batch can defer delivery. Forcing unrelated
+      // writes through the propagation queue would coalesce nested writes.
+      final asyncBatch = _LevitReactiveCore._asyncBatchDepth > 0
+          ? _LevitReactiveCore._currentAsyncBatch
+          : null;
       if (asyncBatch != null) {
+        _touch();
         asyncBatch.notifiers.add(this);
         return;
       }
+      // A queued delivery is marked when its batch or propagation starts.
+      if (_LevitReactiveCore._fastNotify &&
+          hasListener &&
+          _LevitReactiveCore._deliverTriggered(notify)) {
+        return;
+      }
     }
+    _touch();
 
     // Fast path for zero-listener and bounded single-listener notifications.
     if (_LevitReactiveCore._fastNotify) {
@@ -603,11 +714,8 @@ class LevitReactiveNotifier {
             try {
               listener();
             } catch (e, s) {
-              _LevitReactiveMiddlewareChain.applyOnReactiveError(
-                e,
-                s,
-                this is LxReactive ? this as LxReactive : null,
-              );
+              _observeListenerError(e, s);
+              if (!LevitReactiveMiddleware._hasErrorHandlers) rethrow;
             }
           } else {
             listener();
@@ -678,10 +786,34 @@ class LevitReactiveNotifier {
     }
   }
 
+  /// Queues this notifier behind the update being delivered, or returns
+  /// `false` when no synchronous batch or propagation is running.
+  bool _enqueueDuringUpdate() {
+    if (_LevitReactiveCore._batchDepth > 0) {
+      _LevitReactiveCore._enqueueBatched(this);
+      return true;
+    }
+    if (_LevitReactiveCore._isPropagating) {
+      if (!_isPendingPropagate) {
+        _isPendingPropagate = true;
+        _LevitReactiveCore._propagationQueue.add(this);
+      }
+      return true;
+    }
+    return false;
+  }
+
   /// Hook invoked when dequeuing from batch or propagation queues.
   /// Overridden by [LxComputed] to run deferred eager recomputations in
   /// topological order.
   void _propagateNotify() => _notifyListeners();
+
+  void _observeListenerError(Object error, StackTrace stack) =>
+      _LevitReactiveMiddlewareChain.applyOnReactiveError(
+        error,
+        stack,
+        this is LxReactive ? this as LxReactive : null,
+      );
 
   void _notifyListeners() {
     if (_singleListener != null) {
@@ -692,11 +824,8 @@ class LevitReactiveNotifier {
       try {
         _singleListener!();
       } catch (e, s) {
-        _LevitReactiveMiddlewareChain.applyOnReactiveError(
-          e,
-          s,
-          this is LxReactive ? this as LxReactive : null,
-        );
+        _observeListenerError(e, s);
+        if (!LevitReactiveMiddleware._hasErrorHandlers) rethrow;
       }
       return;
     }
@@ -712,22 +841,24 @@ class LevitReactiveNotifier {
 
     final length = snapshot.length;
 
-    // Without reactive-error middleware the first failure reaches the writer.
+    // Unless a middleware handles errors, the first failure reaches the writer.
     // One try around the loop keeps the common path free of per-listener cost.
-    if (!LevitReactiveMiddleware._hasErrorMiddlewares) {
+    if (!LevitReactiveMiddleware._hasErrorHandlers) {
       var i = 0;
       try {
         for (; i < length; i++) {
           if (_disposed) return;
           snapshot[i]();
         }
-      } catch (_) {
+      } catch (error, stack) {
+        _observeListenerError(error, stack);
         // Deliver the remaining listeners before surfacing the failure.
         for (i++; i < length; i++) {
           if (_disposed) break;
           try {
             snapshot[i]();
           } catch (error, stack) {
+            _observeListenerError(error, stack);
             _reportFurtherListenerError(error, stack);
           }
         }
@@ -742,11 +873,7 @@ class LevitReactiveNotifier {
       try {
         snapshot[i]();
       } catch (e, s) {
-        _LevitReactiveMiddlewareChain.applyOnReactiveError(
-          e,
-          s,
-          this is LxReactive ? this as LxReactive : null,
-        );
+        _observeListenerError(e, s);
       }
     }
   }
@@ -833,6 +960,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
   })  : _value = initial,
         _name = name,
         _isSensitive = isSensitive {
+    if (isSensitive && this is! _EntryChannel) _hasSensitiveSources = true;
     if (LevitReactiveMiddleware._hasInitMiddlewares) {
       _LevitReactiveMiddlewareChain.applyOnInit(this);
     }
@@ -872,6 +1000,9 @@ abstract class LxBase<T> extends LevitReactiveNotifier
 
   bool _isSensitive = false;
 
+  // Lets computed values skip looking for sensitive inputs until one exists.
+  static bool _hasSensitiveSources = false;
+
   @override
   bool get isSensitive => _isSensitive;
 
@@ -879,6 +1010,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
   set isSensitive(bool value) {
     if (_isSensitive == value) return;
     _isSensitive = value;
+    if (value) _hasSensitiveSources = true;
     _notifyMetadata();
   }
 
@@ -945,7 +1077,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
     if (_LevitReactiveCore._batchDepth > 0 &&
         _LevitReactiveCore._asyncBatchDepth == 0) {
       if (!isDisposed) {
-        _version++;
+        _touch();
         _LevitReactiveCore._enqueueBatched(this);
       }
       return;
@@ -983,6 +1115,10 @@ abstract class LxBase<T> extends LevitReactiveNotifier
   // middleware restores, and explicit refresh.
   void _publishMutation() => super.notify();
 
+  // Computed values hold back a value produced by a read until its
+  // notification is due.
+  void _emitToStream() => _controller?.add(_value);
+
   /// Internal setter for subclasses (Computed, etc.)
   void _setValueInternal(T val, {bool notifyListeners = true}) {
     if (isDisposed) return;
@@ -993,8 +1129,8 @@ abstract class LxBase<T> extends LevitReactiveNotifier
         (!LevitReactiveMiddleware._hasSetMiddlewares && !recordBatch)) {
       if (_isEqual(_value, val)) return;
       _value = val;
-      _version++;
-      _controller?.add(_value);
+      _touch();
+      if (_controller != null) _emitToStream();
       if (notifyListeners) {
         _publishMutation();
       }
@@ -1015,8 +1151,8 @@ abstract class LxBase<T> extends LevitReactiveNotifier
       restore: (v) {
         if (isDisposed) return;
         _value = v;
-        _version++;
-        _controller?.add(_value);
+        _touch();
+        _emitToStream();
         if (notifyListeners) {
           _publishMutation();
         }
@@ -1027,8 +1163,8 @@ abstract class LxBase<T> extends LevitReactiveNotifier
     void performSet(T v) {
       if (isDisposed) return;
       _value = v;
-      _version++;
-      _controller?.add(_value);
+      _touch();
+      _emitToStream();
       if (notifyListeners) {
         _publishMutation();
       }

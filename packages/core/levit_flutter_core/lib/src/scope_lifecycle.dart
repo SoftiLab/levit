@@ -7,6 +7,11 @@ part of '../levit_flutter_core.dart';
 /// including reentrant replacement requests. Listener-triggered close still
 /// awaits resource drain.
 ///
+/// A replacement waits for its predecessor to close, so the two never share a
+/// resource, but for no longer than [replacementTimeout]. Initialization
+/// failures, predecessors that fail to close, and predecessors that outlive the
+/// limit are reported through [FlutterError.reportError].
+///
 /// ```dart
 /// final lifecycle = LevitScopeLifecycleController();
 /// // Pass to LScope(lifecycle: lifecycle, ...) or LAsyncScope(...)
@@ -17,6 +22,29 @@ part of '../levit_flutter_core.dart';
 ///
 /// {@category Flutter Widgets & Interop}
 class LevitScopeLifecycleController implements Listenable {
+  /// Creates a lifecycle controller.
+  ///
+  /// Throws an [ArgumentError] if [replacementTimeout] is negative.
+  LevitScopeLifecycleController({
+    this.replacementTimeout = const Duration(seconds: 5),
+  }) {
+    final limit = replacementTimeout;
+    if (limit != null && limit.isNegative) {
+      throw ArgumentError.value(
+          limit, 'replacementTimeout', 'Must not be negative');
+    }
+  }
+
+  /// How long a requested replacement waits for its predecessor to finish
+  /// initializing and closing (defaults to 5 seconds).
+  ///
+  /// When the limit passes, a [TimeoutException] is reported and the
+  /// replacement starts while its predecessor keeps closing in the background.
+  /// Pass `null` to wait for as long as it takes, for example when both scopes
+  /// need exclusive access to the same file. The limit does not apply to
+  /// [close]; see [LevitScope.drainTimeout] to bound the teardown itself.
+  final Duration? replacementTimeout;
+
   final _ScopeChanges _changes = _ScopeChanges();
   final Completer<void> _closed = Completer<void>();
   LevitScope? _scope;
@@ -32,6 +60,8 @@ class LevitScopeLifecycleController implements Listenable {
   StackTrace? _stackTrace;
   Object? _cleanupError;
   StackTrace? _cleanupStack;
+  Completer<void>? _overdue;
+  Timer? _deadline;
 
   /// The active [LevitScope], published only after initialization succeeds and
   /// while not closing; otherwise `null`.
@@ -46,7 +76,11 @@ class LevitScopeLifecycleController implements Listenable {
   /// still in progress.
   bool get isLoading => _running && !_closing;
 
-  /// The latest initialization or cleanup failure, if any.
+  /// The latest initialization failure, or the failure of terminal [close], if
+  /// any.
+  ///
+  /// A predecessor that fails to close during a replacement is reported and
+  /// does not set this value, because the new scope is usable.
   Object? get error => _error;
 
   /// The stack trace associated with [error], if any.
@@ -81,40 +115,34 @@ class LevitScopeLifecycleController implements Listenable {
   /// Serializes scope replacement under [parent] with [name] and [initialize],
   /// coalescing rapid requests to the latest configuration.
   ///
-  /// Throws a [StateError] if [close] has already started. If a prior cleanup
-  /// error is latched, subsequent [replace] calls keep surfacing that error
-  /// until [retry] is called.
+  /// Throws a [StateError] if [close] has already started. The previous scope
+  /// closes first, within [replacementTimeout]. If it fails to close, the error
+  /// is reported and the replacement still opens.
   Future<void> replace({
     required LevitScope parent,
     required String name,
     required FutureOr<void> Function(LevitScope scope) initialize,
   }) {
     if (_closing) throw StateError('Scope lifecycle is closing.');
-    _lastRequest = _ScopeRequest(parent, name, initialize);
-    if (_cleanupError != null) {
-      _error = _cleanupError;
-      _stackTrace = _cleanupStack;
-      return settled;
-    }
-    _pending = _lastRequest;
+    _pending = _lastRequest = _ScopeRequest(parent, name, initialize);
     _generation++;
     _ready = false;
     _scope?.requestCancel();
     _error = null;
     _stackTrace = null;
+    _startDeadline();
     _start();
     return settled;
   }
 
-  /// Clears any latched cleanup error and retries the latest configuration.
+  /// Opens a new scope from the latest configuration, for example after its
+  /// initialization failed.
   ///
   /// Throws a [StateError] if closing or if [replace] has never been called.
   Future<void> retry() {
     if (_closing) throw StateError('Scope lifecycle is closing.');
     final request = _lastRequest;
     if (request == null) throw StateError('No scope configuration to retry.');
-    _cleanupError = null;
-    _cleanupStack = null;
     return replace(
       parent: request.parent,
       name: request.name,
@@ -133,13 +161,12 @@ class LevitScopeLifecycleController implements Listenable {
   Future<void> _runPump(Completer<void> completion) async {
     try {
       await _pump();
-      while (_cleanupError == null &&
-          (_pending != null || (_closing && _scope != null))) {
+      while (_pending != null || (_closing && _scope != null)) {
         await _pump();
       }
     } catch (error, stack) {
-      // Generation initialization errors are handled by _pump. A release
-      // failure, including one from a coalesced request, stops replacement.
+      // Initialization errors are handled by _pump, and a predecessor that
+      // fails to close is only reported. This is the terminal cleanup.
       _cleanupError = _error = error;
       _cleanupStack = _stackTrace = stack;
     } finally {
@@ -159,15 +186,68 @@ class LevitScopeLifecycleController implements Listenable {
     }
   }
 
-  Future<void> _release() async {
+  // Closes the current scope. Only terminal cleanup surfaces its failure here:
+  // a replacement must not depend on how its predecessor ended.
+  Future<void> _release({bool overdue = false}) async {
     final previous = _scope;
     _scope = null;
-    if (previous != null) await previous.dispose();
+    if (previous == null) return;
+    var waiting = true;
+    final disposal = Future<void>.sync(previous.dispose).catchError(
+      (Object error, StackTrace stack) {
+        if (waiting && _closing) Error.throwWithStackTrace(error, stack);
+        _reportScopeCleanupError(error, stack);
+      },
+    );
+    if (!overdue) overdue = !await _finished(disposal, replacing: !_closing);
+    waiting = false;
+    if (!overdue) return;
+    _reportScopeError(
+      TimeoutException(
+        '${previous.name} is still closing. Its replacement opened without '
+        'waiting for it',
+        replacementTimeout,
+      ),
+      StackTrace.current,
+      'while replacing a widget-owned Levit scope',
+    );
+  }
+
+  // Waits for [work], and returns false if a replacement that needs it to finish
+  // has waited for longer than the limit.
+  Future<bool> _finished(Future<void> work, {required bool replacing}) async {
+    if (replacementTimeout == null) {
+      await work;
+      return true;
+    }
+    final overdue = _overdue = Completer<void>();
+    if (replacing) _startDeadline();
+    try {
+      var finished = false;
+      await Future.any<void>([
+        work.then((_) => finished = true),
+        overdue.future,
+      ]);
+      return finished;
+    } finally {
+      _stopDeadline();
+      _overdue = null;
+    }
+  }
+
+  void _startDeadline() {
+    final overdue = _overdue;
+    if (overdue == null || _closing || _deadline != null) return;
+    _deadline = Timer(replacementTimeout!, overdue.complete);
+  }
+
+  void _stopDeadline() {
+    _deadline?.cancel();
+    _deadline = null;
   }
 
   Future<void> _pump() async {
     while (true) {
-      if (_cleanupError != null) return;
       if (_scope != null) await _release();
       if (_closing || _pending == null) return;
       final request = _pending!;
@@ -183,7 +263,12 @@ class LevitScopeLifecycleController implements Listenable {
         final initialization = created.runInitialization<void>(
           () => request.initialize(initializingScope),
         );
-        if (initialization is Future) await initialization;
+        if (initialization is Future &&
+            !await _finished(initialization,
+                replacing: generation != _generation)) {
+          await _release(overdue: true);
+          continue;
+        }
         if (generation == _generation && !_closing && !created.isClosing) {
           _ready = true;
           _changes.publish();
@@ -193,6 +278,11 @@ class LevitScopeLifecycleController implements Listenable {
         if (generation == _generation && !_closing) {
           _error = error;
           _stackTrace = stack;
+          _reportScopeError(
+            error,
+            stack,
+            'while initializing a widget-owned Levit scope',
+          );
           await _release();
           return;
         }
@@ -203,8 +293,9 @@ class LevitScopeLifecycleController implements Listenable {
 
   /// Initiates terminal cleanup and waits for initialization and resource drain.
   ///
-  /// Idempotent: subsequent calls await [closed] and rethrow any recorded
-  /// cleanup failure with its original [StackTrace]. Throws a [StateError]
+  /// Idempotent: subsequent calls await [closed] and rethrow the failure of the
+  /// last scope's cleanup with its original [StackTrace]. Predecessors that
+  /// outlived [replacementTimeout] are not awaited. Throws a [StateError]
   /// synchronously via [LevitScope.assertCanDispose] if invoked from inside
   /// work currently draining on the active scope.
   Future<void> close() async {
@@ -214,6 +305,7 @@ class LevitScopeLifecycleController implements Listenable {
       _ready = false;
       _pending = null;
       _generation++;
+      _stopDeadline();
       _scope?.requestCancel();
       _start();
     }
@@ -231,13 +323,16 @@ class _ScopeRequest {
   final FutureOr<void> Function(LevitScope scope) initialize;
 }
 
-void _reportScopeCleanupError(Object error, StackTrace stack) {
+void _reportScopeCleanupError(Object error, StackTrace stack) =>
+    _reportScopeError(error, stack, 'while closing a widget-owned Levit scope');
+
+void _reportScopeError(Object error, StackTrace? stack, String context) {
   FlutterError.reportError(
     FlutterErrorDetails(
       exception: error,
       stack: stack,
       library: 'levit_flutter_core',
-      context: ErrorDescription('while closing a widget-owned Levit scope'),
+      context: ErrorDescription(context),
     ),
   );
 }

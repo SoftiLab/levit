@@ -50,7 +50,7 @@ void main() {
       );
 
       final jsonOutput = event.toJson();
-      expect(jsonOutput['data'], same(obj));
+      expect(jsonOutput['data'], {'key': 'my-key', 'value': 100});
     });
 
     test('falls back to stringification for non-serializable objects', () {
@@ -140,7 +140,7 @@ void main() {
         );
 
         final result = event.toJson()['data'];
-        expect(result, same(nestedObj));
+        expect(result, {'custom': 'valid'});
       },
     );
 

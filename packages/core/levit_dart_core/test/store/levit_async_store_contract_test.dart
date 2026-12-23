@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:levit_dart_core/levit_dart_core.dart';
 import 'package:test/test.dart';
 
@@ -38,40 +40,49 @@ void main() {
       expect(buildCount, 1);
     });
 
-    test(
-      'failed async value is stable until store instance is deleted',
-      () async {
-        final scope = LevitScope.root('failure_scope');
-        int buildCount = 0;
+    test('concurrent lookups share a failure and the next lookup retries',
+        () async {
+      final scope = LevitScope.root('failure_scope');
+      final released = <int>[];
+      var buildCount = 0;
+      final store = LevitStore.async((ref) async {
+        final attempt = ++buildCount;
+        ref.onDispose(() => released.add(attempt));
+        await Future<void>.delayed(Duration.zero);
+        if (attempt == 1) throw StateError('offline');
+        return attempt;
+      });
 
-        final store = LevitStore.async((_) async {
-          buildCount++;
-          await Future.delayed(Duration.zero);
-          throw StateError('boom-$buildCount');
-        });
+      final first = store.findIn(scope);
+      final second = store.findIn(scope);
+      await expectLater(first, throwsStateError);
+      await expectLater(second, throwsStateError);
+      expect(buildCount, 1);
 
-        await expectLater(
-          store.findIn(scope),
-          throwsA(predicate((e) => e is StateError && '$e'.contains('boom-1'))),
-        );
+      expect(await store.findIn(scope), 2);
+      expect(await store.findIn(scope), 2);
+      expect(buildCount, 2);
+      expect(released, [1], reason: 'only the failed attempt is released');
 
-        await expectLater(
-          store.findIn(scope),
-          throwsA(predicate((e) => e is StateError && '$e'.contains('boom-1'))),
-        );
+      await scope.dispose();
+      expect(released, [1, 2]);
+    });
 
-        expect(buildCount, 1);
-
-        expect(await store.deleteIn(scope, force: true), isTrue);
-
-        await expectLater(
-          store.findIn(scope),
-          throwsA(predicate((e) => e is StateError && '$e'.contains('boom-2'))),
-        );
-
-        expect(buildCount, 2);
-      },
-    );
+    test('a build that fails while its scope closes is not retried', () async {
+      final scope = LevitScope.root('closing_scope');
+      final gate = Completer<int>();
+      var buildCount = 0;
+      final store = LevitStore.async((_) {
+        buildCount++;
+        return gate.future;
+      });
+      final pending = expectLater(store.findIn(scope), throwsStateError);
+      final closing = scope.dispose();
+      gate.completeError(StateError('late'));
+      await pending;
+      await closing;
+      expect(buildCount, 1);
+    });
 
     test(
       'isRegistered/isInstantiated and delete helpers delegate to inner store',

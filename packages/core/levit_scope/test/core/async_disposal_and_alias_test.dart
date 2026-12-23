@@ -45,13 +45,18 @@ void main() {
       );
 
       expect(failure.toString(), contains('_Service'));
+      const detail = '\n  _Service: Bad state: close';
       expect(
         LevitDisposalException([failure]).toString(),
-        'LevitDisposalException(1 cleanup failure)',
+        'LevitDisposalException(1 cleanup failure)$detail',
       );
       expect(
         LevitDisposalException([failure, failure]).toString(),
-        'LevitDisposalException(2 cleanup failures)',
+        'LevitDisposalException(2 cleanup failures)$detail$detail',
+      );
+      expect(
+        LevitDisposalException(List.filled(7, failure)).toString(),
+        'LevitDisposalException(7 cleanup failures)${detail * 5}\n  2 more',
       );
     });
 

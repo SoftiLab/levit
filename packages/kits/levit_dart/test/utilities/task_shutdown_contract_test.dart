@@ -43,7 +43,26 @@ Future<int> cancellableIsolate(int input, LevitIsolateTaskContext task) async {
   return input;
 }
 
+int _leavesTimerRunning(int input, LevitIsolateTaskContext context) {
+  Timer.periodic(const Duration(seconds: 1), (_) {});
+  if (input < 0) throw StateError('negative');
+  return input * 2;
+}
+
 void main() {
+  test('a timer left behind in a task isolate delays neither result nor close',
+      () async {
+    const limit = Duration(seconds: 5);
+    final engine = LevitTaskEngine(maxConcurrent: 2);
+    expect(
+        await engine.scheduleIsolate(_leavesTimerRunning, 2).timeout(limit), 4);
+    await expectLater(
+      engine.scheduleIsolate(_leavesTimerRunning, -1).timeout(limit),
+      throwsA(isNot(isA<TimeoutException>())),
+    );
+    await engine.dispose().timeout(limit);
+  });
+
   test(
     'disposal waits for the body before releasing later-owned resources',
     () async {

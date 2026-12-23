@@ -28,7 +28,7 @@ strictly opt-in.
 
 ```yaml
 dependencies:
-  levit_flutter: ^0.3.1
+  levit_flutter: ^0.4.0
 ```
 
 ```dart
@@ -89,8 +89,8 @@ leaves the tree, and `lxComputed` registers `doubled` for cleanup too. Use
 
 For `lxAsyncComputed`, set `emitWaitingOnRecompute: true` to enter
 `LxWaiting` on refresh while retaining the previous value. First activation
-always enters `LxWaiting`. Replace `showWaiting` before 0.4.0. See the
-[0.3.1 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-031)
+always enters `LxWaiting`. Replace `showWaiting` before 0.5.0. See the
+[0.4.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-040)
 if you override this helper.
 
 `LWatch` and automatically watched views follow the actual reactive object.

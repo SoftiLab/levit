@@ -95,6 +95,26 @@ void main() {
     },
   );
 
+  test('failed initialization of a service in use reaches the zone once',
+      () async {
+    final middleware = Progress();
+    LevitScope.addMiddleware(middleware);
+    addTearDown(() => LevitScope.removeMiddleware(middleware));
+    final scope = LevitScope.root();
+    final service = scope.put(FactoryWork.new);
+    final reported = <Object>[];
+    runZonedGuarded(
+      () => middleware.registrations.single
+          .trackInitialization(Future.error(StateError('warm-up'))),
+      (error, _) => reported.add(error),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(reported, [isStateError]);
+    service.gate.complete();
+    await scope.dispose();
+    expect(reported, hasLength(1));
+  });
+
   test(
     'external initialization blocks ancestor closure, preserves results and expires its context',
     () async {

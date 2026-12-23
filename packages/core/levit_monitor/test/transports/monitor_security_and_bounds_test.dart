@@ -185,6 +185,17 @@ void main() {
         throwsRangeError,
       );
 
+      final defaultPath = '${dir.path}/default.ndjson';
+      File(defaultPath).openSync(mode: FileMode.write)
+        ..truncateSync(LevitFileTransport.defaultMaxBytes - 1)
+        ..closeSync();
+      final byDefault = LevitFileTransport(defaultPath);
+      byDefault.send(LevitLogEvent(
+          sessionId: 's1', level: LevitLogLevel.info, data: 'too much'));
+      expect(byDefault.maxBytes, LevitFileTransport.defaultMaxBytes);
+      expect(byDefault.droppedEvents, 1);
+      await byDefault.close();
+
       final boundedPath = '${dir.path}/bounded.ndjson';
       File(boundedPath).writeAsStringSync('existing\n');
       final transport = LevitFileTransport(boundedPath, maxBytes: 220);

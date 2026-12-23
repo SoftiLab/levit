@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
+import 'websocket_close.dart';
 import 'websocket_connection.dart';
 
 /// Opens a browser WebSocket connection using `dart:js_interop`.
@@ -25,6 +26,10 @@ extension type _JsWebSocket._(JSObject _) implements JSObject {
 
 extension type _JsMessageEvent._(JSObject _) implements JSObject {
   external JSAny? get data;
+}
+
+extension type _JsCloseEvent._(JSObject _) implements JSObject {
+  external int get code;
 }
 
 final class _WebWebSocketConnection implements LevitBinaryWebSocketConnection {
@@ -57,12 +62,14 @@ final class _WebWebSocketConnection implements LevitBinaryWebSocketConnection {
         _incoming.addError(error);
       }
     }).toJS;
-    _socket.onclose = ((JSAny? _) {
+    _socket.onclose = ((_JsCloseEvent event) {
       _open = false;
       if (!_ready.isCompleted) {
         _ready.completeError(StateError('WebSocket closed before ready.'));
       }
       if (!_incoming.isClosed) {
+        final error = webSocketRejection(event.code);
+        if (error != null) _incoming.addError(error);
         unawaited(_incoming.close());
       }
     }).toJS;

@@ -1,7 +1,12 @@
-# Reactive State & Flutter Bindings (Levit 0.3.1)
+# Reactive State & Flutter Bindings (Levit 0.4.0)
 
 ## Core Reactive Primitives
 
+Mark sources sensitive before deriving streams. Transformations copy the
+flag at creation. Computed values are sensitive while they read a sensitive
+source; set `isSensitive = false` on a result that is safe to show. After closing a collection, stop writing through its wrapper.
+Flutter's default async error widgets hide exception details. Supply safe,
+localized messages in custom builders.
 - **`LxVar<T>` (`0.lx`)**: Mutable reactive cell. Read via `v.value` or `v()`; write via `v.value = next`.
 - **Collections**: `LxList<T>` (`<T>[].lx`), `LxMap<K, V>` (`<K, V>{}.lx`), `LxSet<T>` (`<T>{}.lx`).
 - **Narrow observation**:
@@ -9,7 +14,7 @@
   - `.asReadable` exposes `LxReadable<T>` (observation-only without setters or disposal) on any `LxBase<T>` reactive (`LxVar`, `LxList`, `LxMap`, `LxSet`, `LxComputed`, etc.).
 - **`LxComputed<T>`**: Synchronous derived state with automatic dependency tracking.
 - **`LxComputed.async<T>`**: Async derived state producing `LxStatus<T>`. Supports `LxAsyncConcurrency.exhaustLatest` (one running + one coalesced trailing run).
-- In 0.3.1, use `emitWaitingOnRecompute: true` on `lxAsyncComputed` to enter `LxWaiting` again while retaining the previous value. First activation always waits. Custom overrides must accept `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting` while the old name is deprecated through 0.3.x.
+- In 0.4.0, use `emitWaitingOnRecompute: true` on `lxAsyncComputed` to enter `LxWaiting` again while retaining the previous value. First activation always waits. Custom overrides must accept `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting` while the old name is deprecated through 0.4.x.
 - **`LxStream<T>`**: Reactive stream wrapper (`LxStream.defer` + `restartDeferred` + `completionPolicy: retain` preserves and rebinds completed or reconnectable sources).
 - **`LxWorker`**: Side effects on reactive changes. Prefer `LxWorker.withContext` for cooperative cancellation (`latest` cancels superseded runs and drains `finally`).
 
@@ -40,7 +45,7 @@ Writes in unrelated async contexts keep their usual notification order.
 
 ## Flutter Reactive Widgets
 
-- **`LWatch(() => Widget)`** tracks reads by object identity. Keep wrappers on the owner with `late final count = lxStream(() => repo.counts);`. Names and owner IDs are for diagnostics.
+- **`LWatch(() => Widget)`** tracks reads by object identity. Keep wrappers on the owner with `late final count = lxStream(() => repo.counts);`. Names and owner IDs are for diagnostics. Keep the builder free of side effects: it can run again within one build when a source changes as `LWatch` subscribes.
 - **`LView` / `LScopedView` (`autoWatch`)**: Defaults to `autoWatch: true`. For small screens, read reactives directly in `buildView` and omit outer `LWatch`. For large screens, set `autoWatch: false` and place focused `LWatch` widgets around dynamic leaves.
 - **Deferred reads are not tracked.** `autoWatch` and `LWatch` track only reads made while their builder runs. A read inside a callback that runs later (`LayoutBuilder`, `Builder`, a `SliverChildBuilderDelegate` item builder) is not tracked and goes stale after a source-only change. Read the value before returning the deferred builder, or wrap that leaf in its own `LWatch`:
 

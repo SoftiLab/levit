@@ -73,7 +73,17 @@ helpers:
   outside, so pass `task.cancelled` to your HTTP/IO client or call
   `task.throwIfCancelled()` between steps, and release handles in `finally`.
   When the controller closes, Levit cancels all active tasks and waits for them
-  to finish before closing your repositories or other owned resources.
+  to finish before closing your repositories or other owned resources. Work that
+  has not finished after 30 seconds is reported and left behind. Change that with
+  `scope.drainTimeout`.
+- **Work that ignores cancellation:** It keeps running, but gives up its slot
+  after 1 second if other work is waiting, so hung requests cannot block your
+  newest search. The two can then overlap. Set
+  `taskEngine.cancellationGrace = null` if they never may, and give requests a
+  timeout so that abandoned ones do not pile up.
+- **No silent failures:** If a task fails, nobody listens to its future, and
+  there is no `onError` or `onTaskError`, the error reaches the current `Zone`
+  and your crash reporting. Cancelled and dropped calls stay quiet.
 - **Concurrency & deadlines:** A parent group can safely wait on child tasks
   without deadlocking the worker pool—only individual scheduled tasks use
   concurrency slots (default `8` at a time, up to `256` queued). If you set a
@@ -327,6 +337,13 @@ class _SessionHostState extends State<SessionHost> {
 - **Fast switches skip stale work:** If `sessionId` changes `A → B → C` while
   `A` is still shutting down, Levit finishes closing `A`, skips `B`, and opens
   `C` directly—stale work from `A` can never accidentally close `C`.
+- **A stuck session cannot block the next one:** If `A` fails to close, the
+  error is reported through `FlutterError` and `B` still opens. If `A` has not
+  closed after 5 seconds, `B` opens while `A` keeps closing in the background.
+  Change `replacementTimeout` on the lifecycle controller, or pass `null` when
+  two sessions must never overlap.
+- **Failed setup is reported:** `configure` errors render `error:` and also reach
+  `FlutterError.onError`.
 - **Route-tied lifetimes (`LRouteScope` / `LAsyncRouteScope`):** Use these
   instead of `LScope` when a `Navigator` route owns the state and you want to
   react when another screen covers or uncovers this route via
@@ -677,6 +694,10 @@ Future<void> main() async {
   redacted before logging or buffering. Stream, future, and computed
   constructors and their owned shorthands accept the same option. A chained
   metadata update happens after synchronous initialization observers run.
+  Computed values that read a sensitive source are redacted as well. Set
+  `isSensitive = false` on one that is safe to show.
+- **Attaching never hides errors:** The monitor records listener errors and
+  still lets them reach the code that wrote the value.
 - **Lightweight snapshots without `levit_monitor`:** Call `scope.describe()`
   anywhere to get a read-only snapshot of scope ancestry, registrations, and
   cleanup progress without exposing values.
@@ -698,7 +719,7 @@ Future<void> main() async {
   has pushed them out of the general timeline.
 - **Web vs. IO imports:** `package:levit_monitor/levit_monitor.dart` works on
   all platforms including Web; import `package:levit_monitor/levit_monitor_io.dart`
-  for `LevitFileTransport`.
+  for `LevitFileTransport`, which stops at 50 MiB unless you set `maxBytes`.
 - **Optional developer tooling:**
   - [levit_devtools](../../packages/tools/levit_devtools) — read-only Flutter DevTools extension
     streaming redacted scopes, reactives, tasks, timeline, and diagnostics over

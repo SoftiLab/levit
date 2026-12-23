@@ -1,4 +1,4 @@
-# Testing & `levit_lints` (Levit 0.3.1)
+# Testing & `levit_lints` (Levit 0.4.0)
 
 ## Pure Dart Tests
 
@@ -104,7 +104,7 @@ In your root `analysis_options.yaml`:
 ```yaml
 plugins:
   levit_lints:
-    version: ^0.3.1
+    version: ^0.4.0
     diagnostics:
       await_levit_lifecycle: true
       avoid_global_levit_in_widgets: true

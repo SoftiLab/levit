@@ -119,8 +119,12 @@ void main() {
   );
 
   test(
-    'completion listener replacement is serialized and cleanup failure is retained',
+    'completion listener replacement is serialized after a failed cleanup',
     () async {
+      final reported = <Object>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = (details) => reported.add(details.exception);
+      addTearDown(() => FlutterError.onError = previous);
       final parent = LevitScope.root();
       final lifecycle = LevitScopeLifecycleController();
       expect(() => lifecycle.retry(), throwsStateError);
@@ -150,12 +154,12 @@ void main() {
           scope.put(() => Resource(() => throw StateError('cleanup')));
         },
       );
-      expect(initialized, 1);
-      expect(lifecycle.error, isA<LevitDisposalException>());
-      expect(lifecycle.stackTrace, isNotNull);
+      expect(initialized, 2);
+      expect(reported.single, isA<LevitDisposalException>());
+      expect(lifecycle.error, isNull);
       expect(lifecycle.isLoading, isFalse);
       await lifecycle.retry();
-      expect(initialized, 2);
+      expect(initialized, 3);
       lifecycle.removeListener(changed);
       await lifecycle.close();
       await parent.dispose();

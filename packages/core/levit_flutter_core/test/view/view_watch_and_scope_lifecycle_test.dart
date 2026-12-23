@@ -199,30 +199,31 @@ void main() {
   });
 
   test(
-    'LevitScopeLifecycleController preserves cleanup error on replace and retry while closing',
+    'replacement reports a failed cleanup and close preserves its own',
     () async {
+      final reported = <Object>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = (details) => reported.add(details.exception);
+      addTearDown(() => FlutterError.onError = previous);
       final parent = LevitScope.root('lifecycle_parent');
       final lifecycle = LevitScopeLifecycleController();
 
+      void initialize(LevitScope scope) =>
+          scope.put<_FailingDisposable>(_FailingDisposable.new);
+
       await lifecycle.replace(
-        parent: parent,
-        name: 's1',
-        initialize: (s) {
-          s.put<_FailingDisposable>(_FailingDisposable.new);
-        },
-      );
+          parent: parent, name: 's1', initialize: initialize);
+      await lifecycle.replace(
+          parent: parent, name: 's2', initialize: initialize);
+      expect(lifecycle.error, isNull);
+      expect(lifecycle.isReady, isTrue);
+      expect(reported.single, isA<LevitDisposalException>());
 
-      await lifecycle.replace(parent: parent, name: 's2', initialize: (_) {});
-      expect(lifecycle.error, isA<LevitDisposalException>());
-
-      // Subsequent replace must not hide the cleanup error.
-      await lifecycle.replace(parent: parent, name: 's3', initialize: (_) {});
-      expect(lifecycle.error, isA<LevitDisposalException>());
-
-      // Closing preserves the error even if retry() is called while closing.
       final closing = lifecycle.close();
       expect(() => lifecycle.retry(), throwsStateError);
       await expectLater(closing, throwsA(isA<LevitDisposalException>()));
+      expect(lifecycle.error, isA<LevitDisposalException>());
+      expect(reported, hasLength(1));
       await parent.dispose();
     },
   );

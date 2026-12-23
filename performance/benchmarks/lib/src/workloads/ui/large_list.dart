@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 
 import '../../harness/benchmark.dart';
+import '../counter_state.dart';
 
 class LargeListBenchmark extends Benchmark {
   @override
@@ -223,7 +224,7 @@ class BlocLargeList extends _LargeListBase {
   }
 }
 
-final listVersionProvider = StateProvider<int>((ref) => 0);
+final listVersionProvider = counterProvider();
 
 class RiverpodLargeList extends _LargeListBase {
   late ProviderContainer container;
@@ -236,7 +237,7 @@ class RiverpodLargeList extends _LargeListBase {
 
   @override
   void notifyUpdate() {
-    container.read(listVersionProvider.notifier).state = updateVersion;
+    container.read(listVersionProvider.notifier).update(updateVersion);
   }
 
   @override

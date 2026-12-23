@@ -99,8 +99,9 @@ void main() {
       });
 
       expect(() => failingStore.findIn(scope), throwsStateError);
-      expect(resource.disposed, isTrue);
       expect(onDisposeCalled, isTrue);
+      await scope.waitForInitialization();
+      expect(resource.disposed, isTrue);
       expect(failingStore.isInstantiatedIn(scope), isFalse);
 
       // Override succeeds once failed registration retirement settles.
@@ -116,7 +117,15 @@ void main() {
 
       expect(() => storeA.findIn(scope), throwsStateError);
 
-      await scope.dispose();
+      await expectLater(
+          scope.dispose(),
+          throwsA(
+            isA<LevitDisposalException>().having(
+              (error) => error.failures.single.error.toString(),
+              'rollback error',
+              contains('async dispose error'),
+            ),
+          ));
     },
   );
 

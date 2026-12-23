@@ -98,6 +98,7 @@ void main() {
     )));
     gate.complete();
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isStateError);
     expect(attempted.isDisposed, isTrue);
     expect(failed, same(loading));
     expect(find.text('current'), findsOneWidget);

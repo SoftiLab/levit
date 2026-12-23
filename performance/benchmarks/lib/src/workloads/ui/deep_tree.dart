@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 
 import '../../harness/benchmark.dart';
+import '../counter_state.dart';
 
 class DeepTreeBenchmark extends Benchmark {
   @override
@@ -226,7 +227,7 @@ class BlocDeepTree extends BenchmarkImplementation {
 }
 
 // --- Riverpod ---
-final deepProvider = StateProvider<int>((ref) => 0);
+final deepProvider = counterProvider();
 
 class RiverpodDeepTree extends BenchmarkImplementation {
   late ProviderContainer container;
@@ -240,7 +241,7 @@ class RiverpodDeepTree extends BenchmarkImplementation {
 
   @override
   Future<void> run() async {
-    container.read(deepProvider.notifier).state++;
+    container.read(deepProvider.notifier).increment();
     expectedValue++;
   }
 

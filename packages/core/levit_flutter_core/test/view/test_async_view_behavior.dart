@@ -107,6 +107,7 @@ void main() {
         find.textContaining('Error: Exception: Failed to resolve'),
         findsOneWidget,
       );
+      expect(tester.takeException(), isException);
     });
 
     testWidgets('LView.async factory works', (tester) async {

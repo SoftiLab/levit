@@ -14,6 +14,12 @@ part of '../levit_flutter_core.dart';
 /// `late final count = lxStream(() => repository.counts);`. A getter that
 /// constructs an [LxStream] on every read starts a fresh observation on rebuild.
 ///
+/// Keep [builder] free of side effects. If subscribing to a source changes its
+/// value, for example because it starts and fails at once, [builder] runs again
+/// within the same build (at most four times in all). If [builder] throws, the
+/// widget keeps its subscriptions, adds the sources read before the failure and
+/// rebuilds when one of them changes.
+///
 /// When inside an [LView] or [LScopedView] with `autoWatch: true` (default),
 /// do not wrap the entire return tree in an outer [LWatch]; use nested [LWatch]
 /// only for narrower partial rebuilds.
@@ -182,19 +188,35 @@ class _LWatchElement extends ComponentElement implements LevitReactiveObserver {
     _orderedNotifiers = null;
   }
 
+  // Attaching to a source can start it, and a source that fails or changes at
+  // once does so before the widget it belongs to is built.
+  static const int _maxBuildAttempts = 4;
+  bool _isSubscribing = false;
+  bool _changedWhileSubscribing = false;
+
   void _triggerRebuild() {
+    if (_isSubscribing) {
+      // Flutter ignores markNeedsBuild from an element that is building.
+      _changedWhileSubscribing = true;
+      return;
+    }
     if (mounted) {
       markNeedsBuild();
     }
   }
 
   void _addNotifierListener(LevitReactiveNotifier notifier) {
-    if (LxSpi.hasListenerMiddlewares) {
-      LxSpi.runWithContext(_buildContext(), () {
+    _isSubscribing = true;
+    try {
+      if (LxSpi.hasListenerMiddlewares) {
+        LxSpi.runWithContext(_buildContext(), () {
+          notifier.addListener(_triggerRebuildCallback);
+        });
+      } else {
         notifier.addListener(_triggerRebuildCallback);
-      });
-    } else {
-      notifier.addListener(_triggerRebuildCallback);
+      }
+    } finally {
+      _isSubscribing = false;
     }
   }
 
@@ -210,6 +232,20 @@ class _LWatchElement extends ComponentElement implements LevitReactiveObserver {
 
   @override
   Widget build() {
+    for (var attempt = 1;; attempt++) {
+      _changedWhileSubscribing = false;
+      // A builder that creates its sources anew never settles.
+      final isLast = attempt == _maxBuildAttempts;
+      try {
+        final result = _buildAndSubscribe();
+        if (isLast || !_changedWhileSubscribing) return result;
+      } catch (_) {
+        if (isLast || !_changedWhileSubscribing) rethrow;
+      }
+    }
+  }
+
+  Widget _buildAndSubscribe() {
     if ((widget as LWatch).debugLabel != null) {
       assert(() {
         debugPrint('LWatch[${(widget as LWatch).debugLabel}] rebuilding');
@@ -246,6 +282,10 @@ class _LWatchElement extends ComponentElement implements LevitReactiveObserver {
           LsSpi.exitSyncScope(previousScope);
         }
       }
+    } catch (_) {
+      LxSpi.proxy = previousProxy;
+      _subscribeAfterFailure();
+      rethrow;
     } finally {
       LxSpi.proxy = previousProxy;
     }
@@ -274,6 +314,34 @@ class _LWatchElement extends ComponentElement implements LevitReactiveObserver {
     return result;
   }
 
+  /// Subscribes to what the failed builder read, so that a later change can
+  /// repair the widget. Existing subscriptions stay, because the builder may
+  /// not have reached those reads.
+  void _subscribeAfterFailure() {
+    final captured = _newNotifiers;
+    // Without a new capture, every read matched an existing subscription.
+    if (captured == null || captured.isEmpty) return;
+    final previous = _usingSinglePath ? _singleNotifier : null;
+    try {
+      _updateSubscriptions([
+        if (previous != null) previous,
+        ...?_orderedNotifiers,
+        ...captured,
+      ]);
+    } catch (error, stack) {
+      // The builder's own error is the one Flutter reports for this widget.
+      FlutterError.reportError(FlutterErrorDetails(
+        exception: error,
+        stack: stack,
+        library: 'levit_flutter_core',
+        context: ErrorDescription('while subscribing a failed LWatch'),
+      ));
+    } finally {
+      _newNotifiers?.clear();
+      _scratchNotifiers?.clear();
+    }
+  }
+
   void _updateSubscriptions(List<LevitReactiveNotifier>? nextNotifiers) {
     // No dependencies means the watch should hold no subscriptions.
     if (nextNotifiers == null || nextNotifiers.isEmpty) {
@@ -290,25 +358,27 @@ class _LWatchElement extends ComponentElement implements LevitReactiveObserver {
       if (_usingSinglePath && identical(_singleNotifier, notifier)) {
         return;
       }
-      var alreadySubscribed = false;
-      if (_usingSinglePath) {
-        final prev = _singleNotifier;
-        if (prev != null) {
-          _removeNotifierListener(prev);
-          _singleNotifier = null;
+      // Subscribe first. Releasing the old dependency can retire a collection
+      // entry that this build now reads directly.
+      final previous = _usingSinglePath ? _singleNotifier : null;
+      final others = _notifiers;
+      try {
+        if (others == null || !others.remove(notifier)) {
+          _addNotifierListener(notifier);
         }
-      } else if (_notifiers != null && _notifiers!.isNotEmpty) {
-        alreadySubscribed = _notifiers!.remove(notifier);
-        for (final old in _notifiers!) {
-          _removeNotifierListener(old);
+      } finally {
+        // A throwing listener middleware runs after the listener was added, so
+        // track the source in any case. Unmounting must release it.
+        if (previous != null) _removeNotifierListener(previous);
+        if (others != null) {
+          for (final old in others) {
+            _removeNotifierListener(old);
+          }
+          others.clear();
         }
-        _notifiers!.clear();
-      }
-      _orderedNotifiers = null;
-      _singleNotifier = notifier;
-      _usingSinglePath = true;
-      if (!alreadySubscribed) {
-        _addNotifierListener(notifier);
+        _orderedNotifiers = null;
+        _singleNotifier = notifier;
+        _usingSinglePath = true;
       }
       return;
     }

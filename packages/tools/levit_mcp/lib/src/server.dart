@@ -112,15 +112,15 @@ final class LevitMcpServer {
   /// Gracefully shuts down both the MCP protocol server and WebSocket relay.
   ///
   /// Idempotent: concurrent and subsequent calls await the same shutdown
-  /// future. Shuts down [protocolServer] and always closes [relay].
+  /// future. Shuts down [protocolServer] and always closes [relay], even if
+  /// no client ever initialized the channel.
   Future<void> close() {
     if (_closeFuture != null) return _closeFuture!;
-    return _closeFuture = () async {
-      try {
-        await protocolServer.shutdown();
-      } finally {
-        await relay.close();
-      }
-    }();
+    // The protocol shutdown itself never completes if no client initialized
+    // the channel. `done` completes as soon as the channel is closed.
+    return _closeFuture = Future.wait([
+      Future.any([protocolServer.shutdown(), protocolServer.done]),
+      relay.close(),
+    ]);
   }
 }

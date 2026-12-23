@@ -34,7 +34,7 @@ void main() {
     );
 
     testWidgets(
-      'LAsyncView displays resolver failures with its default error builder',
+      'LAsyncView hides resolver details in the default error message',
       (tester) async {
         await tester.pumpWidget(
           MaterialApp(
@@ -45,7 +45,9 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.textContaining('Error: fail'), findsOneWidget);
+        expect(find.text('Unable to load data.'), findsOneWidget);
+        expect(tester.takeException(), 'fail');
+        expect(find.textContaining('fail'), findsNothing);
       },
     );
 
@@ -72,7 +74,7 @@ void main() {
     );
 
     testWidgets(
-      'LStatusBuilder displays errors with its default error builder',
+      'LStatusBuilder hides exception details in the default error message',
       (tester) async {
         final x = LxVar<LxStatus<int>>(LxError('err', StackTrace.empty));
         await tester.pumpWidget(
@@ -80,7 +82,8 @@ void main() {
             home: LStatusBuilder<int>(x, onSuccess: (v) => Text('$v')),
           ),
         );
-        expect(find.textContaining('Error: err'), findsOneWidget);
+        expect(find.text('Unable to load data.'), findsOneWidget);
+        expect(find.textContaining('err'), findsNothing);
       },
     );
 

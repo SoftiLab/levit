@@ -142,6 +142,9 @@ mixin LevitTasksMixin on LevitController {
 
   /// Runs a task using this controller's owned engine.
   ///
+  /// A failure that has no [onError] or [onTaskError] handler and whose
+  /// returned [Future] nobody listens to is reported to the current [Zone].
+  ///
   /// If both [metadata] and [debugName] are supplied, [metadata] takes
   /// precedence.
   Future<T> runTask<T>(
@@ -489,8 +492,14 @@ mixin LevitReactiveTasksMixin on LevitController {
     _taskEngines[this]?.config(onTaskError: value);
   }
 
-  /// Latest execution details keyed by logical task ID.
-  final tasks = LxMap<String, LevitTaskDetails>().named('tasks');
+  /// Latest execution details keyed by logical task ID. The whole map is
+  /// sensitive because its keys can include private task identifiers.
+  final tasks =
+      LxMap<String, LevitTaskDetails>(name: 'tasks', isSensitive: true);
+
+  // A second group may finish first while an older execution is still live.
+  // Keep these executions out of evictable history.
+  final _overlapping = <String, (String, LevitTaskDetails)>{};
 
   LxComputed<double>? _totalProgress;
   LxComputed<bool>? _isBusy;
@@ -508,7 +517,7 @@ mixin LevitReactiveTasksMixin on LevitController {
     return _totalProgress!;
   }
 
-  /// Whether any latest logical execution is queued, running, or waiting to retry.
+  /// Whether any execution across groups is queued, running, or waiting to retry.
   ///
   /// Throws a [StateError] if accessed after this controller is closed.
   LxComputed<bool> get isBusy {
@@ -570,7 +579,8 @@ mixin LevitReactiveTasksMixin on LevitController {
   /// Whether logical [id] is queued, running, or waiting to retry.
   bool isTaskRunning(String id) {
     final phase = tasks[id]?.phase;
-    return phase == LevitTaskPhase.queued ||
+    return _overlapping.values.any((entry) => entry.$1 == id) ||
+        phase == LevitTaskPhase.queued ||
         phase == LevitTaskPhase.running ||
         phase == LevitTaskPhase.retryWaiting;
   }
@@ -580,7 +590,7 @@ mixin LevitReactiveTasksMixin on LevitController {
 
   /// Whether matching tasks contain any queued, running, or retry-waiting work.
   bool isBusyWhere({String? category, bool? blocksUserInteraction}) {
-    return tasks.values.any((details) {
+    return _trackedExecutions.any((details) {
       if (!_matchesTaskFilter(
         details,
         category: category,
@@ -592,11 +602,15 @@ mixin LevitReactiveTasksMixin on LevitController {
     });
   }
 
+  Iterable<LevitTaskDetails> get _trackedExecutions => _overlapping.isEmpty
+      ? tasks.values
+      : tasks.values.followedBy(_overlapping.values.map((entry) => entry.$2));
+
   /// Weighted progress across tasks matching category/blocking filters.
   double progressWhere({String? category, bool? blocksUserInteraction}) {
     var progress = 0.0;
     var weight = 0.0;
-    for (final details in tasks.values) {
+    for (final details in _trackedExecutions) {
       if (!_matchesTaskFilter(
         details,
         category: category,
@@ -634,8 +648,17 @@ mixin LevitReactiveTasksMixin on LevitController {
     LevitTaskDetails Function(LevitTaskDetails current) update,
   ) {
     final current = tasks[taskId];
-    if (current == null || current.executionId != executionId) return;
-    tasks[taskId] = update(current);
+    if (current != null && current.executionId == executionId) {
+      tasks[taskId] = update(current);
+    } else if (_overlapping[executionId] case final active?) {
+      final next = update(active.$2);
+      if (next.phase == LevitTaskPhase.completed) {
+        _overlapping.remove(executionId);
+      } else {
+        _overlapping[executionId] = (taskId, next);
+      }
+      tasks.refresh();
+    }
   }
 
   void _applyTaskEvent(
@@ -665,7 +688,8 @@ mixin LevitReactiveTasksMixin on LevitController {
         runDuration: event.runDuration,
       );
     });
-    if (event.phase == LevitTaskPhase.completed) {
+    if (event.phase == LevitTaskPhase.completed &&
+        tasks[event.taskId]?.executionId == event.executionId) {
       _scheduleCleanup(event.taskId);
     }
   }
@@ -691,6 +715,10 @@ mixin LevitReactiveTasksMixin on LevitController {
   /// [RangeError] otherwise. Joined and dropped submissions preserve the
   /// existing [tasks] entry without overwriting it. Cancellation reverts the
   /// status to [LxIdle] while retaining the last successful value.
+  ///
+  /// A failure is always recorded in [tasks]. If it also has no [onError] or
+  /// [onTaskError] handler and nobody listens to the returned [Future], it is
+  /// reported to the current [Zone] as well.
   Future<T> runTask<T>(
     FutureOr<T> Function(LevitTaskContext context) task, {
     String? id,
@@ -1017,6 +1045,8 @@ mixin LevitReactiveTasksMixin on LevitController {
         } else {
           pendingStatus =
               (prev) => LxError<dynamic>.fromPrevious(error, stackTrace, prev);
+          // Recording the status does not mean that anybody looks at it.
+          taskEngine._executions[executionId]?.failureHandled = false;
         }
       },
       onCancel: () {
@@ -1027,13 +1057,25 @@ mixin LevitReactiveTasksMixin on LevitController {
 
     if (execution.disposition == LevitTaskSubmissionDisposition.joined ||
         execution.disposition == LevitTaskSubmissionDisposition.dropped) {
-      return execution.result;
+      return execution._scheduledResult;
     }
 
     _cleanupTimers.remove(taskId)?.cancel();
     _pruneTaskHistoryFor(taskId);
     final initialEvent = latestEvent;
-    final previousStatus = tasks[taskId]?.status ?? LxIdle<dynamic>();
+    final previous = tasks[taskId];
+    // Coalescing can promote a queued execution previously hidden by a sibling.
+    _overlapping.remove(execution.executionId);
+    if (previous != null &&
+        previous.phase != LevitTaskPhase.completed &&
+        previous.executionId != null &&
+        previous.executionId != executionId &&
+        previous.groupId != initialEvent?.groupId) {
+      _overlapping[previous.executionId!] = (taskId, previous);
+    }
+    final previousStatus = previous?.groupId == initialEvent?.groupId
+        ? previous?.status ?? LxIdle<dynamic>()
+        : LxIdle<dynamic>();
     final initialPhase = initialEvent?.phase ?? LevitTaskPhase.queued;
     final initialStatus = initialPhase == LevitTaskPhase.completed
         ? LxIdle<dynamic>.fromPrevious(previousStatus)
@@ -1060,7 +1102,7 @@ mixin LevitReactiveTasksMixin on LevitController {
     if (initialPhase == LevitTaskPhase.completed) {
       _scheduleCleanup(taskId);
     }
-    return execution.result;
+    return execution._scheduledResult;
   }
 
   void _pruneTaskHistoryFor(String taskId) {
@@ -1069,7 +1111,7 @@ mixin LevitReactiveTasksMixin on LevitController {
           (key) => key != null && tasks[key]?.phase == LevitTaskPhase.completed,
           orElse: () => null,
         );
-    if (removable != null) clearTask(removable);
+    if (removable != null) _forgetTask(removable);
   }
 
   void _scheduleCleanup(String id) {
@@ -1080,14 +1122,18 @@ mixin LevitReactiveTasksMixin on LevitController {
     _cleanupTimers[id] = Timer(delay, () {
       _cleanupTimers.remove(id);
       if (isClosed) return;
-      if (tasks[id]?.phase == LevitTaskPhase.completed) clearTask(id);
+      if (tasks[id]?.phase == LevitTaskPhase.completed) _forgetTask(id);
     });
+  }
+
+  void _forgetTask(String id) {
+    tasks.remove(id);
+    _cleanupTimers.remove(id)?.cancel();
   }
 
   /// Clears tracked state and cancels outstanding executions for [id].
   void clearTask(String id) {
-    tasks.remove(id);
-    _cleanupTimers.remove(id)?.cancel();
+    _forgetTask(id);
     if (!isClosed) {
       cancelTask(id);
     } else {
@@ -1095,7 +1141,7 @@ mixin LevitReactiveTasksMixin on LevitController {
     }
   }
 
-  /// Clears all terminal tracked entries.
+  /// Clears terminal history without cancelling active work in other groups.
   void clearCompleted() {
     final keys = tasks.keys.where((id) {
       final details = tasks[id];
@@ -1104,7 +1150,7 @@ mixin LevitReactiveTasksMixin on LevitController {
           details.status is! LxWaiting;
     }).toList(growable: false);
     for (final id in keys) {
-      clearTask(id);
+      _forgetTask(id);
     }
   }
 

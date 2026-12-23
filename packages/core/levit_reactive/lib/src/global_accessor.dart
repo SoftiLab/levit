@@ -28,9 +28,9 @@ class Lx {
     _LevitReactiveCore.proxy = null;
     try {
       if (_LevitReactiveCore._asyncTrackerDepth != 0) {
-        return runZoned(
+        return _ZoneFrame.run(
+          {_LevitReactiveCore.asyncComputedTrackerZoneKey: null},
           read,
-          zoneValues: {_LevitReactiveCore.asyncComputedTrackerZoneKey: null},
         );
       }
       return read();
@@ -177,6 +177,56 @@ abstract final class LxSpi {
   /// maps with unknown or custom key equality.
   static LxMap<K, V> wrapStandardMap<K, V>(Map<K, V> backing) =>
       LxMap<K, V>._standard(backing);
+
+  /// Zone key under which a runtime owner, such as a running task, identifies
+  /// itself to [isTriggeredBy].
+  ///
+  /// Has an effect only between [enterTriggerOwner] and [exitTriggerOwner].
+  static Object get triggerOwnerZoneKey =>
+      _LevitReactiveCore._triggerOwnerZoneKey;
+
+  /// Starts marking listeners that run because of a write by a zone owner.
+  ///
+  /// Every call must be paired with [exitTriggerOwner] once the owner ends.
+  /// Writes cost slightly more while any owner is active.
+  static void enterTriggerOwner() {
+    _LevitReactiveCore._triggerOwners++;
+    _LevitReactiveCore._updateZonedDelivery();
+  }
+
+  /// Ends one [enterTriggerOwner].
+  static void exitTriggerOwner() {
+    _LevitReactiveCore._triggerOwners--;
+    _LevitReactiveCore._updateZonedDelivery();
+  }
+
+  /// Runs [body] as code that [owner] triggers without waiting for it.
+  ///
+  /// The mark also covers what [body] does after an `await`.
+  static R runTriggered<R>(Object owner, R Function() body) =>
+      _LevitReactiveCore._runTriggered(owner, body);
+
+  /// Forks a zone that behaves like a child of [parent] with [values].
+  ///
+  /// A fork made directly in a zone that Levit created replaces that zone and
+  /// carries its values over, so work that keeps triggering its own next run
+  /// does not nest one zone per run.
+  static Zone forkZone(Zone parent, Map<Object?, Object?> values) =>
+      _ZoneFrame.fork(parent, values);
+
+  /// The current [Zone] without the ones that Levit added directly to it.
+  ///
+  /// A future keeps the zone it was created in alive, with all of its values.
+  /// Create long-lived completers here so that they retain no past execution.
+  /// Scheduling and error handling by the application, such as a fake clock in
+  /// tests, still apply.
+  static Zone get applicationZone => _ZoneFrame.applicationZone;
+
+  /// Whether the current code runs because [owner] triggered it, as a listener
+  /// of something it wrote or through [runTriggered], rather than as part of
+  /// the work of [owner] itself.
+  static bool isTriggeredBy(Object owner) =>
+      identical(Zone.current[_LevitReactiveCore._triggeredByZoneKey], owner);
 
   static List<(LxReactive, void Function())>? _construction;
 

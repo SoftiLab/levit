@@ -52,7 +52,7 @@ class _LBuilderElement<T> extends ComponentElement
   void update(LBuilder<T> newWidget) {
     final oldWidget = widget as LBuilder<T>;
     super.update(newWidget);
-    if (newWidget.x != oldWidget.x) {
+    if (!identical(newWidget.x, oldWidget.x)) {
       _swapListener(oldWidget.x, newWidget.x);
     }
     rebuild(force: true);
@@ -85,8 +85,8 @@ class _LBuilderElement<T> extends ComponentElement
 ///
 /// Useful for observing a derived value that is only needed for this specific
 /// widget subtree. Bridges the nearest [LScope] synchronously during
-/// [valueBuilder] and [builder]. The internal computed value is automatically
-/// closed when the widget unmounts.
+/// [valueBuilder] and [builder]. Changing scopes refreshes a stable
+/// selector. The internal computed value closes when the widget unmounts.
 ///
 /// **Parent rebuild note:** Standard Flutter parent rebuilds still invoke
 /// [builder] (`rebuild(force: true)`), and passing a freshly allocated inline
@@ -124,10 +124,11 @@ class _LSelectBuilderElement<T> extends ComponentElement
 
   LxComputed<T>? _computed;
   bool _isUpdating = false;
+  LevitScope? _evaluatedScope;
 
   T _evaluateInScope() {
     final w = widget as LSelectorBuilder<T>;
-    final scope = _resolveNearestScope();
+    final scope = _evaluatedScope = _resolveNearestScope();
     if (scope == null || identical(scope, Ls.currentScope)) {
       return w.valueBuilder();
     }
@@ -158,24 +159,26 @@ class _LSelectBuilderElement<T> extends ComponentElement
     final oldWidget = widget as LSelectorBuilder<T>;
     super.update(newWidget);
 
-    final computed = _computed;
-    if (computed != null && newWidget.valueBuilder != oldWidget.valueBuilder) {
-      _isUpdating = true;
-      try {
-        computed.refresh();
-      } finally {
-        _isUpdating = false;
-      }
-    }
+    if (newWidget.valueBuilder != oldWidget.valueBuilder) _refreshSelector();
 
     rebuild(force: true);
+  }
+
+  void _refreshSelector() {
+    _isUpdating = true;
+    try {
+      _computed?.refresh();
+    } finally {
+      _isUpdating = false;
+    }
   }
 
   @override
   Widget build() {
     final w = widget as LSelectorBuilder<T>;
-    final computed = _ensureComputed();
     final scope = _resolveNearestScope();
+    if (!identical(scope, _evaluatedScope)) _refreshSelector();
+    final computed = _ensureComputed();
     if (scope == null || identical(scope, Ls.currentScope)) {
       return w.builder(computed.value);
     }
@@ -232,7 +235,7 @@ class LStatusBuilder<T> extends Widget {
   final Widget Function(LxWaiting<T> status)? onWaiting;
 
   /// Called when the status is [LxError]. Defaults to
-  /// `Center(child: Text('Error: ${status.error}'))`.
+  /// `Center(child: Text('Unable to load data.'))`.
   final Widget Function(LxError<T> status)? onError;
 
   /// Called when the status is [LxIdle]. Falls back to [onWaiting] (with a
@@ -267,7 +270,7 @@ class _LStatusBuilderElement<T> extends ComponentElement
   void update(LStatusBuilder<T> newWidget) {
     final oldWidget = widget as LStatusBuilder<T>;
     super.update(newWidget);
-    if (newWidget.x != oldWidget.x) {
+    if (!identical(newWidget.x, oldWidget.x)) {
       _swapListener(oldWidget.x, newWidget.x);
     }
     rebuild(force: true);
@@ -295,8 +298,8 @@ class _LStatusBuilderElement<T> extends ComponentElement
           w.onWaiting?.call(LxWaiting<T>.fromPrevious(status)) ??
           const SizedBox.shrink(),
       LxWaiting<T>() => w.onWaiting?.call(status) ?? const SizedBox.shrink(),
-      LxError<T>(:final error) =>
-        w.onError?.call(status) ?? Center(child: Text('Error: $error')),
+      LxError<T>() => w.onError?.call(status) ??
+          const Center(child: Text('Unable to load data.')),
       LxSuccess<T>(:final value) => w.onSuccess(value),
     };
   }
