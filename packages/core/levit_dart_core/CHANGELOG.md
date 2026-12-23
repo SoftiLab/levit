@@ -1,3 +1,15 @@
+## 0.3.1
+
+- Add `emitWaitingOnRecompute` to `lxAsyncComputed`. The default remains
+  `false`. The `showWaiting` alias is deprecated for removal in 0.4.0.
+- **Breaking for custom implementations** of `lxAsyncComputed` on
+  `LevitController` and `LevitRef`. Accept the new named parameter
+  `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting`.
+- Avoid false missing-capture warnings when an async factory or `onInit` is
+  pending in an unrelated context.
+- Require `levit_scope` and `levit_reactive` at `^0.3.1` to include the
+  `batchAsync` notification fix.
+
 ## 0.3.0
 
 - Add `LevitAutoLinkSpi.runCapturing` and `releaseFromCapture` (SPI). Local

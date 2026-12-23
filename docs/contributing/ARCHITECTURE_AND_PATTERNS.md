@@ -66,6 +66,10 @@ levit_dart_core  ->  levit_scope + levit_reactive
 
 Auto-linking is **enabled by default** across Flutter and pure Dart. Reactive values (`0.lx`, `LxWorker`, etc.) created during controller construction, `onInit()`, or a `LevitStore` builder are automatically linked to their owner and closed on disposal—no manual `Levit.enableAutoLinking()` call is required.
 
+Async capture follows the initializer's zone across awaits. A pending capture
+elsewhere in the isolate is insufficient evidence of a missing capture list.
+Only report that warning when the current zone has an active capture state.
+
 For `late final` Levit fields on a controller or store, prefer the built-in `lx*` shorthands:
 - `lxComputed(...)`, `lxAsyncComputed(...)`, `lxStream(...)`, `lxFuture(...)`
 - `lxAsyncMap(...)` (from `utilities.dart`; auto-shares `taskEngine` on `LevitTasksMixin` and `LevitReactiveTasksMixin` controllers)
@@ -175,9 +179,12 @@ count.value++;    // write
 - Derived state: `LxComputed(() => count() * 2)` and `LxComputed.async(() async => await fetchCount())` (prefer `lxComputed` / `lxAsyncComputed` on controllers and stores).
 - `LxStatus<T>` (`LxIdle`, `LxWaiting`, `LxSuccess`, `LxError`) models async state; render with `LStatusBuilder` or `.when(...)` / `.maybeWhen(...)` (check `status.hasLastValue` for nullable `T`).
 - `LxAsyncComputed` and `LxWorker` support `LxAsyncConcurrency.latest` (default) and `LxAsyncConcurrency.exhaustLatest` (one running + one coalesced trailing run).
+- Async computed values enter `LxWaiting` on first activation. Use `emitWaitingOnRecompute: true` to repeat that transition while retaining the last value. Through 0.3.x, forward `emitWaitingOnRecompute ?? showWaiting` in overrides to preserve the deprecated alias. See the [0.3.1 compatibility exception](../using/UPGRADING.md#upgrading-to-levit-031).
 - `LxStream` defaults to `LxStreamCompletionPolicy.close`; use `retain` to preserve status and rebind via `restartDeferred`.
 - Side effects: prefer `LxWorker` in `onInit()` (auto-linked by default) over raw `.stream.listen` glue. Never declare `late final w = LxWorker(...)`.
 - Batching: use `Levit.batch` or `Levit.batchAsync` for context-local notification coalescing (`batchAsync` does not provide value isolation or transaction rollback).
+  A pending async batch in another zone must preserve the usual delivery
+  order and count for writes made inside listeners.
 - Disposal: reactive `close()` returns `Future<void>`, drains admitted work and subscriptions, and aggregates cleanup failures in `LxCleanupException`. Expose `LxReadable<T>` via `state.asReadable` to observation-only consumers.
 
 ---

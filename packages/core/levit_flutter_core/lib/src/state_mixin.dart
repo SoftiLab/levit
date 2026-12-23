@@ -144,9 +144,16 @@ mixin LevitStateMixin<W extends StatefulWidget> on State<W> {
   ///
   /// Parameters match [LevitController.lxAsyncComputed]. Pending work is
   /// cancelled when the reactive is closed during [dispose].
+  ///
+  /// First activation enters [LxWaiting]. Set [emitWaitingOnRecompute] to
+  /// `true` to enter [LxWaiting] again on recomputation, retaining the last
+  /// value. A non-null setting overrides the deprecated [showWaiting] alias
+  /// (removed in 0.4.0). The effective default is `false`.
   LxAsyncComputed<T> lxAsyncComputed<T>(
     Future<T> Function() compute, {
     bool Function(T previous, T current)? equals,
+    bool? emitWaitingOnRecompute,
+    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.4.0.')
     bool showWaiting = false,
     bool staticDeps = false,
     T? initial,
@@ -158,7 +165,7 @@ mixin LevitStateMixin<W extends StatefulWidget> on State<W> {
         LxAsyncComputed<T>(
           compute,
           equals: equals,
-          showWaiting: showWaiting,
+          emitWaitingOnRecompute: emitWaitingOnRecompute ?? showWaiting,
           staticDeps: staticDeps,
           initial: initial,
           name: name,

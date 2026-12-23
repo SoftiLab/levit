@@ -1,3 +1,7 @@
+## 0.3.1
+
+- Update plugin setup examples for Levit 0.3.1. The lint rules are unchanged.
+
 ## 0.3.0
 
 - Add `avoid_inline_reactive_in_builder`, which flags an `LBuilder` or

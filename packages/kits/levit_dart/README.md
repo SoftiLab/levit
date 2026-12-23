@@ -26,7 +26,7 @@ recommended app-level single import, use [`levit`](https://pub.dev/packages/levi
 
 ```yaml
 dependencies:
-  levit_dart: ^0.3.0
+  levit_dart: ^0.3.1
 ```
 
 ```dart
@@ -178,6 +178,12 @@ Use `LevitTaskTelemetry.detach()` to stop forwarding. Existing group tree
 publishers can continue sending `levit.tasks/tree`.
 
 ## Queries
+
+For `lxAsyncComputed`, set `emitWaitingOnRecompute: true` to enter
+`LxWaiting` on refresh while retaining the previous value. First activation
+always enters `LxWaiting`. Replace `showWaiting` before 0.4.0. See the
+[0.3.1 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-031)
+if you override this helper.
 
 Use `lxAsyncMap<K, T>` (which owns a `LevitAsyncMap<K, T>` and automatically
 shares `taskEngine` on `LevitTasksMixin` and `LevitReactiveTasksMixin`

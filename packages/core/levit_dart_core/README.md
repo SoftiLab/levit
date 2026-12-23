@@ -30,7 +30,7 @@ This package owns:
 
 ```yaml
 dependencies:
-  levit_dart_core: ^0.3.0
+  levit_dart_core: ^0.3.1
 ```
 
 ```dart
@@ -80,7 +80,10 @@ final class SessionService extends LevitController {
 - **Auto-linking (enabled by default):** Reactives created during
   construction/init of any returned `LevitController` (and inside `LevitStore`
   builders) link to their owner automatically, while nested dependency lookups
-  keep their own registration's lifetime. Use `lxComputed`, `lxAsyncComputed`,
+  keep their own registration's lifetime. A pending async factory or `onInit`
+  captures only its own work. Creating a reactive in an unrelated context
+  leaves its ownership unchanged and emits no capture warning.
+  Use `lxComputed`, `lxAsyncComputed`,
   `lxStream`, and `lxFuture` for `late final` fields. A field owned this way
   stays with the controller even when a Flutter widget's local state builder
   initializes it on first read. Call
@@ -99,6 +102,16 @@ final class SessionService extends LevitController {
   interfaces to one owned singleton. If a setup hook throws, lazy bindings
   retain their aliases and retry with a fresh instance. A failed `put` removes
   the binding and its aliases together.
+
+## Waiting during recomputation
+
+Controller and store `lxAsyncComputed` helpers enter `LxWaiting` on first
+activation. Pass `emitWaitingOnRecompute: true` to enter it again on each
+recomputation with the previous value retained. The default keeps the
+previous status. Custom overrides and `LevitRef` implementations must accept
+`bool? emitWaitingOnRecompute` in 0.3.1 and forward
+`emitWaitingOnRecompute ?? showWaiting`. The deprecated `showWaiting` alias
+remains available until 0.4.0.
 
 ## Stores & Scoped Overrides
 

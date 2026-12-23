@@ -1,3 +1,11 @@
+## 0.3.1
+
+- Add `emitWaitingOnRecompute` to `LxAsyncComputed`, `LxComputed.async` and
+  `LxComputed.deferred`. The default remains `false`. A non-null value takes
+  precedence over `showWaiting`, deprecated for removal in 0.4.0.
+- Preserve normal notification order and coalescing for writes inside
+  listeners while an unrelated `batchAsync` is open.
+
 ## 0.3.0
 
 - Match repeated passes over computed inputs by identity while preserving

@@ -208,13 +208,13 @@ Each of the four Pana groups shares a temporary workspace registry across its pa
 
 ### Release a package
 
-1. For `0.3.0`, bump all public packages together.
+1. For `0.3.1`, bump all public packages together.
    Update their pubspec versions, changelogs, and sibling constraints, including
    constraints in examples and benchmarks. Keep the DevTools extension pubspec,
    `extension/devtools/config.yaml`, and the MCP handshake default in sync.
 2. Merge to `main`. Once **Main CI gate** passes, **main_push** pushes one tag
    per unpublished package version at the tested commit. For example, the
-   Flutter kit gets the tag `levit_flutter-v0.3.0`.
+   Flutter kit gets the tag `levit_flutter-v0.3.1`.
 3. The tag run checks the commit's successful **Main CI gate** and publishes the
    matching package using OIDC. If a required sibling version is pending, the
    run waits up to 25 minutes and reports the missing tags on timeout. After

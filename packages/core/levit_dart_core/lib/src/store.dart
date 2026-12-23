@@ -109,14 +109,21 @@ abstract class LevitRef {
 
   /// Creates an asynchronous [LxAsyncComputed] and registers it with [own].
   ///
-  /// Forwards [equals], [showWaiting], [staticDeps], [initial], [name], and
+  /// Forwards [equals], [staticDeps], [initial], [name], and
   /// [concurrency] to [LxAsyncComputed.new].
   ///
   /// [name] and [isSensitive] apply before initialization observers run.
   /// Defaults to unnamed and visible.
+  ///
+  /// First activation enters [LxWaiting]. Set [emitWaitingOnRecompute] to
+  /// `true` to enter [LxWaiting] again on recomputation, retaining the last
+  /// value. A non-null setting overrides the deprecated [showWaiting] alias
+  /// (removed in 0.4.0). The effective default is `false`.
   LxAsyncComputed<T> lxAsyncComputed<T>(
     Future<T> Function() compute, {
     bool Function(T previous, T current)? equals,
+    bool? emitWaitingOnRecompute,
+    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.4.0.')
     bool showWaiting = false,
     bool staticDeps = false,
     T? initial,

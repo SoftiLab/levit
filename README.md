@@ -97,138 +97,65 @@ void main() => runApp(const MaterialApp(home: CounterPage()));
 
 No `main()` setup or code generation is needed: `count` is linked to `CounterController` automatically, and `lxComputed` registers `doubled` for cleanup too.
 
-### 2. Adding external resources, live streams, and cancellable saves
+### 2. Save once on a double tap
 
-As a screen grows, use `own(...)` for external resources (like Flutter's `TextEditingController`, timers, or owned repositories), `lx*` shorthands for lazy streams/queries, and `LevitTasksMixin` for cancellable async actions:
+Give each editor its own controller. Pass in a function that saves the note
+and accepts a cancellation signal. While a save is running, `runDrop` rejects
+another call with the same ID.
 
 ```dart
-class OrderEditorController extends LevitController with LevitTasksMixin {
-  OrderEditorController(this.repo, this.orderId);
-  final OrderRepository repo;
-  final String orderId;
+import 'package:levit_flutter/levit_flutter.dart';
 
-  // Reactive state (auto-linked) and external Flutter controller (owned):
-  final draftNote = ''.lx;
-  late final noteInput = own(TextEditingController());
-
-  // Lazy stream and derived value owned by this controller:
-  late final order = lxStream(() => repo.watchOrder(orderId));
-  late final canSave = lxComputed(() => draftNote().trim().isNotEmpty);
+class NoteController extends LevitController with LevitTasksMixin {
+  NoteController(this.writeNote);
+  final Future<void> Function(String text, Future<void> cancelled) writeNote;
+  final draft = ''.lx;
 
   Future<void> save() async {
+    final text = draft();
     try {
-      await runDrop('save-order', (task) async {
-        await repo.saveNote(orderId, draftNote(), cancelled: task.cancelled);
-      });
+      await runDrop('save', (task) => writeNote(text, task.cancelled));
     } on LevitTaskDroppedException {
-      return; // Another tap already started this save.
+      return; // The first tap already started the save.
     }
   }
 }
 ```
 
-A duplicate tap completes with `LevitTaskDroppedException`, which `save` handles locally.
-When the route closes, the scope signals cancellation and waits for the original
-save to finish cleanup before releasing owned resources. The caller can still
-observe cancellation and genuine save errors.
+Closing the screen signals cancellation and waits for the running save to
+finish cleanup. The caller still receives save failures and cancellation.
 
-### 3. Startup reactions and subscriptions with `onInit()`
+### 3. Show the latest search results
 
-The [catalog controller](packages/kits/levit_flutter/example/lib/catalog_sync.dart)
-uses one task ID for initial load, search and refresh. Typing invalidates the
-previous request immediately, even during the 300 ms debounce. A revision
-distinguishes separate visits to the same query. Only the current request can
-publish results or clear the loading indicator.
-
-The controller automatically owns the worker created in `onInit()`. It uses
-`own` for the external subscription and `LevitTimeMixin` for the typing timer.
+For a search box, derive the results from the query. While the UI observes
+`results`, editing the query starts a new search. Only the latest search can
+publish a result or an error.
 
 ```dart
-import 'dart:async';
-
 import 'package:levit_flutter/levit_flutter.dart';
-import 'package:levit_flutter/utilities.dart';
 
-/// A borrowed catalog. A search can finish after cancellation is requested.
-abstract interface class CatalogRepository {
-  /// Changes that may require a fresh read of the current query.
-  Stream<({String label, bool hasUpdates})> get syncEvents;
-
-  /// Returns matching names. Abort the transport on [cancelled] when supported.
-  Future<List<String>> search(String text, {required Future<void> cancelled});
-}
-
-/// The latest query or refresh owns the results, loading state and error.
-class CatalogSyncController extends LevitController
-    with LevitTasksMixin, LevitTimeMixin {
-  CatalogSyncController(this.repo);
-  final CatalogRepository repo;
-
+class SearchController extends LevitController {
+  SearchController(this.search);
+  final Future<List<String>> Function(String text) search;
   final query = ''.lx;
-  final items = <String>[].lx;
-  final syncStatus = 'Synced'.lx;
-  final loading = false.lx;
-  final error = LxVar<String?>(null);
-  int _revision = 0;
 
-  @override
-  void onInit() {
-    super.onInit();
-    LxWorker(query, (text) {
-      final revision = ++_revision;
-      taskEngine.cancel('catalog');
-      debounce('typing', const Duration(milliseconds: 300), () {
-        unawaited(_load(text, revision));
-      });
-    });
-    own(repo.syncEvents.listen((event) {
-      if (isClosed) return;
-      syncStatus.value = event.label;
-      if (event.hasUpdates) unawaited(refresh());
-    }));
-    unawaited(refresh());
-  }
+  late final results = lxAsyncComputed(
+    () => search(query()),
+    emitWaitingOnRecompute: true,
+  );
 
-  /// Immediately refreshes the current query, superseding pending typing.
-  Future<void> refresh() {
-    cancelTimer('typing');
-    return _load(query(), ++_revision);
-  }
-
-  Future<void> _load(String text, int revision) async {
-    bool current() => !isClosed && revision == _revision;
-    if (!current()) return;
-    Levit.batch(() {
-      loading.value = true;
-      error.value = null;
-    });
-    if (!current()) return;
-    List<String>? result;
-    String? failure;
-    try {
-      result = await runLatestOrNull<List<String>>('catalog', (task) async {
-        final List<String> names;
-        try {
-          names = await repo.search(text, cancelled: task.cancelled);
-        } on Exception {
-          task.throwIfCancelled();
-          rethrow;
-        }
-        task.throwIfCancelled();
-        return names;
-      });
-    } catch (e) {
-      failure = e.toString();
-    }
-    if (!current()) return;
-    Levit.batch(() {
-      if (result != null) items.value = result;
-      error.value = failure;
-      loading.value = false;
-    });
-  }
+  void setQuery(String text) => query.value = text;
 }
 ```
+
+Pass `controller.setQuery` to `TextField.onChanged` and render `controller.results`
+with [`LStatusBuilder`](docs/using/ONBOARDING.md#step-4-load-async-data-cleanly).
+The first search enters `LxWaiting`. With `emitWaitingOnRecompute: true`,
+later searches also enter `LxWaiting` and retain the previous results in
+`lastValue`. Omit the option to keep the previous status during a refresh.
+
+An older request may still run to completion. For debouncing, transport
+cancellation and refresh, see [Debounced catalog search](docs/using/ADVANCED.md#debounced-catalog-search).
 
 ### 4. The same model in pure Dart
 
@@ -410,8 +337,8 @@ Levit stands on the shoulders of ideas proven across Dart, Flutter, and other ec
 
 ## Beta Status & Contributing
 
-Levit `0.3.0` is in **public beta**. [Upgrade all direct Levit dependencies
-together](docs/using/UPGRADING.md#upgrading-to-levit-030). Since `0.2.0`,
+Levit `0.3.1` is in **public beta**. [Upgrade all direct Levit dependencies
+together](docs/using/UPGRADING.md#upgrading-to-levit-031). Since `0.2.0`,
 `LWatch` and automatically watched views follow
 the identity of each reactive object. If a getter creates a new wrapper on
 every read, [move it to the controller](docs/using/UPGRADING.md#upgrading-to-levit-020)

@@ -1,4 +1,4 @@
-# Reactive State & Flutter Bindings (Levit 0.3.0)
+# Reactive State & Flutter Bindings (Levit 0.3.1)
 
 ## Core Reactive Primitives
 
@@ -9,6 +9,7 @@
   - `.asReadable` exposes `LxReadable<T>` (observation-only without setters or disposal) on any `LxBase<T>` reactive (`LxVar`, `LxList`, `LxMap`, `LxSet`, `LxComputed`, etc.).
 - **`LxComputed<T>`**: Synchronous derived state with automatic dependency tracking.
 - **`LxComputed.async<T>`**: Async derived state producing `LxStatus<T>`. Supports `LxAsyncConcurrency.exhaustLatest` (one running + one coalesced trailing run).
+- In 0.3.1, use `emitWaitingOnRecompute: true` on `lxAsyncComputed` to enter `LxWaiting` again while retaining the previous value. First activation always waits. Custom overrides must accept `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting` while the old name is deprecated through 0.3.x.
 - **`LxStream<T>`**: Reactive stream wrapper (`LxStream.defer` + `restartDeferred` + `completionPolicy: retain` preserves and rebinds completed or reconnectable sources).
 - **`LxWorker`**: Side effects on reactive changes. Prefer `LxWorker.withContext` for cooperative cancellation (`latest` cancels superseded runs and drains `finally`).
 
@@ -22,16 +23,20 @@ Levit.batch(() {
   lastName.value = 'Lovelace';
 });
 
-await Levit.batchAsync(() async {
-  // Context-local notification batching across async steps
-  status.value = 'loading';
-  data.value = await fetchData();
+status.value = 'loading';
+final result = await fetchData();
+Levit.batch(() {
+  data.value = result;
   status.value = 'ready';
 });
 
 final snapshot = Levit.untracked(() => count.value);
 final active = Levit.isBatching;
 ```
+
+Use `Levit.batchAsync` when notifications must wait across awaits. Keep
+loading indicators outside that batch so listeners see them immediately.
+Writes in unrelated async contexts keep their usual notification order.
 
 ## Flutter Reactive Widgets
 

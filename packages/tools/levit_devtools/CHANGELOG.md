@@ -1,3 +1,8 @@
+## 0.3.1
+
+- Update the bundled DevTools extension to `0.3.1` and require
+  `levit_monitor` at `^0.3.1`.
+
 ## 0.3.0
 
 - Require `levit_monitor` at `^0.3.0`.

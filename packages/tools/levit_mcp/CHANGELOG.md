@@ -1,3 +1,8 @@
+## 0.3.1
+
+- Report `0.3.1` by default in the MCP handshake.
+- Require `levit_monitor` at `^0.3.1`.
+
 ## 0.3.0
 
 - Negotiate compact scalar frames with opted-in producers and acknowledge

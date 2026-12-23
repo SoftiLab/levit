@@ -1,3 +1,13 @@
+## 0.3.1
+
+- Add `emitWaitingOnRecompute` to `lxAsyncComputed`. The default remains
+  `false`. The `showWaiting` alias is deprecated for removal in 0.4.0.
+- **Breaking for custom implementations** of `lxAsyncComputed` on
+  `LevitController` and `LevitRef`. Accept the new named parameter
+  `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting`.
+- Require `levit_dart_core` at `^0.3.1` for the `batchAsync` notification
+  and auto-linking diagnostic fixes.
+
 ## 0.3.0
 
 - Add `metadata` to `LevitAsyncMap` and both `lxAsyncMap` helpers. Every

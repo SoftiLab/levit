@@ -46,11 +46,12 @@ void main() {
       await sub.cancel();
     });
 
-    test('respects showWaiting flag', () async {
+    test('enters waiting when a dependency changes and waiting is enabled',
+        () async {
       final count = 0.lx;
       final deferred = LxComputed.deferred(
         () => count.value * 2,
-        showWaiting: true,
+        emitWaitingOnRecompute: true,
       );
       final sub = deferred.stream.listen((_) {});
 
@@ -60,7 +61,6 @@ void main() {
       expect(deferred.value, isA<LxSuccess<int>>());
 
       count.value = 5;
-      // With showWaiting: true, it should flip to LxWaiting immediately on dependency change
       expect(deferred.value, isA<LxWaiting<int>>());
 
       await pump();

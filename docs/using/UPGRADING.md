@@ -3,6 +3,47 @@
 If your app already uses Levit, follow the sections for each version you cross.
 For a move from Riverpod, Bloc, Cubit or GetX, see [Migrating to Levit](MIGRATING.md).
 
+## Upgrading to Levit 0.3.1
+
+Existing `^0.3.0` constraints allow this patch. To require the new option
+and the fixes, set all direct Levit dependencies
+to `^0.3.1`, including development dependencies and the `levit_lints` plugin
+in `analysis_options.yaml` if used. Run `flutter pub get` or `dart pub get`
+and rerun your tests.
+
+### Waiting during recomputation
+
+Rename `showWaiting:` to `emitWaitingOnRecompute:` on `lxAsyncComputed`,
+`LxAsyncComputed`, `LxComputed.async` and `LxComputed.deferred`. The old name
+still works in `0.3.x` and is deprecated for removal in `0.4.0`.
+
+```dart
+late final results = lxAsyncComputed(
+  () => repository.search(query()),
+  emitWaitingOnRecompute: true,
+);
+```
+
+First activation enters `LxWaiting` even if you supplied `initial`. On later
+runs, the default keeps the previous status until the new result arrives.
+With `true`, the status changes to `LxWaiting` and retains the previous value.
+A non-null `emitWaitingOnRecompute` takes precedence, including `false`.
+
+**Compatibility exception for custom implementations.** If you implement
+`LevitRef.lxAsyncComputed` or override `lxAsyncComputed` on `LevitController`
+or `LevitStateMixin`, add `bool? emitWaitingOnRecompute` to the named parameters.
+Keep `bool showWaiting = false` for existing callers and forward
+`emitWaitingOnRecompute: emitWaitingOnRecompute ?? showWaiting` to the underlying
+computation. Code that only calls the helper can migrate by renaming the argument.
+
+### Other changes
+
+- An open `Levit.batchAsync` in another async context preserves the order
+  and number of notifications for writes made inside listeners.
+- Creating a reactive while an unrelated async factory or `onInit` is
+  pending no longer triggers a missing capture list warning.
+- The DevTools extension and the default MCP server handshake report `0.3.1`.
+
 ## Upgrading to Levit 0.3.0
 
 Upgrade directly from `0.2.0`. The planned `0.2.1` changes ship in `0.3.0`.

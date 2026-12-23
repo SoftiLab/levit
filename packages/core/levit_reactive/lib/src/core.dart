@@ -171,7 +171,7 @@ class _LevitReactiveCore {
   }
 
   static void _updateFastNotify() {
-    _fastNotify = _asyncBatchDepth == 0 && _batchDepth == 0 && !_isPropagating;
+    _fastNotify = _batchDepth == 0 && !_isPropagating;
   }
 
   static void _flushGlobalBatch() {
@@ -232,16 +232,6 @@ class _LevitReactiveCore {
   static void _exitAsyncScope() {
     _asyncTrackerDepth--;
     _updateFastRead();
-  }
-
-  static void _enterAsyncBatch() {
-    _asyncBatchDepth++;
-    _updateFastNotify();
-  }
-
-  static void _exitAsyncBatch() {
-    _asyncBatchDepth--;
-    _updateFastNotify();
   }
 
   /// Context data for the current listener registration operation.
@@ -311,12 +301,12 @@ class _LevitReactiveCore {
     final context = _BatchContext(_currentBatch, isAsync: true);
     final change = LevitReactiveBatch(context.entries, isAsync: true);
     Future<R> execute() async {
-      _enterAsyncBatch();
+      _asyncBatchDepth++;
       try {
         return await runZoned(callback, zoneValues: {_batchZoneKey: context});
       } finally {
         context.open = false;
-        _exitAsyncBatch();
+        _asyncBatchDepth--;
         try {
           final parent = _currentAsyncBatch;
           if (parent != null) {
@@ -590,6 +580,16 @@ class LevitReactiveNotifier {
     if (_disposed) return;
     _version++;
 
+    // Only this zone's open batch can defer delivery. Forcing unrelated
+    // writes through the propagation queue would coalesce nested writes.
+    if (_LevitReactiveCore._asyncBatchDepth > 0) {
+      final asyncBatch = _LevitReactiveCore._currentAsyncBatch;
+      if (asyncBatch != null) {
+        asyncBatch.notifiers.add(this);
+        return;
+      }
+    }
+
     // Fast path for zero-listener and bounded single-listener notifications.
     if (_LevitReactiveCore._fastNotify) {
       final listener = _singleListener;
@@ -615,15 +615,6 @@ class LevitReactiveNotifier {
         } finally {
           _LevitReactiveCore._directNotifyDepth--;
         }
-        return;
-      }
-    }
-
-    // Async batch context defers notifications until async boundary exits.
-    if (_LevitReactiveCore._asyncBatchDepth > 0) {
-      final asyncBatch = _LevitReactiveCore._currentAsyncBatch;
-      if (asyncBatch != null) {
-        asyncBatch.notifiers.add(this);
         return;
       }
     }

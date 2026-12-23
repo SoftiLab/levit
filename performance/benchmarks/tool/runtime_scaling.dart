@@ -9,6 +9,7 @@ import 'package:levit_monitor/spi.dart';
 Future<void> main() async {
   stdout.writeln('Dart ${Platform.version}');
   await _lookups();
+  await _unrelatedAsyncWork();
   for (final width in [1, 4, 32, 1024]) {
     await _computed(width, passes: 1);
     await _computed(width, passes: 2);
@@ -24,21 +25,103 @@ Future<void> _measure(
   String name,
   int operations,
   FutureOr<void> Function() run,
-  bool Function() verify,
-) async {
+  bool Function() verify, {
+  Future<void> Function()? afterBlock,
+}) async {
   final samples = <double>[];
   for (var block = 0; block < 9; block++) {
-    final timer = Stopwatch()..start();
-    await run();
-    timer.stop();
-    if (!verify()) throw StateError('Incorrect result in $name');
-    if (block >= 2) {
-      samples.add(timer.elapsedTicks * 1e9 / timer.frequency / operations);
+    try {
+      final timer = Stopwatch()..start();
+      await run();
+      timer.stop();
+      if (!verify()) throw StateError('Incorrect result in $name');
+      if (block >= 2) {
+        samples.add(timer.elapsedTicks * 1e9 / timer.frequency / operations);
+      }
+    } finally {
+      if (afterBlock != null) await afterBlock();
     }
   }
   samples.sort();
   final median = samples[samples.length ~/ 2];
   stdout.writeln('${name.padRight(40)} ${median.toStringAsFixed(1)} ns/op');
+}
+
+class _PendingInit extends LevitController {
+  final release = Completer<void>();
+
+  @override
+  Future<void> onInit() async {
+    super.onInit();
+    await release.future;
+  }
+}
+
+Future<void> _unrelatedAsyncWork() async {
+  for (final pending in [false, true]) {
+    // Start the batch in a sibling context and keep it open across all blocks.
+    final release = Completer<void>();
+    final batch = pending ? Levit.batchAsync(() => release.future) : null;
+    try {
+      for (final count in [0, 1, 2]) {
+        const n = 100000;
+        final source = 0.lx;
+        final deliveries = List.filled(count, 0);
+        for (var i = 0; i < count; i++) {
+          source.addListener(() => deliveries[i]++);
+        }
+        try {
+          await _measure(
+            'Write ($count listeners), batch=$pending',
+            n,
+            () {
+              deliveries.fillRange(0, count, 0);
+              for (var i = 0; i < n; i++) {
+                source.value = i + 1;
+              }
+            },
+            () =>
+                !Levit.isBatching &&
+                source.value == n &&
+                deliveries.every((total) => total == n),
+          );
+        } finally {
+          await source.close();
+        }
+      }
+    } finally {
+      release.complete();
+      await batch;
+    }
+  }
+
+  for (final pending in [false, true]) {
+    const n = 10000;
+    final scope = Levit.createScope('allocation');
+    final controller = pending ? scope.put(_PendingInit.new) : null;
+    final values = <LxInt>[];
+    try {
+      await _measure(
+        'Create reactive, onInit=$pending',
+        n,
+        () {
+          for (var i = 0; i < n; i++) {
+            values.add(i.lx);
+          }
+        },
+        () => values.length == n && values.every((v) => v.ownerId == null),
+        afterBlock: () async {
+          for (final value in values) {
+            await value.close();
+          }
+          values.clear();
+        },
+      );
+    } finally {
+      controller?.release.complete();
+      await scope.dispose();
+    }
+  }
 }
 
 Future<void> _lookups() async {

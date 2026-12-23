@@ -7,15 +7,22 @@ still change, and how changes are announced.
 
 Levit packages follow [Dart's semantic versioning for 0.x releases](https://dart.dev/tools/pub/versioning#semantic-versions):
 
-- A patch release in the `0.3.x` series contains fixes and additions
-  only. It does not break code that uses stable APIs.
+- Patch releases in the `0.3.x` series preserve stable APIs, with the
+  documented exception below for custom implementations in `0.3.1`.
 - A minor release, such as `0.1.x` to `0.2.0`, can contain breaking changes.
   Each one is listed under **Breaking** in the package's `CHANGELOG.md` with
   migration notes.
 
-All public Levit packages share version `0.3.0`. Each package still has its
+All public Levit packages share version `0.3.1`. Each package still has its
 own tag and pub.dev listing. Use a caret constraint such as
-`levit_flutter: ^0.3.0` and update your direct Levit dependencies together.
+`levit_flutter: ^0.3.1` and update your direct Levit dependencies together.
+
+**Compatibility exception in 0.3.1** — Existing calls to `lxAsyncComputed`
+still work. Custom implementations of `LevitRef.lxAsyncComputed` and overrides
+of the helper on `LevitController` or `LevitStateMixin` must accept the new
+optional named parameter `bool? emitWaitingOnRecompute`. Keep accepting
+`showWaiting` through `0.3.x`. It is deprecated and scheduled for removal
+in `0.4.0`. See the [0.3.1 upgrade instructions](UPGRADING.md#upgrading-to-levit-031).
 
 **Compatibility exception in 0.1.1** — Custom implementations of `LevitRef`
 and overrides of the affected `LevitController` helpers must accept the new
@@ -28,7 +35,8 @@ Levit `0.2.0` changes how `LWatch` treats recreated wrappers.
 See [upgrading to Levit 0.2.0](UPGRADING.md#upgrading-to-levit-020) for the
 owner-managed stream pattern.
 
-These APIs keep their names, signatures and behavior throughout `0.3.x`.
+Except for the `0.3.1` signature change above, these APIs keep their names,
+signatures and behavior throughout `0.3.x`.
 
 | Area | Entry points |
 | --- | --- |
