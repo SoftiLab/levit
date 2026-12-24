@@ -1,7 +1,8 @@
 import 'benchmark.dart';
 
-/// One round of one framework on one workload.
-typedef RunStep = ({Benchmark benchmark, Framework framework, int round});
+/// One round of one framework on one workload. Only [measured] rounds count
+/// towards a result.
+typedef RunStep = ({Benchmark benchmark, Framework framework, bool measured});
 
 /// Rotates the selected frameworks by one position per selected workload.
 Iterable<(Benchmark, List<Framework>)> benchmarkRunOrder(
@@ -20,6 +21,9 @@ Iterable<(Benchmark, List<Framework>)> benchmarkRunOrder(
 ///
 /// The order also rotates between rounds. With as many rounds as frameworks,
 /// each framework takes every position once.
+///
+/// An unmeasured round comes first. Whichever framework opened a workload was
+/// otherwise up to a quarter slower for that whole round.
 Iterable<RunStep> interleavedRunOrder(
   Iterable<Benchmark> benchmarks,
   List<Framework> frameworks, {
@@ -27,9 +31,9 @@ Iterable<RunStep> interleavedRunOrder(
 }) sync* {
   if (frameworks.isEmpty) return;
   for (final (index, benchmark) in benchmarks.indexed) {
-    for (var round = 0; round < rounds; round++) {
+    for (var round = 0; round <= rounds; round++) {
       for (final framework in _rotate(frameworks, index + round)) {
-        yield (benchmark: benchmark, framework: framework, round: round);
+        yield (benchmark: benchmark, framework: framework, measured: round > 0);
       }
     }
   }

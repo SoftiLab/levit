@@ -6,7 +6,7 @@ import 'benchmark_result.dart';
 class BenchmarkReporter {
   /// Raise this when the timed work or the way it is sampled changes, because
   /// results from different versions are not comparable.
-  static const methodologyVersion = 5;
+  static const methodologyVersion = 6;
 
   /// Exports raw wall-time and matched frame samples for independent analysis.
   static String generateJsonReport({

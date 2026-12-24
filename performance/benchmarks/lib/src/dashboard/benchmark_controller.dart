@@ -119,7 +119,7 @@ class AppBenchmarkController extends LevitController {
 
     final clock = Stopwatch()..start();
     try {
-      for (final (:benchmark, :framework, round: _) in plan) {
+      for (final (:benchmark, :framework, :measured) in plan) {
         if (stopRequested.value) break;
         final earlier = _resultOf(benchmark, framework);
         // More rounds cannot make a rejected result valid.
@@ -141,13 +141,18 @@ class AppBenchmarkController extends LevitController {
         );
         if (isClosed) return;
 
-        final measured = results[benchmark.name] ?? const <BenchmarkResult>[];
-        results[benchmark.name] = earlier == null
-            ? [...measured, result]
-            : [
-                for (final other in measured)
-                  identical(other, earlier) ? earlier.withRound(result) : other,
-              ];
+        // A failure rejects the result even in the unmeasured round.
+        if (measured || !result.success) {
+          final row = results[benchmark.name] ?? const <BenchmarkResult>[];
+          results[benchmark.name] = earlier == null
+              ? [...row, result]
+              : [
+                  for (final other in row)
+                    identical(other, earlier)
+                        ? earlier.withRound(result)
+                        : other,
+                ];
+        }
         completedSteps.value++;
       }
     } finally {

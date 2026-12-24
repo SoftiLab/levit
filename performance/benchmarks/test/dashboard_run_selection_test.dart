@@ -64,14 +64,14 @@ void main() {
 
     await tester.tap(find.text('Run'));
     await tester.pump();
-    expect(find.text('1 of 10: Vanilla, Fan Out to Listeners'), findsOneWidget);
+    expect(find.text('1 of 12: Vanilla, Fan Out to Listeners'), findsOneWidget);
     expect(find.text('Running'), findsOneWidget);
     expect(find.text('Queued'), findsOneWidget);
     await tester.tap(find.text('GetX'));
     await tester.pump();
     expect(find.text('Queued'), findsOneWidget);
 
-    expect(await finishRun(tester), {for (var i = 0; i < 10; i++) i / 10});
+    expect(await finishRun(tester), {for (var i = 0; i < 12; i++) i / 12});
     expect(find.textContaining('Finished 2 workloads in'), findsOneWidget);
     expect(runs.lastEnvironment.value!.frameworks, ['Vanilla']);
     expect(runs.results.keys, ['Fan Out to Listeners', 'Fan In Update']);
@@ -83,15 +83,15 @@ void main() {
 
     await tester.tap(find.text('Run'));
     await tester.pump();
-    expect(await finishRun(tester), {for (var i = 0; i < 20; i++) i / 20});
+    expect(await finishRun(tester), {for (var i = 0; i < 24; i++) i / 24});
     expect(runs.lastEnvironment.value!.frameworks, ['Vanilla', 'GetX']);
     expect(runs.results['Fan Out to Listeners']!.map((r) => r.framework), [
-      Framework.vanilla,
       Framework.getx,
+      Framework.vanilla,
     ]);
     expect(runs.results['Fan In Update']!.map((r) => r.framework), [
-      Framework.getx,
       Framework.vanilla,
+      Framework.getx,
     ]);
     await unmountApp(tester);
   });
@@ -103,13 +103,18 @@ void main() {
     await selectSmallRun(tester);
     await tester.tap(find.text('Run'));
     await tester.pump();
+    // The first round is not measured, so it leaves no result.
+    while (runs.completedSteps.value == 0) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(runs.results, isEmpty);
     await tester.tap(find.text('Stop'));
     await tester.pump();
     expect(find.text('Stopping'), findsOneWidget);
     expect(runs.isRunning.value, isTrue);
 
     await finishRun(tester);
-    expect(find.text('Stopped after 1 of 10 rounds'), findsOneWidget);
+    expect(find.text('Stopped after 2 of 12 rounds'), findsOneWidget);
     expect(runs.results.keys, ['Fan Out to Listeners']);
     expect(runs.results.values.single.single.iterations, 10);
     await unmountApp(tester);

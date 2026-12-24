@@ -20,7 +20,7 @@ pass a file from [`tool/targets/`](tool/targets/) to Flutter with `--target`.
 | [`tool/`](tool/) | Report generators that launch benchmarks and write the retained reports. |
 | [`tool/targets/`](tool/targets/) | Flutter entrypoints for workload comparisons, profiling, and verification. |
 
-## App methodology 5
+## App methodology 6
 
 Every framework column uses the current, non-legacy API of the version in
 `pubspec.lock`:
@@ -31,6 +31,14 @@ Every framework column uses the current, non-legacy API of the version in
 | BLoC | `Cubit` | A `Cubit` that listens to its source's stream |
 | GetX | `.obs` values | Workers and listeners |
 | Vanilla | `ValueNotifier` | Listeners |
+
+Methodology 6 changed two more things about how the dashboard takes samples:
+
+- **No idle pause between UI samples.** The runner used to wait 16 ms before each
+  one, which let the CPU slow down as it did for logic workloads.
+- **An unmeasured first round.** Whichever framework opened a workload was up to a
+  quarter slower for that whole round, and the fixed order made it the same one
+  in every run. Each workload now starts with a round that is not recorded.
 
 Methodology 5 changed how samples are taken and what some workloads time:
 
@@ -109,10 +117,10 @@ excluding raster completion. It must not be converted to FPS or described as
 build time. The app separately records matched engine frame IDs and reports
 build/raster p50 and p95. These cover the whole frame, not isolated framework CPU.
 Update time covers the state change and its delivery before that frame. The runner
-requests the frame first, so that request is not included. Each UI sample still
-starts after an idle wait, and even a plain `ValueNotifier` update takes hundreds
-of microseconds on a phone. Most of that is shared overhead, so compare the
-differences between frameworks and not their multiples.
+requests the frame first, so that request is not included. The CPU still idles
+while it waits for the display between frames, and even a plain `ValueNotifier`
+update takes about 100 microseconds on a phone. Most of that is shared overhead,
+so compare the differences between frameworks and not their multiples.
 Missing/duplicate frame samples and timing timeouts reject the run. An unrelated
 animated spinner was removed from the measurement surface.
 

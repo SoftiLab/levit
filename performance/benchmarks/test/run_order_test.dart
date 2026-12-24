@@ -13,20 +13,29 @@ void main() {
       Framework.values,
       rounds: 5,
     ).toList();
-    expect(steps, hasLength(2 * 5 * 5));
+    expect(steps, hasLength(2 * (1 + 5) * 5));
     for (var start = 0; start < steps.length; start += 5) {
       final round = steps.sublist(start, start + 5);
       expect(round.map((s) => s.framework).toSet(), Framework.values.toSet());
-      expect(round.map((s) => (s.benchmark, s.round)).toSet(), hasLength(1));
+      expect(round.map((s) => (s.benchmark, s.measured)).toSet(), hasLength(1));
     }
   });
 
-  test('five rounds put each framework in every position once', () {
+  test('every workload opens with one unmeasured round', () {
+    final steps = interleavedRunOrder(benchmarks, Framework.values, rounds: 5);
+    for (final benchmark in benchmarks) {
+      final own = steps.where((step) => step.benchmark == benchmark);
+      expect(own.take(5).map((step) => step.measured), everyElement(isFalse));
+      expect(own.skip(5).map((step) => step.measured), everyElement(isTrue));
+    }
+  });
+
+  test('five measured rounds put each framework in every position once', () {
     final steps = interleavedRunOrder(
       benchmarks.take(1),
       Framework.values,
       rounds: 5,
-    ).toList();
+    ).where((step) => step.measured).toList();
     for (final framework in Framework.values) {
       expect({
         for (final (index, step) in steps.indexed)

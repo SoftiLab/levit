@@ -68,12 +68,10 @@ class BenchmarkRunner {
           await impl.run();
           await _waitForFrame();
           await impl.verify();
+          await _yieldToUi();
         }
 
         for (int i = 0; i < iterations; i++) {
-          // Ensure we are stable
-          await Future.delayed(const Duration(milliseconds: 16));
-
           final rebuildsBefore = impl.rebuilds;
           // The first widget that an update marks for rebuild would otherwise
           // pay for asking the engine for a frame. The frame cannot begin
@@ -97,6 +95,7 @@ class BenchmarkRunner {
             'updateUs': updateMicros,
             'rebuilds': impl.rebuilds - rebuildsBefore,
           });
+          await _yieldToUi();
         }
         await frames.complete.timeout(const Duration(seconds: 5));
         frameTimings = [
@@ -167,9 +166,9 @@ class BenchmarkRunner {
     );
   }
 
-  /// Takes one event-loop turn, so the dashboard can paint and handle input.
-  /// Waiting longer lets the CPU slow down, which made samples of the same work
-  /// differ by more than two times.
+  /// Takes one event-loop turn between samples, so the app can handle input and
+  /// the dashboard can paint. Waiting longer lets the CPU slow down, which made
+  /// samples of the same work differ by more than two times.
   Future<void> _yieldToUi() => Future.delayed(Duration.zero);
 
   Future<void> _waitForFrame() =>
