@@ -40,9 +40,15 @@ class _GridItem extends StatefulWidget {
   final Set<int> mountedItems;
   final VoidCallback onMount;
   final VoidCallback onUnmount;
+  final VoidCallback onBuild;
 
-  _GridItem(this.value, this.mountedItems, this.onMount, this.onUnmount)
-    : super(key: ValueKey(value));
+  _GridItem(
+    this.value,
+    this.mountedItems, {
+    required this.onMount,
+    required this.onUnmount,
+    required this.onBuild,
+  }) : super(key: ValueKey(value));
 
   @override
   State<_GridItem> createState() => _GridItemState();
@@ -64,12 +70,15 @@ class _GridItemState extends State<_GridItem> {
   }
 
   @override
-  Widget build(BuildContext context) => Container(
-    color: Colors.primaries[widget.value % Colors.primaries.length],
-    child: Center(
-      child: Text('${widget.value}', style: const TextStyle(fontSize: 10)),
-    ),
-  );
+  Widget build(BuildContext context) {
+    widget.onBuild();
+    return Container(
+      color: Colors.primaries[widget.value % Colors.primaries.length],
+      child: Center(
+        child: Text('${widget.value}', style: const TextStyle(fontSize: 10)),
+      ),
+    );
+  }
 }
 
 abstract class _DynamicGridBase extends BenchmarkImplementation {
@@ -82,6 +91,9 @@ abstract class _DynamicGridBase extends BenchmarkImplementation {
   int unmounts = 0;
   int mountsBefore = 0;
   int unmountsBefore = 0;
+
+  @override
+  int rebuilds = 0;
 
   @override
   Future<void> setup() async {
@@ -152,8 +164,13 @@ abstract class _DynamicGridBase extends BenchmarkImplementation {
         crossAxisCount: 10,
       ),
       itemCount: items.length,
-      itemBuilder: (ctx, i) =>
-          _GridItem(items[i], mountedItems, () => mounts++, () => unmounts++),
+      itemBuilder: (ctx, i) => _GridItem(
+        items[i],
+        mountedItems,
+        onMount: () => mounts++,
+        onUnmount: () => unmounts++,
+        onBuild: () => rebuilds++,
+      ),
     );
   }
 }

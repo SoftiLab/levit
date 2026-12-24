@@ -14,7 +14,7 @@ class FanInBenchmark extends Benchmark {
 
   @override
   String get description =>
-      'Changes one of ${BenchmarkConfig.fanInInputs} inputs; waits for the observed sum of all inputs.';
+      'Changes one of ${BenchmarkConfig.fanInInputs} inputs ${BenchmarkConfig.fanInUpdates} times per sample; waits for the observed sum of all inputs after each change.';
 
   @override
   bool get isUI => false;
@@ -71,10 +71,12 @@ class LevitFanInBenchmark extends BenchmarkImplementation {
 
   @override
   Future<void> run() async {
-    // Update one input. This should trigger re-evaluation of output.
-    inputs[0].value++;
-    expectedOutput++;
-    await observed.waitFor(expectedOutput);
+    for (var i = 0; i < BenchmarkConfig.fanInUpdates; i++) {
+      // Update one input. This should trigger re-evaluation of output.
+      inputs[0].value++;
+      expectedOutput++;
+      await observed.waitFor(expectedOutput);
+    }
   }
 
   @override
@@ -137,9 +139,11 @@ class VanillaFanInBenchmark extends BenchmarkImplementation {
 
   @override
   Future<void> run() async {
-    inputs[0].value++;
-    expectedOutput++;
-    await observed.waitFor(expectedOutput);
+    for (var i = 0; i < BenchmarkConfig.fanInUpdates; i++) {
+      inputs[0].value++;
+      expectedOutput++;
+      await observed.waitFor(expectedOutput);
+    }
   }
 
   @override
@@ -176,9 +180,11 @@ class GetXFanInBenchmark extends BenchmarkImplementation {
 
   @override
   Future<void> run() async {
-    inputs[0].value++;
-    expectedOutput++;
-    await observed.waitFor(expectedOutput);
+    for (var i = 0; i < BenchmarkConfig.fanInUpdates; i++) {
+      inputs[0].value++;
+      expectedOutput++;
+      await observed.waitFor(expectedOutput);
+    }
   }
 
   @override
@@ -260,10 +266,12 @@ class RiverpodFanInBenchmark extends BenchmarkImplementation {
 
   @override
   Future<void> run() async {
-    final notifier = container.read(inputProviders[0].notifier);
-    notifier.increment();
-    expectedOutput++;
-    await observed.waitFor(expectedOutput);
+    for (var i = 0; i < BenchmarkConfig.fanInUpdates; i++) {
+      final notifier = container.read(inputProviders[0].notifier);
+      notifier.increment();
+      expectedOutput++;
+      await observed.waitFor(expectedOutput);
+    }
   }
 
   @override
@@ -319,9 +327,11 @@ class BlocFanInBenchmark extends BenchmarkImplementation {
 
   @override
   Future<void> run() async {
-    inputs[0].increment();
-    expectedOutput++;
-    await observed.waitFor(expectedOutput);
+    for (var i = 0; i < BenchmarkConfig.fanInUpdates; i++) {
+      inputs[0].increment();
+      expectedOutput++;
+      await observed.waitFor(expectedOutput);
+    }
   }
 
   @override

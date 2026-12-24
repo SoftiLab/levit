@@ -56,7 +56,9 @@ void main() {
       warmupIterations: 3,
     );
     expect(result.success, isTrue, reason: result.error);
-    expect(work.runs, 5);
+    expect(result.iterations, 2);
+    // This work is far shorter than the minimum warmup, so it repeats.
+    expect(work.runs, greaterThan(2 + 3));
     expect(work.starved, 0);
   });
 }

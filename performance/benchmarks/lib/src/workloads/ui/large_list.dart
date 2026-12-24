@@ -43,6 +43,9 @@ abstract class _LargeListBase extends BenchmarkImplementation {
   int lastUpdatedIndex = 0;
 
   @override
+  int rebuilds = 0;
+
+  @override
   Future<void> setup() async {
     items
       ..clear()
@@ -89,7 +92,10 @@ abstract class _LargeListBase extends BenchmarkImplementation {
     return ListView.builder(
       itemExtent: 24,
       itemCount: items.length,
-      itemBuilder: (context, index) => Text(items[index]),
+      itemBuilder: (context, index) {
+        rebuilds++;
+        return Text(items[index]);
+      },
     );
   }
 }

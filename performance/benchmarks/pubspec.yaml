@@ -23,8 +23,6 @@ dependencies:
   
   # UI & Utils
   material_ui: ^1.2.0
-  fl_chart: ^1.1.1
-  gap: ^3.0.0
   riverpod: ^3.5.0
 
 dev_dependencies:

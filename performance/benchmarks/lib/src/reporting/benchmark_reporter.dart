@@ -4,13 +4,17 @@ import 'benchmark_environment.dart';
 import 'benchmark_result.dart';
 
 class BenchmarkReporter {
+  /// Raise this when the timed work or the way it is sampled changes, because
+  /// results from different versions are not comparable.
+  static const methodologyVersion = 5;
+
   /// Exports raw wall-time and matched frame samples for independent analysis.
   static String generateJsonReport({
     required Map<String, List<BenchmarkResult>> results,
     BenchmarkEnvironment? environment,
   }) => const JsonEncoder.withIndent('  ').convert({
     'schemaVersion': 1,
-    'methodologyVersion': 4,
+    'methodologyVersion': methodologyVersion,
     'environment': environment?.toJson(),
     'results': results.values
         .expand((entries) => entries)
@@ -42,7 +46,8 @@ class BenchmarkReporter {
       buffer.writeln('## $benchName');
       buffer.writeln('Measurement: ${lead.measurement}  ');
       buffer.writeln(
-        'Methodology: 4 (not comparable with earlier app results)',
+        'Methodology: $methodologyVersion '
+        '(not comparable with earlier app results)',
       );
       buffer.writeln(
         'Classification: ${lead.classification.label}${lead.comparisonNote == null ? '' : '  \nNote: ${lead.comparisonNote}'}',
@@ -75,18 +80,27 @@ class BenchmarkReporter {
       }
       if (benchmarkResults.any((r) => r.frameTimings.isNotEmpty)) {
         buffer.writeln(
-          '\nMatched engine frames (µs; whole-frame costs, not isolated framework CPU):',
+          '\nState update before the frame, then matched engine frames (µs; '
+          'build and raster are whole-frame costs, not isolated framework CPU):',
         );
         buffer.writeln(
-          '| Implementation | Build p50 | Build p95 | Raster p50 | Raster p95 | Frames |',
+          '| Implementation | Update p50 | Update p95 | Build p50 | Build p95 '
+          '| Raster p50 | Raster p95 | Rebuilds p50 | Frames |',
         );
-        buffer.writeln('|---|---|---|---|---|---|');
+        buffer.writeln('|---|---|---|---|---|---|---|---|---|');
         for (final res in benchmarkResults.where(
           (r) => r.frameTimings.isNotEmpty,
         )) {
-          buffer.writeln(
-            '| ${res.displayLabel} | ${res.percentile(50, frameMetric: 'buildUs')} | ${res.percentile(95, frameMetric: 'buildUs')} | ${res.percentile(50, frameMetric: 'rasterUs')} | ${res.percentile(95, frameMetric: 'rasterUs')} | ${res.frameTimings.length} |',
-          );
+          final cells = [
+            res.displayLabel,
+            for (final metric in ['updateUs', 'buildUs', 'rasterUs']) ...[
+              res.percentile(50, frameMetric: metric),
+              res.percentile(95, frameMetric: metric),
+            ],
+            res.percentile(50, frameMetric: 'rebuilds'),
+            res.frameTimings.length,
+          ];
+          buffer.writeln('| ${cells.join(' | ')} |');
         }
       }
       buffer.writeln('');
@@ -117,7 +131,10 @@ class BenchmarkReporter {
       final benchmarkResults = results[benchName]!;
       final lead = benchmarkResults.first;
       buffer.writeln('>>> $benchName');
-      buffer.writeln('Measurement: ${lead.measurement} (methodology 4)');
+      buffer.writeln(
+        'Measurement: ${lead.measurement} '
+        '(methodology $methodologyVersion)',
+      );
       buffer.writeln(thinLine);
       buffer.writeln(
         'Class: ${lead.classification.label}${lead.comparisonNote == null ? '' : ' | Note: ${lead.comparisonNote}'}',
@@ -169,6 +186,7 @@ class BenchmarkReporter {
       MapEntry('Benchmark Profile', environment.benchmarkProfile),
       MapEntry('Iterations', environment.iterations.toString()),
       MapEntry('Warmup Iterations', environment.warmupIterations.toString()),
+      MapEntry('Interleaved Rounds', environment.rounds.toString()),
       MapEntry(
         'Framework Order Rotation',
         environment.frameworkOrderRotation ? 'Enabled' : 'Disabled',
@@ -217,6 +235,7 @@ class BenchmarkReporter {
       'Benchmark Profile': environment.benchmarkProfile,
       'Iterations': environment.iterations.toString(),
       'Warmup Iterations': environment.warmupIterations.toString(),
+      'Interleaved Rounds': environment.rounds.toString(),
       'Framework Order Rotation': environment.frameworkOrderRotation
           ? 'Enabled'
           : 'Disabled',

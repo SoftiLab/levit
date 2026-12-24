@@ -13,6 +13,10 @@ class BenchmarkResult {
   final List<Map<String, int>> frameTimings;
   final List<int> samplesMicros;
   final int warmupIterations;
+
+  /// Equal blocks that the samples were taken in, in order. Other frameworks
+  /// ran between them.
+  final int rounds;
   final bool success;
   final String? error;
 
@@ -22,6 +26,7 @@ class BenchmarkResult {
     required this.classification,
     required this.samplesMicros,
     required this.warmupIterations,
+    this.rounds = 1,
     this.success = true,
     this.error,
     this.comparisonNote,
@@ -29,6 +34,28 @@ class BenchmarkResult {
     this.measurement = 'Completed logic work (wall time)',
     this.frameTimings = const [],
   });
+
+  /// Adds the samples of a later [round] of the same work. A failure in either
+  /// one rejects them all.
+  BenchmarkResult withRound(BenchmarkResult round) {
+    final valid = success && round.success;
+    return BenchmarkResult(
+      framework: framework,
+      benchmarkName: benchmarkName,
+      classification: classification,
+      comparisonNote: comparisonNote,
+      implementationLabel: implementationLabel,
+      measurement: measurement,
+      samplesMicros: valid
+          ? [...samplesMicros, ...round.samplesMicros]
+          : const [],
+      frameTimings: valid ? [...frameTimings, ...round.frameTimings] : const [],
+      warmupIterations: warmupIterations,
+      rounds: rounds + round.rounds,
+      success: valid,
+      error: error ?? round.error,
+    );
+  }
 
   String get displayLabel => implementationLabel ?? framework.label;
 
@@ -66,6 +93,7 @@ class BenchmarkResult {
     'comparisonNote': comparisonNote,
     'measurement': measurement,
     'warmupIterations': warmupIterations,
+    'rounds': rounds,
     'samplesMicros': samplesMicros,
     'frameTimings': frameTimings,
     'success': success,

@@ -6,6 +6,7 @@ import 'package:levit_flutter/levit_flutter.dart';
 
 import '../../harness/benchmark.dart';
 import '../counter_state.dart';
+import 'rendered_value.dart';
 
 class DeepTreeBenchmark extends Benchmark {
   @override
@@ -19,20 +20,25 @@ class DeepTreeBenchmark extends Benchmark {
   bool get isUI => true;
 
   @override
-  BenchmarkImplementation createImplementation(Framework framework) {
-    switch (framework) {
-      case Framework.levit:
-        return LevitDeepTree();
-      case Framework.vanilla:
-        return VanillaDeepTree();
-      case Framework.getx:
-        return GetXDeepTree();
-      case Framework.bloc:
-        return BlocDeepTree();
-      case Framework.riverpod:
-        return RiverpodDeepTree();
-    }
-  }
+  BenchmarkImplementation createImplementation(Framework framework) =>
+      switch (framework) {
+        Framework.levit => LevitDeepTree(),
+        Framework.vanilla => VanillaDeepTree(),
+        Framework.getx => GetXDeepTree(),
+        Framework.bloc => BlocDeepTree(),
+        Framework.riverpod => RiverpodDeepTree(),
+      };
+}
+
+abstract class _DeepTree extends RenderedValueWork<int> {
+  @override
+  int get expected => updates;
+
+  @override
+  Widget buildValue(int value) => Text('Value: $value');
+
+  @override
+  Future<void> setup() async {}
 }
 
 // Helper to build deep tree
@@ -44,235 +50,90 @@ Widget buildDeepTree(int depth, Widget leaf) {
   );
 }
 
-// --- Levit ---
-class LevitDeepTree extends BenchmarkImplementation {
-  late LxVar<int> counter;
-  int expectedValue = 0;
+class LevitDeepTree extends _DeepTree {
+  final counter = LxVar(0);
 
   @override
-  Future<void> setup() async {
-    counter = LxVar(0);
-    expectedValue = 0;
-  }
+  void publish(int value) => counter.value = value;
 
   @override
-  Future<void> run() async {
-    counter.value++;
-    expectedValue++;
-  }
+  Widget build(BuildContext context) =>
+      buildDeepTree(100, LWatch(() => render(counter.value)));
 
   @override
-  Future<void> verify() async {
-    if (counter.value != expectedValue) {
-      throw StateError(
-        'Levit deep tree mismatch: expected $expectedValue, got ${counter.value}',
-      );
-    }
-  }
+  Future<void> teardown() async => counter.close();
+}
+
+class VanillaDeepTree extends _DeepTree {
+  final counter = ValueNotifier(0);
 
   @override
-  Widget build(BuildContext context) {
-    return buildDeepTree(
+  void publish(int value) => counter.value = value;
+
+  @override
+  Widget build(BuildContext context) => buildDeepTree(
+    100,
+    ValueListenableBuilder(
+      valueListenable: counter,
+      builder: (context, value, _) => render(value),
+    ),
+  );
+
+  @override
+  Future<void> teardown() async => counter.dispose();
+}
+
+class GetXDeepTree extends _DeepTree {
+  final counter = 0.obs;
+
+  @override
+  void publish(int value) => counter.value = value;
+
+  @override
+  Widget build(BuildContext context) =>
+      buildDeepTree(100, Obx(() => render(counter.value)));
+
+  @override
+  Future<void> teardown() async => counter.close();
+}
+
+class BlocDeepTree extends _DeepTree {
+  final cubit = CounterCubit();
+
+  @override
+  void publish(int value) => cubit.update(value);
+
+  @override
+  Widget build(BuildContext context) => BlocProvider.value(
+    value: cubit,
+    child: buildDeepTree(
       100,
-      LWatch(() {
-        // Access value to subscribe
-        return Text('Value: ${counter.value}');
-      }),
-    );
-  }
+      BlocBuilder<CounterCubit, int>(
+        builder: (context, value) => render(value),
+      ),
+    ),
+  );
 
   @override
-  Future<void> teardown() async {
-    await counter.close();
-  }
+  Future<void> teardown() async => cubit.close();
 }
 
-// --- Vanilla ---
-class VanillaDeepTree extends BenchmarkImplementation {
-  late ValueNotifier<int> counter;
-  int expectedValue = 0;
+class RiverpodDeepTree extends _DeepTree {
+  final container = ProviderContainer();
+  final provider = counterProvider();
 
   @override
-  Future<void> setup() async {
-    counter = ValueNotifier(0);
-    expectedValue = 0;
-  }
+  void publish(int value) => container.read(provider.notifier).update(value);
 
   @override
-  Future<void> run() async {
-    counter.value++;
-    expectedValue++;
-  }
-
-  @override
-  Future<void> verify() async {
-    if (counter.value != expectedValue) {
-      throw StateError(
-        'Vanilla deep tree mismatch: expected $expectedValue, got ${counter.value}',
-      );
-    }
-  }
-
-  @override
-  Future<void> teardown() async {
-    counter.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return buildDeepTree(
+  Widget build(BuildContext context) => UncontrolledProviderScope(
+    container: container,
+    child: buildDeepTree(
       100,
-      ValueListenableBuilder<int>(
-        valueListenable: counter,
-        builder: (context, value, _) {
-          return Text('Value: $value');
-        },
-      ),
-    );
-  }
-}
-
-// --- GetX ---
-class GetXDeepTree extends BenchmarkImplementation {
-  late RxInt counter;
-  int expectedValue = 0;
+      Consumer(builder: (context, ref, _) => render(ref.watch(provider))),
+    ),
+  );
 
   @override
-  Future<void> setup() async {
-    counter = 0.obs;
-    expectedValue = 0;
-  }
-
-  @override
-  Future<void> run() async {
-    counter.value++;
-    expectedValue++;
-  }
-
-  @override
-  Future<void> verify() async {
-    if (counter.value != expectedValue) {
-      throw StateError(
-        'GetX deep tree mismatch: expected $expectedValue, got ${counter.value}',
-      );
-    }
-  }
-
-  @override
-  Future<void> teardown() async {
-    counter.close();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return buildDeepTree(
-      100,
-      Obx(() {
-        return Text('Value: ${counter.value}');
-      }),
-    );
-  }
-}
-
-// --- BLoC ---
-class DeepCounterCubit extends Cubit<int> {
-  DeepCounterCubit() : super(0);
-  void increment() => emit(state + 1);
-}
-
-class BlocDeepTree extends BenchmarkImplementation {
-  late DeepCounterCubit cubit;
-  int expectedValue = 0;
-
-  @override
-  Future<void> setup() async {
-    cubit = DeepCounterCubit();
-    expectedValue = 0;
-  }
-
-  @override
-  Future<void> run() async {
-    cubit.increment();
-    expectedValue++;
-  }
-
-  @override
-  Future<void> verify() async {
-    if (cubit.state != expectedValue) {
-      throw StateError(
-        'BLoC deep tree mismatch: expected $expectedValue, got ${cubit.state}',
-      );
-    }
-  }
-
-  @override
-  Future<void> teardown() async {
-    await cubit.close();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return BlocProvider.value(
-      value: cubit,
-      child: buildDeepTree(
-        100,
-        BlocBuilder<DeepCounterCubit, int>(
-          builder: (context, state) {
-            return Text('Value: $state');
-          },
-        ),
-      ),
-    );
-  }
-}
-
-// --- Riverpod ---
-final deepProvider = counterProvider();
-
-class RiverpodDeepTree extends BenchmarkImplementation {
-  late ProviderContainer container;
-  int expectedValue = 0;
-
-  @override
-  Future<void> setup() async {
-    container = ProviderContainer();
-    expectedValue = 0;
-  }
-
-  @override
-  Future<void> run() async {
-    container.read(deepProvider.notifier).increment();
-    expectedValue++;
-  }
-
-  @override
-  Future<void> verify() async {
-    final value = container.read(deepProvider);
-    if (value != expectedValue) {
-      throw StateError(
-        'Riverpod deep tree mismatch: expected $expectedValue, got $value',
-      );
-    }
-  }
-
-  @override
-  Future<void> teardown() async {
-    container.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return UncontrolledProviderScope(
-      container: container,
-      child: buildDeepTree(
-        100,
-        Consumer(
-          builder: (context, ref, _) {
-            final val = ref.watch(deepProvider);
-            return Text('Value: $val');
-          },
-        ),
-      ),
-    );
-  }
+  Future<void> teardown() async => container.dispose();
 }

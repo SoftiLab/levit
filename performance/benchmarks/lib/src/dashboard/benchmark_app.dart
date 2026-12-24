@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'benchmark_controller.dart';
 import 'dashboard_page.dart';
+import 'dashboard_theme.dart';
 
 class BenchmarkApp extends StatelessWidget {
   const BenchmarkApp({super.key, this.onControllerReady});
@@ -13,10 +14,9 @@ class BenchmarkApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Levit Benchmarks',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
-        useMaterial3: true,
-      ),
+      debugShowCheckedModeBanner: false,
+      theme: dashboardTheme(Brightness.light),
+      darkTheme: dashboardTheme(Brightness.dark),
       home: DashboardPage(onControllerReady: onControllerReady),
     );
   }
