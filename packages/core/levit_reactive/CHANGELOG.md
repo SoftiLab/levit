@@ -58,6 +58,8 @@ for migration notes.
   or a stream subscriber observes it too. They used to keep the old result.
 - Return the current result when a batch repairs the failed input of a computed
   value and reads that value before it ends.
+- Report the error of an input that closes its reader and then fails in a chain
+  of more than 64 computed values, instead of a null check error.
 - Support chains of computed values of any depth. They used to overflow the
   stack at about 20,000 levels in debug mode and 40,000 in release mode.
 - Keep a worker running after its callback, error handler or statistics
@@ -73,6 +75,7 @@ for migration notes.
 - Reopening a screen reuses computed results whose inputs didn't change,
   including those of values that read list lengths, items or map keys.
 - Writes, batches and updates of many observers do less work.
+- Updating chains of more than 64 computed values does less work.
 - Every computed value in a chain now checks its own inputs. A chain of trivial
   computed values takes a few dozen nanoseconds longer per value than in 0.3.0.
 

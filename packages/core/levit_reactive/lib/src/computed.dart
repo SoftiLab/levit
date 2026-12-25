@@ -828,47 +828,83 @@ class LxComputed<T> extends _ComputedBase<T> {
     }
   }
 
+  // The values that wait for their inputs in [_refreshDeep], and the next input
+  // to look at in each. Every update of a deep graph uses them again, because
+  // building new lists took about a fifth of its time. A refresh that starts
+  // while another one computes a value continues behind its entries.
+  static const int _initialPath = 128;
+  static const int _retainedPath = 1024;
+  static List<LxComputed<Object?>?> _path = List.filled(_initialPath, null);
+  static List<int> _positions = List.filled(_initialPath, 0);
+  static int _pathLength = 0;
+
+  @pragma('vm:prefer-inline')
+  static void _pushToPath(LxComputed<Object?> computed) {
+    final index = _pathLength;
+    if (index == _path.length) _resizePath(index * 2);
+    _path[index] = computed;
+    _positions[index] = 0;
+    _pathLength = index + 1;
+  }
+
+  @pragma('vm:never-inline')
+  static void _resizePath(int size) {
+    _path = List.filled(size, null)..setRange(0, _pathLength, _path);
+    _positions = List.filled(size, 0)..setRange(0, _pathLength, _positions);
+  }
+
   // Refreshes stale inputs before the values that read them, in the order in
   // which recursion would. Every value then finds its inputs up to date.
   @pragma('vm:never-inline')
   void _refreshDeep() {
-    final path = <LxComputed<Object?>>[this];
-    final positions = <int>[0];
-    while (true) {
-      final current = path.last;
-      final stale = current._nextStaleInput(positions);
-      if (stale != null) {
-        path.add(stale);
-        positions.add(0);
-        continue;
+    final start = _pathLength;
+    _pushToPath(this);
+    try {
+      while (true) {
+        final top = _pathLength - 1;
+        final current = _path[top]!;
+        final stale = current._nextStaleInput(top);
+        if (stale != null) {
+          _pushToPath(stale);
+          continue;
+        }
+        _path[top] = null;
+        _pathLength = top;
+        if (top == start) {
+          current._refresh();
+          return;
+        }
+        try {
+          current._refresh();
+        } catch (error, stack) {
+          _failedInput = current;
+          _failure = error;
+          _failureStack = stack;
+          // The reader fails, or handles the error, before any further input.
+          // It has no inputs left if this one closed it.
+          final reader = top - 1;
+          _positions[reader] = _path[reader]!._orderedDependencies?.length ?? 0;
+        }
       }
-      path.removeLast();
-      positions.removeLast();
-      if (path.isEmpty) {
-        current._refresh();
-        return;
-      }
-      try {
-        current._refresh();
-      } catch (error, stack) {
-        _failedInput = current;
-        _failure = error;
-        _failureStack = stack;
-        // The reader fails, or handles the error, before any further input.
-        positions.last = path.last._orderedDependencies!.length;
-      }
+    } finally {
+      // An unexpected error must not leave entries to an outer refresh.
+      _path.fillRange(start, _pathLength, null);
+      _pathLength = start;
+      // Release storage after an unusually deep graph.
+      if (start == 0 && _path.length > _retainedPath) _resizePath(_initialPath);
     }
   }
 
-  LxComputed<Object?>? _nextStaleInput(List<int> positions) {
+  // [index] is the place of this value in [_path].
+  LxComputed<Object?>? _nextStaleInput(int index) {
     final deps = _orderedDependencies;
     if (deps == null) return null;
-    for (var i = positions.last; i < deps.length; i++) {
+    for (var i = _positions[index]; i < deps.length; i++) {
       // A changed input decides. The next run may not read the others.
       if (i > 0 && !_mustRun && _changedAfter(deps[i - 1], _computedAt)) break;
       final dep = deps[i];
       if (dep is LxComputed && dep._isStale) {
-        positions.last = i + 1;
+        _positions[index] = i + 1;
         return dep;
       }
     }
