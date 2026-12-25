@@ -56,6 +56,13 @@ class LevitWebSocketTransport extends LevitTransport {
 
   /// Whether cleartext `ws://` connections to non-loopback hosts are permitted.
   final bool allowInsecureRemote;
+
+  /// Base delay for WebSocket reconnect exponential backoff (`1x` to `32x`).
+  ///
+  /// Exposed through `package:levit_monitor/spi.dart` for deterministic testing
+  /// without waiting real seconds. Defaults to `1s`.
+  static Duration _reconnectBaseDelay = const Duration(seconds: 1);
+
   final _onConnectController = StreamController<void>.broadcast();
   final ListQueue<_SocketDelivery> _queue = ListQueue();
   _SocketDelivery? _inFlight;
@@ -344,9 +351,9 @@ class LevitWebSocketTransport extends LevitTransport {
     if (_closing || _url == null || (_reconnectTimer?.isActive ?? false)) {
       return;
     }
-    final seconds = (1 << _retryAttempts.clamp(0, 5)).clamp(1, 32);
+    final factor = (1 << _retryAttempts.clamp(0, 5)).clamp(1, 32);
     _retryAttempts++;
-    _reconnectTimer = Timer(Duration(seconds: seconds), _connect);
+    _reconnectTimer = Timer(_reconnectBaseDelay * factor, _connect);
   }
 
   @override
@@ -486,4 +493,23 @@ final class _SocketDelivery {
   int count = 1;
   int ack;
   _SocketDelivery(this.event) : ack = event.seq;
+}
+
+/// Internal SPI configuration hooks for `levit_monitor` transports.
+///
+/// This API is internal and unstable; use only from transport tooling or tests.
+///
+/// {@category SPI}
+abstract final class LevitMonitorTransportSpi {
+  /// Base reconnect backoff delay used by [LevitWebSocketTransport].
+  ///
+  /// Defaults to `1s`. Restoring the default after customising it avoids
+  /// affecting unrelated transports in the same isolate.
+  static Duration get webSocketReconnectBaseDelay =>
+      LevitWebSocketTransport._reconnectBaseDelay;
+
+  /// Sets the base reconnect backoff delay used by [LevitWebSocketTransport].
+  static set webSocketReconnectBaseDelay(Duration value) {
+    LevitWebSocketTransport._reconnectBaseDelay = value;
+  }
 }

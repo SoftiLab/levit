@@ -654,10 +654,20 @@ mixin LevitReactiveTasksMixin on LevitController {
       final next = update(active.$2);
       if (next.phase == LevitTaskPhase.completed) {
         _overlapping.remove(executionId);
+        tasks.refresh();
+      } else if (next.phase == LevitTaskPhase.running &&
+          (current == null || current.phase == LevitTaskPhase.completed)) {
+        _overlapping.remove(executionId);
+        final promotedStatus = current != null &&
+                next.groupId == current.groupId &&
+                next.status is LxWaiting
+            ? LxWaiting<dynamic>.fromPrevious(current.status)
+            : next.status;
+        tasks[taskId] = next.copyWith(status: promotedStatus);
       } else {
         _overlapping[executionId] = (taskId, next);
+        tasks.refresh();
       }
-      tasks.refresh();
     }
   }
 
@@ -1066,21 +1076,14 @@ mixin LevitReactiveTasksMixin on LevitController {
     final previous = tasks[taskId];
     // Coalescing can promote a queued execution previously hidden by a sibling.
     _overlapping.remove(execution.executionId);
-    if (previous != null &&
-        previous.phase != LevitTaskPhase.completed &&
-        previous.executionId != null &&
-        previous.executionId != executionId &&
-        previous.groupId != initialEvent?.groupId) {
-      _overlapping[previous.executionId!] = (taskId, previous);
-    }
-    final previousStatus = previous?.groupId == initialEvent?.groupId
-        ? previous?.status ?? LxIdle<dynamic>()
-        : LxIdle<dynamic>();
+    final sameGroup = previous?.groupId == initialEvent?.groupId;
+    final previousStatus =
+        sameGroup ? previous?.status ?? LxIdle<dynamic>() : LxIdle<dynamic>();
     final initialPhase = initialEvent?.phase ?? LevitTaskPhase.queued;
     final initialStatus = initialPhase == LevitTaskPhase.completed
         ? LxIdle<dynamic>.fromPrevious(previousStatus)
         : LxWaiting<dynamic>.fromPrevious(previousStatus);
-    tasks[taskId] = LevitTaskDetails(
+    final details = LevitTaskDetails(
       status: initialStatus,
       executionId: execution.executionId,
       ownerPath: initialEvent?.ownerPath ?? ownerPath,
@@ -1099,6 +1102,24 @@ mixin LevitReactiveTasksMixin on LevitController {
       finishedAt: initialEvent?.finishedAt,
       outcome: initialEvent?.outcome,
     );
+    final keepPreviousPrimary = previous != null &&
+        sameGroup &&
+        previous.executionId != null &&
+        previous.executionId != executionId &&
+        previous.phase == LevitTaskPhase.running &&
+        initialPhase == LevitTaskPhase.queued;
+    if (keepPreviousPrimary) {
+      _overlapping[execution.executionId] = (taskId, details);
+      tasks.refresh();
+      return execution._scheduledResult;
+    }
+    if (previous != null &&
+        previous.phase != LevitTaskPhase.completed &&
+        previous.executionId != null &&
+        previous.executionId != executionId) {
+      _overlapping[previous.executionId!] = (taskId, previous);
+    }
+    tasks[taskId] = details;
     if (initialPhase == LevitTaskPhase.completed) {
       _scheduleCleanup(taskId);
     }

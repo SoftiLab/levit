@@ -1,135 +1,290 @@
 import 'dart:async';
-import 'package:test/test.dart';
+
 import 'package:levit_reactive/levit_reactive.dart';
+import 'package:test/test.dart';
+
+Future<void> _flush() async {
+  await Future<void>.delayed(Duration.zero);
+  await Future.microtask(() {});
+}
 
 void main() {
-  group('LxAsyncComputed', () {
-    test('computes initial value asynchronously', () async {
+  group('LxAsyncComputed core behavior and memoization', () {
+    test('computes initial value asynchronously via Completer', () async {
       final count = 10.lx;
+      final gate = Completer<int>();
       final doubled = LxComputed.async(() async {
-        await Future.delayed(Duration(milliseconds: 10));
-        return count.value * 2;
+        final v = count.value;
+        return (await gate.future) + v * 2;
       });
+      addTearDown(doubled.close);
 
-      // Add listener to activate
-      doubled.stream.listen((_) {});
+      expect(doubled.status, isA<LxWaiting<int>>());
+      expect(doubled.isWaiting, isTrue);
+      expect(doubled.isLoading, isTrue);
+
+      final sub = doubled.stream.listen((_) {});
+      addTearDown(sub.cancel);
       expect(doubled.value, isA<LxWaiting<int>>());
 
-      await Future.delayed(Duration(milliseconds: 50));
+      gate.complete(0);
+      await _flush();
+
+      expect(doubled.isSuccess, isTrue);
+      expect(doubled.requireValue, 20);
       expect(doubled.valueOrNull, 20);
-    });
-
-    test('recomputes when dependency changes', () async {
-      final count = 1.lx;
-      int computeCount = 0;
-
-      final doubled = LxComputed.async(() async {
-        final currentCount = count.value; // Access before await
-        computeCount++;
-        await Future.delayed(Duration(milliseconds: 10));
-        return currentCount * 2;
-      });
-
-      // Add listener to activate
-      doubled.stream.listen((_) {});
-
-      await Future.delayed(Duration(milliseconds: 50));
-      expect(doubled.valueOrNull, 2);
-      expect(computeCount, greaterThan(0));
-
-      count.value = 5;
-      await Future.delayed(Duration(milliseconds: 50));
-      expect(doubled.valueOrNull, 10);
-    });
-
-    test('handles race conditions by discarding old results', () async {
-      final count = 1.lx;
-      final results = <int>[];
-
-      final doubled = LxComputed.async(() async {
-        final currentVal = count.value; // Access before await
-        // Simulating varying network speeds
-        if (currentVal == 1) {
-          await Future.delayed(Duration(milliseconds: 50));
-        } else {
-          await Future.delayed(Duration(milliseconds: 10));
-        }
-        return currentVal * 2;
-      });
-
-      doubled.stream.listen((status) {
-        if (status is LxSuccess<int>) {
-          results.add(status.value);
-        }
-      });
-
-      // Change value while first computation is still pending
-      await Future.delayed(Duration(milliseconds: 20));
-      count.value = 5;
-
-      // Wait for all to finish
-      await Future.delayed(Duration(milliseconds: 100));
-
-      expect(
-          results,
-          [
-            10,
-          ],
-          reason: 'Old result (2) should have been discarded');
-      expect(doubled.valueOrNull, 10);
-    });
-
-    test('handles async errors and preserves lastValue', () async {
-      final count = 1.lx;
-      final computed = LxComputed.async(() async {
-        final currentVal = count.value; // Access before await
-        await Future.delayed(Duration(milliseconds: 10));
-        if (currentVal < 0) throw 'negative';
-        return currentVal * 2;
-      });
-
-      // Add listener to activate
-      computed.stream.listen((_) {});
-
-      await Future.delayed(Duration(milliseconds: 50));
-      expect(computed.valueOrNull, 2);
-
-      count.value = -1;
-      await Future.delayed(Duration(milliseconds: 50));
-
-      expect(computed.value, isA<LxError<int>>());
-      expect(
-        computed.lastValue,
-        2,
-        reason: 'Should preserve last successful value on error',
-      );
-    });
-
-    test('manual refresh works', () async {
-      int count = 0;
-      final asyncVal = LxComputed.async(() async {
-        count++;
-        return count;
-      });
-
-      // Add listener to activate
-      asyncVal.stream.listen((_) {});
-
-      await Future.delayed(Duration(milliseconds: 20));
-      expect(asyncVal.valueOrNull, greaterThan(0));
-
-      asyncVal.refresh();
-      await Future.delayed(Duration(milliseconds: 20));
-      expect(asyncVal.valueOrNull, greaterThan(1));
+      expect(doubled.toString(), contains('LxComputed.async'));
     });
 
     test(
-      'async computed subclasses can initialize through the base constructor',
-      () {
-        final computed = _TestAsyncComputed();
-        expect(computed, isA<LxAsyncComputed<int>>());
-      },
-    );
+        'recomputes when dependency changes and preserves stale value unless emitWaitingOnRecompute',
+        () async {
+      final source = 10.lx;
+      var gate = Completer<void>();
+      var computeCount = 0;
+
+      final c = LxComputed.async(() async {
+        final val = source.value;
+        computeCount++;
+        await gate.future;
+        return val * 2;
+      });
+      addTearDown(c.close);
+
+      final sub = c.stream.listen((_) {});
+      addTearDown(sub.cancel);
+
+      gate.complete();
+      await _flush();
+      expect(c.requireValue, 20);
+      expect(computeCount, 1);
+
+      gate = Completer<void>();
+      source.value = 20;
+      expect(c.isSuccess, isTrue);
+      expect(c.isWaiting, isFalse);
+      expect(c.requireValue, 20);
+
+      gate.complete();
+      await _flush();
+      expect(c.requireValue, 40);
+      expect(computeCount, 2);
+    });
+
+    test(
+        'does not notify when resolved value is equal, including custom equals',
+        () async {
+      final source = 10.lx;
+      var computeCount = 0;
+      var notifyCount = 0;
+
+      final c = LxComputed.async<int>(() async {
+        final val = source.value;
+        computeCount++;
+        return val % 2;
+      });
+      addTearDown(c.close);
+
+      final sub = c.stream.listen((_) {});
+      addTearDown(sub.cancel);
+      await _flush();
+      expect(computeCount, 1);
+
+      c.addListener(() => notifyCount++);
+      final initialNotifies = notifyCount;
+
+      source.value = 12;
+      await _flush();
+      expect(computeCount, 2);
+      expect(notifyCount, initialNotifies);
+
+      final text = 'hello'.lx;
+      final byLength = LxComputed.async(
+        () async => text.value.length,
+        equals: (a, b) => a == b,
+      );
+      addTearDown(byLength.close);
+      final sub2 = byLength.stream.listen((_) {});
+      addTearDown(sub2.cancel);
+      await _flush();
+      expect(byLength.requireValue, 5);
+
+      text.value = 'world';
+      await _flush();
+      expect(byLength.requireValue, 5);
+
+      text.value = 'hi';
+      await _flush();
+      expect(byLength.requireValue, 2);
+    });
+
+    test(
+        'equal result clears waiting status when emitWaitingOnRecompute is true',
+        () async {
+      final source = 0.lx;
+      var gate = Completer<void>();
+      final c = LxComputed.async(() async {
+        final val = source.value;
+        await gate.future;
+        return 42 + (val * 0);
+      }, emitWaitingOnRecompute: true);
+      addTearDown(c.close);
+
+      final sub = c.stream.listen((_) {});
+      addTearDown(sub.cancel);
+      gate.complete();
+      await _flush();
+      expect(c.requireValue, 42);
+
+      gate = Completer<void>();
+      source.value = 1;
+      expect(c.isWaiting, isTrue);
+
+      gate.complete();
+      await _flush();
+      expect(c.isSuccess, isTrue);
+      expect(c.requireValue, 42);
+    });
+
+    test('discards superseded in-flight results deterministically', () async {
+      final count = 1.lx;
+      final firstGate = Completer<void>();
+      final secondGate = Completer<void>();
+      final results = <int>[];
+
+      final doubled = LxComputed.async(() async {
+        final currentVal = count.value;
+        if (currentVal == 1) {
+          await firstGate.future;
+        } else {
+          await secondGate.future;
+        }
+        return currentVal * 2;
+      });
+      addTearDown(doubled.close);
+
+      final sub = doubled.stream.listen((status) {
+        if (status is LxSuccess<int>) results.add(status.value);
+      });
+      addTearDown(sub.cancel);
+
+      await _flush();
+      count.value = 5;
+      secondGate.complete();
+      await _flush();
+      firstGate.complete();
+      await _flush();
+
+      expect(results, [10]);
+      expect(doubled.valueOrNull, 10);
+    });
+
+    test(
+        'handles sync and async errors, preserves lastValue, and exposes stack trace',
+        () async {
+      final syncErr = LxComputed.async<int>(() => throw 'sync error');
+      addTearDown(syncErr.close);
+      final subSync = syncErr.stream.listen((_) {});
+      addTearDown(subSync.cancel);
+      await _flush();
+      expect(syncErr.value, isA<LxError<int>>());
+      expect(syncErr.errorOrNull, 'sync error');
+
+      final shouldFail = false.lx;
+      final computed = LxComputed.async<int>(() async {
+        final fail = shouldFail.value;
+        if (fail) throw 'async fail';
+        return 42;
+      });
+      addTearDown(computed.close);
+      final sub = computed.stream.listen((_) {});
+      addTearDown(sub.cancel);
+
+      await _flush();
+      expect(computed.requireValue, 42);
+
+      shouldFail.value = true;
+      await _flush();
+      expect(computed.isError, isTrue);
+      expect(computed.errorOrNull, 'async fail');
+      expect(computed.stackTraceOrNull, isNotNull);
+      expect(computed.lastValue, 42);
+    });
+
+    test('manual refresh, listener removal, and close invalidate pending work',
+        () async {
+      int run = 0;
+      final asyncVal = LxComputed.async(() async => ++run);
+      addTearDown(asyncVal.close);
+
+      var listenerCalls = 0;
+      void listener() => listenerCalls++;
+      asyncVal.addListener(listener);
+      final sub = asyncVal.stream.listen((_) {});
+      addTearDown(sub.cancel);
+
+      await _flush();
+      expect(asyncVal.valueOrNull, 1);
+      expect(listenerCalls, greaterThan(0));
+
+      asyncVal.removeListener(listener);
+      final callsBeforeRefresh = listenerCalls;
+      asyncVal.refresh();
+      await _flush();
+      expect(asyncVal.valueOrNull, 2);
+      expect(listenerCalls, callsBeforeRefresh);
+
+      final pending = Completer<int>();
+      final closing = LxComputed.async(() => pending.future);
+      final s2 = closing.stream.listen((_) {});
+      addTearDown(s2.cancel);
+      final closeFuture = closing.close();
+      pending.complete(42);
+      await closeFuture;
+      await _flush();
+      expect(closing.status, isA<LxWaiting<int>>());
+    });
+
+    test(
+        'function .lx extensions create sync LxComputed and async LxAsyncComputed',
+        () async {
+      final count = 1.lx;
+      final doubled = (() => count.value * 2).lx;
+      expect(doubled, isA<LxComputed<int>>());
+      expect(doubled.value, 2);
+      count.value = 5;
+      expect(doubled.value, 10);
+
+      var gate = Completer<void>();
+      final asyncDoubled = (() async {
+        final v = count.value;
+        await gate.future;
+        return v * 2;
+      }).lx;
+      addTearDown(asyncDoubled.close);
+
+      expect(asyncDoubled, isA<LxAsyncComputed<int>>());
+      asyncDoubled.addListener(() {});
+      expect(asyncDoubled.status, isA<LxWaiting<int>>());
+
+      gate.complete();
+      await _flush();
+      expect(asyncDoubled.status, isA<LxSuccess<int>>());
+      expect(asyncDoubled.status.valueOrNull, 10);
+
+      gate = Completer<void>();
+      count.value = 6;
+      gate.complete();
+      await _flush();
+      expect(asyncDoubled.status.valueOrNull, 12);
+    });
+
+    test(
+        'async computed subclasses can initialize through the base constructor',
+        () {
+      final computed = _TestAsyncComputed();
+      expect(computed, isA<LxAsyncComputed<int>>());
+    });
   });
 }
 

@@ -101,13 +101,18 @@ exit "$API_STATUS"
       test(
         'only a successful main gate for the matching repository and commit qualifies',
         () async {
-          expect(await verifyCommit(repo: 'fork/repo'), isNot(0));
-          expect(await verifyCommit(sha: 'different'), isNot(0));
-          expect(await verifyCommit(jobSha: 'different'), isNot(0));
-          expect(await verifyCommit(gate: 'Main PR gate'), isNot(0));
-          expect(await verifyCommit(conclusion: 'failure'), isNot(0));
-          expect(await verifyCommit(status: 'in_progress'), isNot(0));
-          expect(await verifyCommit(apiStatus: 1), isNot(0));
+          final results = await Future.wait([
+            verifyCommit(repo: 'fork/repo'),
+            verifyCommit(sha: 'different'),
+            verifyCommit(jobSha: 'different'),
+            verifyCommit(gate: 'Main PR gate'),
+            verifyCommit(conclusion: 'failure'),
+            verifyCommit(status: 'in_progress'),
+            verifyCommit(apiStatus: 1),
+          ]);
+          for (final code in results) {
+            expect(code, isNot(0));
+          }
         },
       );
     },

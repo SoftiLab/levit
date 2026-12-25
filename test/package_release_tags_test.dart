@@ -133,23 +133,30 @@ void main() {
       final runs = File('${tools.path}/runs.json');
       const tag = 'base-v0.1.1';
       const runUrl = 'https://example.org/actions/runs/1';
-      Future<ProcessResult> push(String sha, List<String> tags) => Process.run(
-        Platform.resolvedExecutable,
-        [
-          '--packages=${Directory.current.path}/.dart_tool/package_config.json',
-          '${Directory.current.path}/scripts/package_release.dart',
-          'push-tags',
-        ],
-        workingDirectory: workspace.path,
-        environment: {
-          'GITHUB_SHA': sha,
-          'GITHUB_REPOSITORY': 'org/repo',
-          'RELEASE_TAGS': jsonEncode(tags),
-          'RELEASE_TAG_TOKEN': 'local-fixture',
-          'FAKE_RUNS': runs.path,
-          'PATH': '${tools.path}:${Platform.environment['PATH']}',
-        },
-      );
+      Future<({int exitCode, String stdout, String stderr})> push(
+        String sha,
+        List<String> tags,
+      ) async {
+        final out = StringBuffer();
+        try {
+          await release.pushTags(
+            tags,
+            root: workspace,
+            environment: {
+              'GITHUB_SHA': sha,
+              'GITHUB_REPOSITORY': 'org/repo',
+              'RELEASE_TAG_TOKEN': 'local-fixture',
+              'FAKE_RUNS': runs.path,
+              'PATH': '${tools.path}:${Platform.environment['PATH']}',
+            },
+            out: out,
+          );
+          return (exitCode: 0, stdout: '$out', stderr: '');
+        } catch (error) {
+          return (exitCode: 1, stdout: '$out', stderr: '$error');
+        }
+      }
+
       final first = await push(original, [tag]);
       expect(first.exitCode, 0, reason: first.stderr.toString());
       Future<void> publishRun(String status, String? conclusion) =>

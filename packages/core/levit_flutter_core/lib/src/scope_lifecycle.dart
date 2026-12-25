@@ -47,11 +47,13 @@ class LevitScopeLifecycleController implements Listenable {
 
   final _ScopeChanges _changes = _ScopeChanges();
   final Completer<void> _closed = Completer<void>();
+  final Zone _ownerZone = Zone.current;
   LevitScope? _scope;
   _ScopeRequest? _pending;
   _ScopeRequest? _lastRequest;
   bool _running = false;
   bool _closing = false;
+  bool _waitingForInitialization = false;
   bool _ready = false;
   bool _changesDisposed = false;
   int _generation = 0;
@@ -214,14 +216,19 @@ class LevitScopeLifecycleController implements Listenable {
   }
 
   // Waits for [work], and returns false if a replacement that needs it to finish
-  // has waited for longer than the limit.
-  Future<bool> _finished(Future<void> work, {required bool replacing}) async {
-    if (replacementTimeout == null) {
+  // has waited for longer than the limit, or if terminal close interrupted an
+  // initialization so that disposal can enforce `drainTimeout`.
+  Future<bool> _finished(
+    Future<void> work, {
+    required bool replacing,
+    bool interruptOnClose = false,
+  }) async {
+    if (replacementTimeout == null && !interruptOnClose) {
       await work;
       return true;
     }
     final overdue = _overdue = Completer<void>();
-    if (replacing) _startDeadline();
+    if (replacing && replacementTimeout != null) _startDeadline();
     try {
       var finished = false;
       await Future.any<void>([
@@ -263,11 +270,21 @@ class LevitScopeLifecycleController implements Listenable {
         final initialization = created.runInitialization<void>(
           () => request.initialize(initializingScope),
         );
-        if (initialization is Future &&
-            !await _finished(initialization,
-                replacing: generation != _generation)) {
-          await _release(overdue: true);
-          continue;
+        if (initialization is Future) {
+          _waitingForInitialization = true;
+          final finished = await _finished(
+            initialization,
+            replacing: generation != _generation,
+            interruptOnClose: true,
+          );
+          _waitingForInitialization = false;
+          if (!finished) {
+            // On terminal close, let the top of the loop run _release()
+            // outside this initialization try/catch so cleanup failures surface.
+            if (_closing) continue;
+            await _release(overdue: true);
+            continue;
+          }
         }
         if (generation == _generation && !_closing && !created.isClosing) {
           _ready = true;
@@ -295,11 +312,27 @@ class LevitScopeLifecycleController implements Listenable {
   ///
   /// Idempotent: subsequent calls await [closed] and rethrow the failure of the
   /// last scope's cleanup with its original [StackTrace]. Predecessors that
-  /// outlived [replacementTimeout] are not awaited. Throws a [StateError]
-  /// synchronously via [LevitScope.assertCanDispose] if invoked from inside
+  /// outlived [replacementTimeout] are not awaited. Returns a future that fails
+  /// with [StateError] via [LevitScope.assertCanDispose] if invoked from inside
   /// work currently draining on the active scope.
   Future<void> close() async {
     _scope?.assertCanDispose();
+    _beginClose();
+    await _awaitClose();
+  }
+
+  Future<void> _closeFromUnmount() {
+    var inScopeBoundary = false;
+    try {
+      _scope?.assertCanDispose();
+    } on StateError {
+      inScopeBoundary = true;
+    }
+    _beginClose(deferToOwnerZone: inScopeBoundary);
+    return _awaitClose();
+  }
+
+  void _beginClose({bool deferToOwnerZone = false}) {
     if (!_closing) {
       _closing = true;
       _ready = false;
@@ -307,8 +340,20 @@ class LevitScopeLifecycleController implements Listenable {
       _generation++;
       _stopDeadline();
       _scope?.requestCancel();
-      _start();
+      if (_waitingForInitialization &&
+          _overdue != null &&
+          !_overdue!.isCompleted) {
+        _overdue!.complete();
+      }
+      if (deferToOwnerZone) {
+        _ownerZone.scheduleMicrotask(_start);
+      } else {
+        _start();
+      }
     }
+  }
+
+  Future<void> _awaitClose() async {
     await closed;
     if (_cleanupError != null) {
       Error.throwWithStackTrace(_cleanupError!, _cleanupStack!);

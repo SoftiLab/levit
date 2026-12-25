@@ -366,4 +366,4 @@ The core runtime stays storage-agnostic: persistence interfaces, codecs, storage
 - [Quick Reference](QUICK_REFERENCE.md)
 - [Development & Testing](DEVELOPMENT_AND_TESTING.md) (setup, CI checks, semantic test naming, release checklist)
 - [Documentation Standards](DOCUMENTATION_STANDARDS.md) (DartDoc rules, change-propagation matrix, `check_docs.dart`)
-- User docs: [Getting Started](../using/ONBOARDING.md) · [Migrating](../using/MIGRATING.md) · [Upgrading](../using/UPGRADING.md) · [Advanced Recipes](../using/ADVANCED.md) · [API Stability](../using/STABILITY.md) · [SDK Compatibility](../using/SDK_COMPATIBILITY.md)
+- User docs: [Getting Started](../using/ONBOARDING.md) · [AI Workflow](../using/AI_WORKFLOW.md) · [Adopting Incrementally](../using/ADOPTING.md) · [Upgrading](../using/UPGRADING.md) · [Advanced Recipes](../using/ADVANCED.md) · [API Stability](../using/STABILITY.md) · [SDK Compatibility](../using/SDK_COMPATIBILITY.md)

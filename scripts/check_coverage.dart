@@ -12,6 +12,10 @@ Future<void> main(List<String> args) async {
     '--only',
   )?.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
   final timeoutSeconds = int.tryParse(_parseArg(args, '--timeout') ?? '');
+  final jobsArg = int.tryParse(_parseArg(args, '--jobs') ?? '');
+  final testConcurrencyArg = int.tryParse(
+    _parseArg(args, '--test-concurrency') ?? '',
+  );
   final failUnder = double.tryParse(_parseArg(args, '--fail-under') ?? '');
   final targetPaths = args.where((arg) => !arg.startsWith('--')).toList();
   if (targetPaths.isEmpty) targetPaths.add('packages');
@@ -39,12 +43,30 @@ Future<void> main(List<String> args) async {
   final timeout = timeoutSeconds == null
       ? null
       : Duration(seconds: timeoutSeconds);
+  final jobs =
+      (jobsArg ??
+              (packages.length <= 1
+                  ? 1
+                  : (Platform.numberOfProcessors ~/ 2).clamp(1, 4)))
+          .clamp(1, packages.length);
+  final dartConcurrency = testConcurrencyArg ?? (jobs == 1 ? 4 : 2);
+  final flutterConcurrency = testConcurrencyArg ?? 2;
+  // Flutter CLI acquires a global cache startup lock; serialize Flutter package
+  // invocations while pure-Dart packages run concurrently alongside them.
+  Future<void> flutterLock = Future<void>.value();
+  Future<T> withFlutterLock<T>(Future<T> Function() action) {
+    final previous = flutterLock;
+    final completer = Completer<void>();
+    flutterLock = completer.future;
+    return previous.then((_) => action()).whenComplete(completer.complete);
+  }
+
   final stats = <String, PackageStats>{};
   final barrelOnlyPackages = <String>{};
   final globalStats = PackageStats('GLOBAL');
   var hasFailures = false;
 
-  for (final package in packages) {
+  Future<void> processPackage(Directory package) async {
     final name = _basename(package);
     log('[$name] Running tests and collecting LCOV...');
 
@@ -55,7 +77,7 @@ Future<void> main(List<String> args) async {
         print('  $path');
       }
       hasFailures = true;
-      continue;
+      return;
     }
 
     final testDir = Directory('${package.path}/test');
@@ -64,7 +86,7 @@ Future<void> main(List<String> args) async {
             .listSync(recursive: true)
             .any((f) => f is File && f.path.endsWith('_test.dart'))) {
       log('[$name] No test files found. Skipping.');
-      continue;
+      return;
     }
 
     final coverageDir = Directory('${package.path}/coverage');
@@ -72,22 +94,26 @@ Future<void> main(List<String> args) async {
 
     final useDartTest =
         !_isFlutterPackage(package) || _usesDartMirrors(testDir);
-    final result = await _runPackageTests(
+    Future<String?> runTests() => _runPackageTests(
       package,
       useDartTest: useDartTest,
+      concurrency: useDartTest ? dartConcurrency : flutterConcurrency,
       timeout: timeout,
     );
+    final result = useDartTest
+        ? await runTests()
+        : await withFlutterLock(runTests);
     if (result != null) {
       print('[$name] $result');
       hasFailures = true;
-      continue;
+      return;
     }
 
     final lcovFile = File('${package.path}/coverage/lcov.info');
     if (!lcovFile.existsSync()) {
       print('[$name] No coverage/lcov.info file generated.');
       hasFailures = true;
-      continue;
+      return;
     }
 
     final relativePkg = _normalizeLcovPaths(
@@ -100,12 +126,24 @@ Future<void> main(List<String> args) async {
     if (packageStats.totalLines == 0 && _isBarrelOnlyPackage(package)) {
       barrelOnlyPackages.add(name);
     }
-    globalStats.merge(packageStats);
     log(
       barrelOnlyPackages.contains(name)
           ? '[$name] Done (barrel-only, 0 executable lines).'
           : '[$name] Done (${packageStats.coveragePercent.toStringAsFixed(1)}%).',
     );
+  }
+
+  var nextIndex = 0;
+  Future<void> worker() async {
+    while (nextIndex < packages.length) {
+      final package = packages[nextIndex++];
+      await processPackage(package);
+    }
+  }
+
+  await Future.wait(List.generate(jobs, (_) => worker()));
+  for (final name in stats.keys.toList()..sort()) {
+    globalStats.merge(stats[name]!);
   }
 
   final report = formatReport(stats, globalStats, barrelOnlyPackages);
@@ -264,11 +302,12 @@ List<String> findCoverageIgnoreFiles(Directory package) {
 Future<String?> _runPackageTests(
   Directory package, {
   required bool useDartTest,
+  required int concurrency,
   required Duration? timeout,
 }) async {
   final command = useDartTest
-      ? ['dart', 'test', '--coverage=coverage', '--concurrency=2']
-      : ['flutter', 'test', '--coverage', '--concurrency=1'];
+      ? ['dart', 'test', '--coverage=coverage', '--concurrency=$concurrency']
+      : ['flutter', 'test', '--coverage', '--concurrency=$concurrency'];
   final result = await _runProcess(
     command,
     workingDirectory: package.path,

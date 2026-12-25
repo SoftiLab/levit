@@ -1,6 +1,6 @@
 ## Levit Bubbles
 
-A minimal Flutter example demonstrating **Levit as a lifecycle-aware, time-driven reactive runtime**, not just a state container.
+A compact Flutter example demonstrating readable, lifecycle-aware reactive loops and fine-grained domain updates:
 
 This app renders animated circles (“bubbles”) that:
 
@@ -99,11 +99,7 @@ All with minimal boilerplate.
 
 ### Key takeaway
 
-Levit is best understood as:
-
-> A runtime for orchestrating reactive systems over time — not just a state management library.
-
-This example shows that philosophy in its smallest complete form.
+Controller-owned loops, app-lifecycle pause separation, and fine-grained reactive fields keep time-driven Flutter features easy to read and cleanly disposed on unmount.
 
 ## Countdown and ValueListenable interoperability
 

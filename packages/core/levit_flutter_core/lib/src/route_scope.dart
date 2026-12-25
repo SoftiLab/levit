@@ -69,6 +69,7 @@ class _RouteBindingState extends State<_RouteBinding> {
   ModalRoute<dynamic>? _route;
   Animation<double>? _routeAnimation;
   Animation<double>? _secondaryAnimation;
+  bool _visibilitySyncScheduled = false;
 
   @override
   void didChangeDependencies() {
@@ -128,11 +129,13 @@ class _RouteBindingState extends State<_RouteBinding> {
         _visibility.hasListener &&
         SchedulerBinding.instance.schedulerPhase ==
             SchedulerPhase.persistentCallbacks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _visibility.value != next) {
-          _visibility.value = next;
-        }
-      });
+      if (!_visibilitySyncScheduled) {
+        _visibilitySyncScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _visibilitySyncScheduled = false;
+          if (mounted) _syncVisibility(allowDefer: false);
+        });
+      }
       return;
     }
     _visibility.value = next;

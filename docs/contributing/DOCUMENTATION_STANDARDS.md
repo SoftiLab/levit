@@ -56,6 +56,17 @@ Explicitly document:
 
 ---
 
+## Positioning, Style & Anti-Accretion Rules
+
+- **Strength-led framing:** Describe Levit through its own contracts, readability, lifecycle safety, and developer/AI tooling. Do not frame documentation around comparisons to other state management frameworks.
+- **Anti-accretion rule:** Version-specific breaking changes, deprecation timelines (such as `showWaiting` → `emitWaitingOnRecompute`), and release-by-release deltas belong **only** in [`docs/using/UPGRADING.md`](../using/UPGRADING.md), `CHANGELOG.md`, and DartDoc `@Deprecated` annotations. Never append release-note paragraphs to `README.md`, `docs/using/ONBOARDING.md`, `docs/using/ADVANCED.md`, package READMEs, or `skills/levit/` reference files.
+- **No SPI internals in user READMEs:** Keep `spi.dart` hooks in inline DartDoc and [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) rather than user-facing package READMEs.
+- **Canonical readable Dart idioms:**
+  - Prefer `count()` for concise reactive reads in expressions, widgets, and computeds; use `count.value = next` for writes (mention `.value` once as the write setter and optional explicit read).
+  - Use block bodies in `void` registration callbacks (`configure: (scope) { scope.put(MyController.new); }`) rather than arrow bodies that require explicit type arguments to avoid `put<void>`.
+  - Lead with `LevitController` as the primary logic owner; present `LevitStore` as the lightweight shared or overridable state recipe.
+  - Centralize full tables (the 12-rule `levit_lints` catalog, SDK minimum matrices, and version upgrade checklists) in their canonical pages and link to them instead of duplicating them across READMEs.
+
 ## SPI, Kit Entry Points & Terminology Standards
 
 - **SPI libraries (`spi.dart`):** Tag exported symbols with `{@category SPI}` and include an explicit stability notice stating that `spi.dart` is an internal cross-package hook that may change in any release and should not be imported by application code.
@@ -75,8 +86,8 @@ When making any change below, update **all** listed documentation surfaces in th
 | :--- | :--- |
 | Add or modify a public API or its behavior | Inline DartDoc (`{@category ...}`, contracts, links), package `README.md`, package `example/` if affected, [`docs/using/STABILITY.md`](../using/STABILITY.md) if stable/experimental surface changes |
 | Add or modify a kit barrel or sub-barrel (`utilities.dart`, `tasks.dart`, `levit_testing.dart`) | Barrel library DartDoc, kit `README.md`, [`docs/using/ONBOARDING.md`](../using/ONBOARDING.md), [`skills/levit/SKILL.md`](../../skills/levit/SKILL.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
-| Add or modify a `levit_lints` rule | Rule DartDoc (Bad/Good + Behavior & limits), [`packages/tools/levit_lints/README.md`](../../packages/tools/levit_lints/README.md), `packages/tools/levit_lints/example/example.dart`, [`skills/levit/references/testing_and_lints.md`](../../skills/levit/references/testing_and_lints.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
-| Add or modify a `levit_mcp` CLI flag, tool, or resource | Inline DartDoc (`config.dart` / `mcp_tools.dart`), [`packages/tools/levit_mcp/README.md`](../../packages/tools/levit_mcp/README.md), [`skills/levit/references/monitoring_and_mcp.md`](../../skills/levit/references/monitoring_and_mcp.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
+| Add or modify a `levit_lints` rule | Rule DartDoc (Bad/Good + Behavior & limits), [`packages/tools/levit_lints/README.md`](../../packages/tools/levit_lints/README.md), `packages/tools/levit_lints/example/example.dart`, [`docs/using/AI_WORKFLOW.md`](../using/AI_WORKFLOW.md) if workflow changes, [`skills/levit/references/testing_and_lints.md`](../../skills/levit/references/testing_and_lints.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
+| Add or modify a `levit_mcp` CLI flag, tool, or resource | Inline DartDoc (`config.dart` / `mcp_tools.dart`), [`packages/tools/levit_mcp/README.md`](../../packages/tools/levit_mcp/README.md), [`docs/using/AI_WORKFLOW.md`](../using/AI_WORKFLOW.md) if workflow changes, [`skills/levit/references/monitoring_and_mcp.md`](../../skills/levit/references/monitoring_and_mcp.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
 | Add or modify a `levit_devtools` option or protocol constant | Inline DartDoc (`levit_devtools.dart` / `vm_service_transport.dart`), [`packages/tools/levit_devtools/README.md`](../../packages/tools/levit_devtools/README.md), [`skills/levit/references/monitoring_and_mcp.md`](../../skills/levit/references/monitoring_and_mcp.md) |
 | Change SDK / Flutter version minimums or `.fvmrc` | [`docs/using/SDK_COMPATIBILITY.md`](../using/SDK_COMPATIBILITY.md), [Development & Testing](DEVELOPMENT_AND_TESTING.md), affected package `README.md`, root [`README.md`](../../README.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
 | Add or rename a runnable example in `examples/` | Root [`README.md`](../../README.md), [Development & Testing](DEVELOPMENT_AND_TESTING.md), [`docs/using/ONBOARDING.md`](../using/ONBOARDING.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |

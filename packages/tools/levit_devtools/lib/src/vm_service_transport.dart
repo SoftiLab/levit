@@ -391,12 +391,20 @@ abstract final class LevitDevTools {
   /// - [enableWorkerStatistics]: Opt-in worker firing counters (defaults to
   ///   `false`).
   /// - [extraTransports]: Additional transports attached alongside DevTools
-  ///   (for example `LevitWebSocketTransport` for `levit_mcp`).
+  ///   (for example `LevitWebSocketTransport` for `levit_mcp`). In release
+  ///   builds where attachment is skipped, any eagerly constructed transports
+  ///   passed here are closed immediately so sockets, timers, and file handles
+  ///   do not leak. Prefer [extraTransportsBuilder] to avoid constructing them
+  ///   at all in release builds.
+  /// - [extraTransportsBuilder]: Lazily builds additional transports only when
+  ///   attachment is enabled (never invoked in `dart.vm.product` builds unless
+  ///   [allowInRelease] is `true`).
   /// - [allowInRelease]: Permits attaching in release (`dart.vm.product`)
   ///   builds when explicitly `true` (defaults to `false`).
   ///
   /// If [LevitMonitor.attach] throws, the newly created
-  /// [LevitVmServiceTransport] is closed before rethrowing.
+  /// [LevitVmServiceTransport] and any transports returned by
+  /// [extraTransportsBuilder] are closed before rethrowing.
   static Future<void> attach({
     int historyCapacity = 500,
     int maxPendingEvents = 1024,
@@ -404,29 +412,67 @@ abstract final class LevitDevTools {
     bool includeStackTrace = false,
     bool enableWorkerStatistics = false,
     List<LevitTransport> extraTransports = const [],
+    List<LevitTransport> Function()? extraTransportsBuilder,
     bool allowInRelease = false,
-  }) async {
-    if (const bool.fromEnvironment('dart.vm.product') && !allowInRelease) {
-      return;
-    }
-    final transport = LevitVmServiceTransport(maxRecentErrors: maxRecentErrors);
-    try {
-      await LevitMonitor.attach(
-        transports: [transport, ...extraTransports],
+  }) =>
+      attachForBuildMode(
+        isProduct: const bool.fromEnvironment('dart.vm.product'),
         historyCapacity: historyCapacity,
         maxPendingEvents: maxPendingEvents,
+        maxRecentErrors: maxRecentErrors,
         includeStackTrace: includeStackTrace,
         enableWorkerStatistics: enableWorkerStatistics,
+        extraTransports: extraTransports,
+        extraTransportsBuilder: extraTransportsBuilder,
+        allowInRelease: allowInRelease,
       );
-    } catch (_) {
-      await transport.close();
-      rethrow;
-    }
-  }
 
   /// Detaches [LevitMonitor] and closes all attached transports (including the
   /// active DevTools transport and any `extraTransports`).
   static Future<void> detach() => LevitMonitor.detach();
+}
+
+/// Internal build-mode implementation of [LevitDevTools.attach] so unit tests
+/// can verify release-build transport handling directly.
+Future<void> attachForBuildMode({
+  required bool isProduct,
+  int historyCapacity = 500,
+  int maxPendingEvents = 1024,
+  int maxRecentErrors = 50,
+  bool includeStackTrace = false,
+  bool enableWorkerStatistics = false,
+  List<LevitTransport> extraTransports = const [],
+  List<LevitTransport> Function()? extraTransportsBuilder,
+  bool allowInRelease = false,
+}) async {
+  if (isProduct && !allowInRelease) {
+    for (final extra in extraTransports) {
+      try {
+        await extra.close();
+      } catch (_) {}
+    }
+    return;
+  }
+  final builtExtras =
+      extraTransportsBuilder?.call() ?? const <LevitTransport>[];
+  final transport = LevitVmServiceTransport(maxRecentErrors: maxRecentErrors);
+  try {
+    await LevitMonitor.attach(
+      transports: [transport, ...extraTransports, ...builtExtras],
+      historyCapacity: historyCapacity,
+      maxPendingEvents: maxPendingEvents,
+      includeStackTrace: includeStackTrace,
+      enableWorkerStatistics: enableWorkerStatistics,
+    );
+  } catch (_) {
+    await transport.close();
+    for (final extra in builtExtras) {
+      try {
+        await extra.close();
+      } catch (_) {}
+    }
+    rethrow;
+  }
 }
 
 /// Encodes VM field hints for resolvable owners. Stops looking up objects

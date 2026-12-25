@@ -1,7 +1,8 @@
 import 'dart:async';
-import 'package:test/test.dart';
+
 import 'package:levit_reactive/levit_reactive.dart';
 import 'package:levit_reactive/spi.dart';
+import 'package:test/test.dart';
 
 void main() {
   group('LxStatus sealed class', () {

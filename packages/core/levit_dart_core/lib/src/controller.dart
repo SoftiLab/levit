@@ -51,7 +51,7 @@ final class _OwnerInitialization {
 ///
 /// {@category Controllers & Stores}
 abstract class LevitController extends LevitScopeDisposable
-    implements LevitDrainable, LevitExecutionBoundary {
+    implements LevitDrainable, LevitDrainAbandonable, LevitExecutionBoundary {
   /// Creates a lifecycle-aware controller and ensures default auto-linking is
   /// active unless explicitly disabled via [Levit.disableAutoLinking].
   LevitController() {
@@ -61,10 +61,12 @@ abstract class LevitController extends LevitScopeDisposable
   bool _initialized = false;
   bool _resourceClosing = false;
   bool _resourceDisposed = false;
+  bool _drainAbandoned = false;
   LinkedHashSet<Object>? _ownedResourcesStorage;
   Map<Object, FutureOr<void> Function()>? _disposers;
   List<LevitDisposalFailure>? _requestFailures;
   Set<Future<void>>? _capturedInitializations;
+  List<LxReactive>? _liveCaptureList;
   Future<void>? _resourceDrainFuture;
   Completer<void>? _resourceDisposedCompleter;
   Future<void>? _resourceCloseFuture;
@@ -508,6 +510,19 @@ abstract class LevitController extends LevitScopeDisposable
     return _resourceCloseFuture ??= _closeOwnedResources();
   }
 
+  @override
+  void markDrainAbandoned() {
+    if (_drainAbandoned) return;
+    _drainAbandoned = true;
+    final owned = _ownedResourcesStorage;
+    if (owned == null) return;
+    for (final resource in owned.toList(growable: false)) {
+      if (resource is LevitDrainAbandonable) {
+        resource.markDrainAbandoned();
+      }
+    }
+  }
+
   /// Rejects cleanup from a callback owned by this controller.
   @override
   @protected
@@ -623,7 +638,7 @@ abstract class LevitController extends LevitScopeDisposable
       }
     }
 
-    await attempt(this, onBeforeClose);
+    await attempt(this, () => _runInitialization(onBeforeClose));
     final drainOwned = _ownedResourcesStorage;
     if (drainOwned != null && drainOwned.isNotEmpty) {
       for (final resource in drainOwned.toList(growable: false).reversed) {
@@ -643,18 +658,20 @@ abstract class LevitController extends LevitScopeDisposable
   Future<void> _closeOwnedResources() async {
     if (_resourceDisposed) return;
     final failures = <LevitDisposalFailure>[];
-    try {
-      await drain();
-    } on LevitDisposalException catch (error) {
-      failures.addAll(error.failures);
-    } catch (error, stackTrace) {
-      failures.add(
-        LevitDisposalFailure(
-          resource: this,
-          error: error,
-          stackTrace: stackTrace,
-        ),
-      );
+    if (!_drainAbandoned) {
+      try {
+        await drain();
+      } on LevitDisposalException catch (error) {
+        failures.addAll(error.failures);
+      } catch (error, stackTrace) {
+        failures.add(
+          LevitDisposalFailure(
+            resource: this,
+            error: error,
+            stackTrace: stackTrace,
+          ),
+        );
+      }
     }
     final owned = _ownedResourcesStorage;
     if (owned != null && owned.isNotEmpty) {
@@ -692,6 +709,8 @@ abstract class LevitController extends LevitScopeDisposable
       owned.clear();
     }
     _disposers?.clear();
+    _liveCaptureList?.clear();
+    _liveCaptureList = null;
     _resourceDisposed = true;
     _resourceDisposedCompleter?.complete();
     if (failures.isNotEmpty) throw LevitDisposalException.aggregate(failures);

@@ -218,11 +218,24 @@ class LevitStore<T> {
         tag == null ? _defaultKey : _LevitStoreKey(this, tag, name: name);
     return _LevitStoreOverride<T>._((scope) {
       if (scope.isRegisteredLocally<_LevitStoreInstance>(tag: key)) {
+        final existing = scope.isInstantiated<_LevitStoreInstance>(tag: key)
+            ? scope.findOrNull<_LevitStoreInstance>(tag: key)
+            : null;
+        if (existing != null &&
+            !existing._builderRun &&
+            !existing._pendingBuild &&
+            !existing._isOverride) {
+          existing._replaceBuilder(builder);
+          return;
+        }
         throw StateError(
           'Install a store override before its first local resolution.',
         );
       }
-      scope.lazyPut(() => _LevitStoreInstance(builder), tag: key);
+      scope.lazyPut(
+        () => _LevitStoreInstance(builder, isOverride: true),
+        tag: key,
+      );
     });
   }
 
@@ -260,25 +273,13 @@ class LevitStore<T> {
             )
         ? null
         : scope.findOrNull<_LevitStoreInstance>(tag: instanceKey);
-    final created = existing == null;
     final instance = existing ??
         scope.put<_LevitStoreInstance>(
           () => _LevitStoreInstance(_builder),
           tag: instanceKey,
         );
 
-    try {
-      return instance.value as T;
-    } catch (_) {
-      if (created && !instance._builderRun && !instance._isBuilding) {
-        unawaited(
-          scope
-              .delete<_LevitStoreInstance>(tag: instanceKey, force: true)
-              .catchError((Object _, StackTrace __) => false),
-        );
-      }
-      rethrow;
-    }
+    return instance.value as T;
   }
 
   /// Deletes the store instance from [scope].
@@ -307,7 +308,11 @@ class LevitStore<T> {
   bool isInstantiatedIn(LevitScope scope, {Object? tag}) {
     final instanceKey =
         tag != null ? _LevitStoreKey(this, tag, name: name) : _defaultKey;
-    return scope.isInstantiated<_LevitStoreInstance>(tag: instanceKey);
+    if (!scope.isInstantiated<_LevitStoreInstance>(tag: instanceKey)) {
+      return false;
+    }
+    final instance = scope.findOrNull<_LevitStoreInstance>(tag: instanceKey);
+    return instance != null && instance._builderRun;
   }
 
   /// Finds the value of this store in [Levit.currentScope].
@@ -427,13 +432,20 @@ class LevitAsyncStore<T> {
 
 /// The actual holder of a [LevitStore] instance within a [LevitScope].
 class _LevitStoreInstance extends LevitController implements LevitRef {
-  final dynamic Function(LevitRef ref) _builder;
+  dynamic Function(LevitRef ref) _builder;
+  bool _isOverride;
 
   dynamic _value;
   bool _builderRun = false;
   bool _isBuilding = false;
 
-  _LevitStoreInstance(this._builder);
+  _LevitStoreInstance(this._builder, {bool isOverride = false})
+      : _isOverride = isOverride;
+
+  void _replaceBuilder(dynamic Function(LevitRef ref) builder) {
+    _builder = builder;
+    _isOverride = true;
+  }
 
   @override
   LevitScope get scope => super.scope!;
@@ -533,6 +545,7 @@ class _LevitStoreInstance extends LevitController implements LevitRef {
           },
           ownerId: ownerPath,
           onSettled: _trackCapturedInitialization,
+          releasable: true,
         );
         if (_value is Future && !scope.isClosing && !scope.isDisposed) {
           _pendingBuild = true;

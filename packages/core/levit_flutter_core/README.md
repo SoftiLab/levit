@@ -5,35 +5,13 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
 [![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=O8WLU54V7O&flags=levit_flutter_core)](https://codecov.io/gh/softilab/levit)
 
-## Purpose & Scope
+`levit_flutter_core` provides Levit's Flutter widget-tree bindings, bridging `InheritedWidget` and `ModalRoute` lifecycles with `LevitScope` and fine-grained reactive rebuilds. It also re-exports `levit_dart_core`.
 
-`levit_flutter_core` owns the Flutter binding layer for Levit, bridging Flutter
-`InheritedWidget` tree lifecycles with Levit `Zone`-based scopes. It also
-re-exports `levit_dart_core` for convenience.
+Building a Flutter app? Start with [`levit_flutter`](https://pub.dev/packages/levit_flutter) unless you want the Flutter binding layer without the `levit_dart` utilities and kit overlay/lifecycle helpers.
 
-Use this package directly when you want Flutter bindings without the
-higher-level `levit_dart` utilities and overlay/lifecycle helpers bundled in
-[`levit_flutter`](https://pub.dev/packages/levit_flutter).
+---
 
-Register dependencies in the owning `LScope.configure` callback with `scope.put<T>(builder)`. Widgets resolve the nearest registration with `context.levit.find<T>()`.
-
-## Choosing the Right Widget
-
-| API | Use when | Prefer another API when |
-| :-- | :-- | :-- |
-| `LWatch` | A small subtree should rebuild for whichever reactive values it reads during build. | The dependency is already explicit and singular; prefer `LBuilder`. |
-| `LBuilder` | You already know the exact `LxReadable` / `LxReactive` to observe. | The subtree depends on several reactive reads discovered during build; prefer `LWatch`. |
-| `LSelectorBuilder` | You want a small derived value local to one subtree without promoting it to controller state. | The derived value is shared across widgets or long-lived; move it into a controller/store computed. |
-| `LStatusBuilder` | You are rendering an `LxStatus<T>` with waiting, error, idle, and success branches. | You are not working with `LxStatus`; prefer `LBuilder` or `LWatch`. |
-| `LStateBuilder` | Ephemeral UI state (hover, expanded, a local draft) belongs to one subtree only: no scope, no controller. | The state is shared, holds business logic, or the widget needs vsync or lifecycle hooks; use a controller or `LevitStateMixin`. |
-| `LevitStateMixin` | An ordinary `StatefulWidget` (tickers, keep-alive, restoration, lifecycle hooks) should own Levit reactives and Flutter controllers. | No Flutter `State` features are needed; prefer `LStateBuilder`. |
-| `LView` | The controller/service already exists in the nearest scope and you only need to render it. | The widget should create and own a child scope; prefer `LScopedView`. |
-| `LAsyncView` | The dependency resolves asynchronously from the current scope. | You also need to create a new scope boundary; compose `LScope` or `LAsyncScope` with `LView` / `LAsyncView`. |
-| `LScopedView` | One widget should create a child scope, register a dependency, and render it. | The scope already exists (`LView`) or needs async initialization (`LAsyncScope` + `LView` / `LAsyncView`). |
-| `LScope` / `LAsyncScope` | You need a sync or async scope boundary for a subtree (compose with `LView` / `LAsyncView` as needed). | A single synchronous controller-view pair is enough; prefer `LScopedView`. |
-| `LRouteScope` / `LAsyncRouteScope` | Route identity and route visibility are the ownership boundary. | The scope is only subtree-local; prefer `LScope` or `LAsyncScope`. |
-
-## Getting Started
+## Quick Start
 
 ```yaml
 dependencies:
@@ -53,7 +31,7 @@ void main() {
   runApp(
     MaterialApp(
       home: LScope.put(
-        () => CounterController(),
+        CounterController.new,
         child: Builder(
           builder: (context) {
             final controller = context.levit.find<CounterController>();
@@ -74,60 +52,35 @@ void main() {
 }
 ```
 
-## Keeping observations stable
+Register shared dependencies in `LScope.configure` using a block body (`configure: (scope) { scope.put(MyController.new); }`) and resolve them in widgets with `context.levit.find<T>()`.
 
-`LBuilder` and `LStatusBuilder` switch subscriptions by source identity.
-Moving a selector to a different scope reevaluates even a stable callback.
-Default status, async view and scope error widgets hide exception details.
-Use a custom error builder for localized, user-safe recovery instructions.
-`LWatch` follows the object read on each build. Changing a name or owner ID
-only affects diagnostics. Switching between two live fields with the same
-label moves the subscription to the selected field.
+---
 
-Create stream wrappers once on their owner, for example with
-`late final count = lxStream(() => repository.counts);`. Returning a new
-`LxStream` from a getter starts a new observation on every rebuild.
+## Choosing the Right Widget
 
-## Route-Aware Scoping & Overlay Capture
+| API | Use when |
+| :-- | :-- |
+| `LWatch` | Rebuild a focused subtree whenever any reactive read during `build` changes (skips rebuilds when read `LxComputed` results stay equal). |
+| `LBuilder` | Observe one explicit `LxReadable<T>` directly. |
+| `LSelectorBuilder` | Derive and observe a small local projection for one subtree. |
+| `LStatusBuilder` | Render `LxStatus<T>` (`onIdle`, `onWaiting`, `onError`, `onSuccess`) with retained `status.hasLastValue` support. |
+| `LStateBuilder` | Own ephemeral UI state for one subtree inline without a scope or controller. |
+| `LevitStateMixin` | Add `own(...)` and `lx*` ownership to an ordinary `StatefulWidget` (`State` keeps vsync, keep-alive, restoration, and lifecycle hooks). |
+| `LView` / `LAsyncView` | Consume an already-registered sync or async dependency from the nearest scope. |
+| `LScopedView` | Create a child scope, register one primary dependency (`.put`, `.store`, or `onConfigureScope`), and render it. |
+| `LScope` / `LAsyncScope` | Own a sync or async dependency scope for a subtree. |
+| `LRouteScope` / `LAsyncRouteScope` | Bind scope lifetime to a `ModalRoute` and observe reactive `LRouteVisibility`. |
 
-Use `LRouteScope` / `LAsyncRouteScope` when a route is the lifetime boundary;
-both reset the local scope when the bound route changes and expose a reactive
-`LRouteVisibility` signal via `LRouteScope.visibilityOf(context)`.
-In DevTools, expand the route scope and its route widget to find
-`routeVisibility`. The widget keeps the same signal during scope replacement
-and closes it when unmounted.
+---
 
-```dart
-Navigator(
-  pages: [
-    MaterialPage(
-      key: const ValueKey('profile-route'),
-      child: LRouteScope.put(
-        () => ProfileController(),
-        child: Builder(
-          builder: (context) {
-            final visibility = LRouteScope.visibilityOf(context)!;
-            return LBuilder<LRouteVisibility>(
-              visibility,
-              (state) => Text('Route is ${state.name}'),
-            );
-          },
-        ),
-      ),
-    ),
-  ],
-  onPopPage: (route, result) => route.didPop(result),
-);
-```
+## Reactive Tracking, Routes & Overlays
 
-For dialogs and overlays rendered under a separate route subtree, wrap their
-content with `LScope.capture(context, child: ...)` so `context.levit.find` still
-resolves page-local dependencies (when using the `levit_flutter` kit,
-`showLevitDialog` and `showLevitModalBottomSheet` wrap with `LScope.capture`
-automatically):
+- **Identity-based tracking:** `LWatch`, `LBuilder`, and `LStatusBuilder` track sources by object identity (names and owner IDs are diagnostic only). Keep stream wrappers on their owner (`late final count = lxStream(() => repo.counts);`) instead of allocating new wrappers in getters.
+- **Route scopes (`LRouteScope` / `LAsyncRouteScope`):** Reset the local scope when the bound `ModalRoute` changes and expose a stable reactive `LRouteVisibility` signal via `LRouteScope.visibilityOf(context)`.
+- **Overlay capture (`LScope.capture`):** Re-provide the nearest scope into dialogs or bottom sheets mounted above the caller's subtree (in `levit_flutter`, prefer `showLevitDialog` and `showLevitModalBottomSheet`):
 
 ```dart
-showDialog(
+showDialog<void>(
   context: context,
   builder: (_) => LScope.capture(
     context,
@@ -136,11 +89,11 @@ showDialog(
 );
 ```
 
-## Serialized Scope Replacement & View Updates
+---
 
-Pass a stable `LevitScopeLifecycleController` to `LScope` or `LAsyncScope` to
-observe transitions (`settled`, `error`), retry failed setups (`retry()`), and
-await terminal cleanup (`close()`):
+## Serialized Scope Replacement
+
+Attach a stable `LevitScopeLifecycleController` to `LScope` or `LAsyncScope` to observe setup state, retry failed setup (`retry()`), and await terminal cleanup (`close()`):
 
 ```dart
 LAsyncScope(
@@ -158,32 +111,18 @@ LAsyncScope(
 );
 ```
 
-- **Serialized & coalesced:** Rapid argument changes coalesce to the latest
-  configuration while the previous generation finishes cleanup; an obsolete
-  initializer cannot close a newer scope.
-- **Never stuck on the old scope:** A previous scope that fails to close is
-  reported and the next one opens. One that is still closing after 5 seconds is
-  reported and finishes in the background. Set `replacementTimeout` on the
-  lifecycle controller to change the limit, or `null` to always wait.
-- **Reported setup failures:** Errors from `configure`, and from the resolver of an
-  `LAsyncView`, render `error:` and go to `FlutterError.reportError`. Widget
-  tests that provoke one need `tester.takeException()`.
-- **View resolution:** Consuming `LView` / `LAsyncView` resolve on mount, scope
-  change, or explicit `args` change—a new resolver closure alone does not
-  refetch. Pass `localOnly: true` to `.store` constructors or use
-  `context.levit.findStore` / `findAsyncStore` for typed stores.
-- **Unmount & self-disposal:** Widget `dispose()` starts cleanup synchronously
-  and reports failures via `FlutterError.reportError` (and through awaited
-  `lifecycle.close()`). Scope factories run inside `scope.runInitialization` and
-  throw `StateError` if they attempt to await their own scope's disposal.
+- Rapid `args` changes coalesce to the latest generation while the previous scope drains.
+- If a previous scope fails to close or exceeds `replacementTimeout` (5 seconds by default; pass `null` to wait without a limit), the issue is reported to `FlutterError.reportError` and the new scope still opens.
+- `configure` and `LAsyncView` resolver errors render `error:` (defaulting to a user-safe message without raw exception text) and report to `FlutterError.reportError`.
 
-## Local Widget State
+---
 
-Levit adds to Flutter's `State` rather than replacing it. Ephemeral UI state
-does not need a scope or a controller:
+## Local Widget State & `ValueListenable` Interop
+
+### Local state without a controller
 
 ```dart
-// Inline: Flutter's StatefulBuilder, but reactive.
+// Inline: local reactives close automatically on unmount.
 LStateBuilder(
   create: () => (hovered: false.lx, taps: 0.lx),
   builder: (context, s) => MouseRegion(
@@ -193,7 +132,7 @@ LStateBuilder(
   ),
 );
 
-// Full widget: keep Flutter's State, add Levit ownership.
+// Ordinary State: apply LevitStateMixin after ticker mixins.
 class _SpinnerState extends State<Spinner>
     with SingleTickerProviderStateMixin, LevitStateMixin {
   late final spin = own(
@@ -209,37 +148,11 @@ class _SpinnerState extends State<Spinner>
 }
 ```
 
-- **`LStateBuilder`** runs `create` once per mount and closes local reactives
-  on unmount (records included). Explicitly owned fields stay with their
-  controller, store or parent state even on first read. Use `dispose:` for
-  non-reactive resources. Cleanup starts before local reactives close.
-  Flutter continues unmounting while futures settle and reports failures
-  through `FlutterError.reportError`. Use a new `Key` to reset the state.
-- **`LevitStateMixin`** adds `own(...)` and the `lx*` shorthands to any
-  `State` and releases owned resources synchronously, in reverse order, before
-  `super.dispose()`. Wrap fields explicitly (`late final x = own(0.lx)`): a
-  `State` is never inside an auto-link capture zone. Apply it after ticker
-  mixins so owned `AnimationController`s are disposed before the ticker check.
+With `LevitStateMixin`, wrap newly allocated fields explicitly (`late final x = own(0.lx)`) because a `State` does not run inside a scope capture zone.
 
-## Status Builders & ValueListenable Interoperability
+### Borrowing `ValueListenable<T>` adapter
 
-With `LevitStateMixin`, set `emitWaitingOnRecompute: true` on `lxAsyncComputed`
-to let `LStatusBuilder` render a waiting state during refresh with the last
-value retained. First activation always enters `LxWaiting`. Overrides must
-accept `bool? emitWaitingOnRecompute` and forward
-`emitWaitingOnRecompute ?? showWaiting` until the deprecated alias is removed
-in 0.5.0.
-
-- **`LxReadable<T>` builders:** `LBuilder`, `LSelectorBuilder`, and
-  `LStatusBuilder` accept any `LxReadable<T>`. `LStatusBuilder.onWaiting`,
-  `onError`, and `onIdle` receive the full `LxStatus<T>` (check
-  `status.hasLastValue` rather than `lastValue != null` for nullable data).
-- **`ValueListenable` adapter:** Use `lxValueListenable(source)` (or
-  `source.asValueListenable()` with `own`) when a Flutter API requires a
-  `ValueListenable<T>`. Always create the adapter once on the controller rather
-  than inside `build`—so it subscribes lazily on first listener, unsubscribes
-  when the last listener leaves, and `dispose()` detaches without closing the
-  source:
+Create `lxValueListenable(source)` once on your controller or `LevitStateMixin` state (never inside `build`):
 
 ```dart
 class CounterController extends LevitController {
@@ -253,9 +166,4 @@ ValueListenableBuilder<int>(
 );
 ```
 
-## Design Principles
-
-- **Tree-owned lifecycles:** widget mount/unmount drives scope setup and disposal.
-- **Fine-grained rebuilds:** widgets rebuild only for values read during build,
-  and for a computed value only when its result changes.
-- **Explicit composition:** sync and async scope/view variants remain distinct.
+The adapter subscribes lazily only while Flutter widgets listen and never closes its borrowed source.

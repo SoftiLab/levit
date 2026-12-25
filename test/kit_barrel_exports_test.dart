@@ -31,13 +31,25 @@ const advancedTasks = {
 };
 
 void main() {
-  for (final kit in ['levit_dart', 'levit', 'levit_flutter']) {
+  const kits = ['levit_dart', 'levit', 'levit_flutter'];
+  late AnalysisContextCollection contexts;
+
+  setUpAll(() {
+    contexts = AnalysisContextCollection(
+      includedPaths: [
+        for (final kit in kits)
+          Directory('packages/kits/$kit/lib').absolute.path,
+      ],
+    );
+  });
+
+  tearDownAll(() => contexts.dispose());
+
+  for (final kit in kits) {
     test(
       '$kit exposes utilities, tasks and testing through their entry points',
       () async {
         final lib = Directory('packages/kits/$kit/lib').absolute.path;
-        final contexts = AnalysisContextCollection(includedPaths: [lib]);
-        addTearDown(contexts.dispose);
         final session = contexts.contextFor(lib).currentSession;
         final flutter = kit == 'levit_flutter';
         const loopLifecycle = 'LevitLoopLifecycleMixin';

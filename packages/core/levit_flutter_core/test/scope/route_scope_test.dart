@@ -475,6 +475,49 @@ void main() {
       expect(find.text('next'), findsOneWidget);
       expect(closeCount, 1);
     });
+
+    testWidgets(
+      'LRouteScope visibility reflects live route state when covered and uncovered before post-frame callback runs',
+      (tester) async {
+        late LxReadable<LRouteVisibility> visibility;
+        final navKey = GlobalKey<NavigatorState>();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorKey: navKey,
+            home: LRouteScope(
+              configure: (_) {},
+              child: Builder(
+                builder: (context) {
+                  final found = LRouteScope.visibilityOf(context);
+                  if (found != null) visibility = found;
+                  return LWatch(() => Text('vis:${visibility.value.name}'));
+                },
+              ),
+            ),
+          ),
+        );
+        expect(visibility.value, LRouteVisibility.current);
+
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          navKey.currentState!.pop();
+        });
+        unawaited(
+          navKey.currentState!.push<void>(
+            PageRouteBuilder(
+              transitionDuration: Duration.zero,
+              reverseTransitionDuration: Duration.zero,
+              pageBuilder: (_, __, ___) => const SizedBox(),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(visibility.value, LRouteVisibility.current);
+        expect(find.text('vis:current'), findsOneWidget);
+      },
+    );
   });
 }
 

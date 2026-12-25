@@ -654,8 +654,8 @@ profiling shows a specific hotspot:
   the same isolate check their async context and keep their normal delivery
   order. Values remain shared and errors do not roll back writes.
 - **Widget rebuilding although what it shows stays the same?** Read an
-  `LxComputed` instead of its source. `LWatch(() => ItemTile(selected: isSelected.value))` with
-  `isSelected = lxComputed(() => selectedId.value == id)` rebuilds only when the
+  `LxComputed` instead of its source. `LWatch(() => ItemTile(selected: isSelected()))` with
+  `isSelected = lxComputed(() => selectedId() == id)` rebuilds only when the
   answer changes. For a value that only one widget needs, use
   `LSelectorBuilder`.
 - **Expensive filter or sort running too often?** Derive its input first. A
@@ -674,7 +674,7 @@ profiling shows a specific hotspot:
 final quantity = 1.lx;
 final unitPrice = 250.lx;
 late final total = lxComputed(
-  () => quantity.value * unitPrice.value,
+  () => quantity() * unitPrice(),
   staticDeps: true,
 );
 ```
@@ -757,7 +757,8 @@ Future<void> main() async {
 ## Related Docs
 
 - [Getting Started](ONBOARDING.md)
-- [Migrating to Levit](MIGRATING.md)
+- [AI-Assisted Workflow](AI_WORKFLOW.md)
+- [Adopting Levit Incrementally](ADOPTING.md)
 - [Upgrading Levit](UPGRADING.md)
 - [API Stability](STABILITY.md)
 - [SDK Compatibility](SDK_COMPATIBILITY.md)

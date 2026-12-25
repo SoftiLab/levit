@@ -218,13 +218,19 @@ class LevitStateSnapshot {
   void applyEvent(LevitMonitorEvent event) =>
       applyEnvelope(event.freeze().envelope);
 
-  /// Redacts retained history entries for [reactiveId] and clears its cached
-  /// `structuredValue` after sensitivity is enabled.
-  ///
-  /// Does not rewrite `model.value` or clear `model.views` (those are updated
-  /// when applying a `reactive_metadata` event).
+  /// Redacts retained history entries and snapshot state for [reactiveId] after
+  /// sensitivity is enabled, regardless of any active monitor event filter.
   void scrubSensitiveReactive(String reactiveId) {
-    variables[int.tryParse(reactiveId)]?.structuredValue = null;
+    final model = variables[int.tryParse(reactiveId)];
+    if (model != null) {
+      model.isSensitive = true;
+      model.inferredName = null;
+      model.views.clear();
+      model.structuredValue = null;
+      if (model.value != null) {
+        model.value = LevitMonitor.obfuscate(model.value);
+      }
+    }
     if (_eventCache.isEmpty) return;
     final updated = ListQueue<LevitEventEnvelope>(_eventCache.length);
     for (final envelope in _eventCache) {

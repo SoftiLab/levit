@@ -321,7 +321,8 @@ class _ScopeState<W extends _ScopeWidget> extends State<W> {
   @override
   void dispose() {
     _lifecycle.removeListener(_changed);
-    unawaited(_lifecycle.close().catchError(_reportScopeCleanupError));
+    unawaited(
+        _lifecycle._closeFromUnmount().catchError(_reportScopeCleanupError));
     super.dispose();
   }
 

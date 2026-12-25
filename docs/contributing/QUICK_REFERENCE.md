@@ -138,4 +138,4 @@ melos run ci --no-select
 - Full architecture & patterns: [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md)
 - Setup, CI, test naming & release workflow: [Development & Testing](DEVELOPMENT_AND_TESTING.md)
 - DartDoc, README, and change-propagation rules: [Documentation Standards](DOCUMENTATION_STANDARDS.md)
-- User-facing guides: [Onboarding](../using/ONBOARDING.md) · [Migrating](../using/MIGRATING.md) · [Upgrading](../using/UPGRADING.md) · [Advanced Recipes](../using/ADVANCED.md)
+- User-facing guides: [Onboarding](../using/ONBOARDING.md) · [AI Workflow](../using/AI_WORKFLOW.md) · [Adopting](../using/ADOPTING.md) · [Upgrading](../using/UPGRADING.md) · [Advanced Recipes](../using/ADVANCED.md)

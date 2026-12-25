@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import '../scripts/check_source_lints.dart';
+
 void main() {
   test(
     'new rules from a package preset fail CI and local overrides take effect',
@@ -38,15 +40,21 @@ void read(Counter counter) {
 }
 ''');
 
-      Future<ProcessResult> scan() => Process.run(Platform.resolvedExecutable, [
-        '--suppress-analytics',
-        'run',
-        'scripts/check_source_lints.dart',
-        source.path,
-      ]);
+      Future<({int exitCode, String stdout, String stderr})> scan() async {
+        final out = StringBuffer();
+        final err = StringBuffer();
+        final code = await runSourceLintCheck(
+          [source.path],
+          repoRoot: Directory.current.resolveSymbolicLinksSync(),
+          baselineFile: File('scripts/reviewed_source_lints.txt'),
+          out: out,
+          err: err,
+        );
+        return (exitCode: code, stdout: '$out', stderr: '$err');
+      }
 
       final first = await scan();
-      expect(first.exitCode, 1, reason: '${first.stderr}');
+      expect(first.exitCode, 1, reason: first.stderr);
       expect(first.stdout, contains('main.dart:3:3: [unnecessary_statements]'));
       expect(first.stdout, isNot(contains('[avoid_print]')));
 
@@ -55,7 +63,7 @@ void read(Counter counter) {
         mode: FileMode.append,
       );
       final expanded = await scan();
-      expect(expanded.exitCode, 1, reason: '${expanded.stderr}');
+      expect(expanded.exitCode, 1, reason: expanded.stderr);
       for (final code in [
         'unnecessary_statements',
         'avoid_print',

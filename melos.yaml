@@ -34,7 +34,7 @@ scripts:
     run: dart test
     description: Run pure Dart tests
     exec:
-      concurrency: 1
+      concurrency: 4
     packageFilters:
       dirExists: test
       noDependsOn: flutter

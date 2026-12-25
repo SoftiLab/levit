@@ -1,22 +1,17 @@
-# Reactive State & Flutter Bindings (Levit 0.4.0)
+# Reactive State & Flutter Bindings
 
 ## Core Reactive Primitives
 
-Mark sources sensitive before deriving streams. Transformations copy the
-flag at creation. Computed values are sensitive while they read a sensitive
-source; set `isSensitive = false` on a result that is safe to show. After closing a collection, stop writing through its wrapper.
-Flutter's default async error widgets hide exception details. Supply safe,
-localized messages in custom builders.
-- **`LxVar<T>` (`0.lx`)**: Mutable reactive cell. Read via `v.value` or `v()`; write via `v.value = next`.
-- **Collections**: `LxList<T>` (`<T>[].lx`), `LxMap<K, V>` (`<K, V>{}.lx`), `LxSet<T>` (`<T>{}.lx`).
-- **Narrow observation**:
-  - `map.entry(key)` / `list.entry(index)` borrow a single address without rebuilding on unrelated mutations (note: list entry tracks position, not item identity).
-  - `.asReadable` exposes `LxReadable<T>` (observation-only without setters or disposal) on any `LxBase<T>` reactive (`LxVar`, `LxList`, `LxMap`, `LxSet`, `LxComputed`, etc.).
-- **`LxComputed<T>`**: Synchronous derived state with automatic dependency tracking. It runs again only if one of its inputs has another result, and keeps its result while unobserved, so split off cheap normalization (`lxComputed(() => search().trim())`) in front of expensive work. Read only reactive state in it, or call `refresh()`.
-- **`LxComputed.async<T>`**: Async derived state producing `LxStatus<T>`. Supports `LxAsyncConcurrency.exhaustLatest` (one running + one coalesced trailing run).
-- In 0.4.0, use `emitWaitingOnRecompute: true` on `lxAsyncComputed` to enter `LxWaiting` again while retaining the previous value. First activation always waits. Custom overrides must accept `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting` while the old name is deprecated through 0.4.x.
-- **`LxStream<T>`**: Reactive stream wrapper (`LxStream.defer` + `restartDeferred` + `completionPolicy: retain` preserves and rebinds completed or reconnectable sources).
-- **`LxWorker`**: Side effects on reactive changes. Prefer `LxWorker.withContext` for cooperative cancellation (`latest` cancels superseded runs and drains `finally`).
+- **`LxVar<T>` (`0.lx`)**: Mutable reactive cell. Read via `v()` (or `v.value`); write via `v.value = next`. Use `v.lxVar(name: 'label', isSensitive: true)` / `.lxVarNullable(...)` to set metadata before synchronous observers run.
+- **Collections**: `LxList<T>` (`<T>[].lx`), `LxMap<K, V>` (`<K, V>{}.lx`), `LxSet<T>` (`<T>{}.lx`). Collections borrow their elements; after `close()`, stop mutating through the wrapper.
+- **Fine-grained observation**:
+  - `map[key]`, `map.entry(key)`, `list.entry(index)`, and `set.contains(id)` observe a single address without rebuilding on unrelated mutations (note: list entry tracks position, not item identity).
+  - `.asReadable` exposes an observation-only `LxReadable<T>` without setters or `close()`.
+- **`LxComputed<T>`**: Synchronous derived state with dynamic dependency tracking. Recomputes only when an input's result actually changes, and keeps its cached result while unobserved — split cheap normalization (`lxComputed(() => search().trim())`) in front of expensive work. Read only reactive state inside it, or call `refresh()`.
+- **`LxAsyncComputed<T>` (`lxAsyncComputed` / `LxComputed.async`)**: Async derived state producing `LxStatus<T>`. Supports `LxAsyncConcurrency.latest` (default) and `LxAsyncConcurrency.exhaustLatest`. First activation always enters `LxWaiting`; pass `emitWaitingOnRecompute: true` to repeat `LxWaiting` with `lastValue` retained on subsequent runs.
+- **`LxStream<T>`**: Lazy stream wrapper (`lxStream(() => ...)` / `LxStream.defer`). Use `completionPolicy: LxStreamCompletionPolicy.retain` + `restartDeferred` for reconnectable streams.
+- **`LxWorker`**: Side effects on reactive changes in `onInit()`. Prefer `LxWorker.withContext` for cooperative cancellation (`latest` cancels superseded runs and drains `finally`).
+- **Sensitivity propagation**: Mark sources sensitive at construction before deriving streams. `LxComputed` / `LxAsyncComputed` automatically inherit sensitivity while reading a sensitive source (set `isSensitive = false` on derived values that are safe to show).
 
 ## Batching & Untracked Reads (`Levit` Facade)
 
@@ -35,19 +30,18 @@ Levit.batch(() {
   status.value = 'ready';
 });
 
-final snapshot = Levit.untracked(() => count.value);
+final snapshot = Levit.untracked(() => count());
 final active = Levit.isBatching;
 ```
 
-Use `Levit.batchAsync` when notifications must wait across awaits. Keep
-loading indicators outside that batch so listeners see them immediately.
-Writes in unrelated async contexts keep their usual notification order.
+Use `Levit.batchAsync` only when notifications must wait across awaits (keep loading indicators outside the batch so listeners see them immediately).
 
 ## Flutter Reactive Widgets
 
-- **`LWatch(() => Widget)`** tracks reads by object identity. Keep wrappers on the owner with `late final count = lxStream(() => repo.counts);`. Names and owner IDs are for diagnostics. Keep the builder free of side effects: it can run again within one build when a source changes as `LWatch` subscribes.
-- **`LView` / `LScopedView` (`autoWatch`)**: Defaults to `autoWatch: true`. For small screens, read reactives directly in `buildView` and omit outer `LWatch`. For large screens, set `autoWatch: false` and place focused `LWatch` widgets around dynamic leaves.
-- **Deferred reads are not tracked.** `autoWatch` and `LWatch` track only reads made while their builder runs. A read inside a callback that runs later (`LayoutBuilder`, `Builder`, a `SliverChildBuilderDelegate` item builder) is not tracked and goes stale after a source-only change. Read the value before returning the deferred builder, or wrap that leaf in its own `LWatch`:
+- **`LWatch(() => Widget)`** tracks sources by object identity (names and owner IDs are diagnostic only). Keep wrappers in stable owner fields (`late final count = lxStream(() => repo.counts);`). Keep builders side-effect-free: `LWatch` may re-run within one build if subscribing starts a source that changes immediately.
+- **Unchanged computed skip:** `LWatch`, `LBuilder`, and `LStatusBuilder` skip rebuilding when an `LxComputed` re-evaluates to an equal result. Derive row projections (`lxComputed(() => selectedId() == id)`) so only affected rows rebuild.
+- **`LView` / `LScopedView` (`autoWatch`)**: Defaults to `autoWatch: true`. For compact screens, read reactives directly in `buildView` and omit an outer `LWatch`. For large screens, set `autoWatch: false` and place focused `LWatch` widgets around dynamic leaves.
+- **Deferred reads are not tracked:** `LWatch` / `autoWatch` only track reads executed synchronously while their builder runs. Reads inside deferred callbacks (`LayoutBuilder`, `Builder`, `SliverChildBuilderDelegate`) must either happen before the callback or inside a leaf `LWatch`:
 
 ```dart
 LayoutBuilder(
@@ -60,11 +54,9 @@ LayoutBuilder(
 )
 ```
 
-  Test it by changing only the reactive source, then pumping once.
-- **`LBuilder` / `LSelectorBuilder`**: Explicit or selector-based rebuild boundaries.
-- `LWatch`, `LBuilder` and `LStatusBuilder` skip their builder when an `LxComputed` runs again with an equal result. Derive what a row shows (`lxComputed(() => selectedId() == id)`) so that only affected rows rebuild. Don't rely on such a rebuild to show plain fields.
-- **`LStateBuilder` / `LevitStateMixin`** support local state without a scope or controller. `LStateBuilder` runs `create` once per mount and closes local reactives on unmount. Explicitly owned lazy fields stay open. Use `dispose:` for other resources. Cleanup futures report errors through `FlutterError` without delaying unmount. Apply `LevitStateMixin` after ticker mixins to use `own(...)` and `lx*` on an ordinary `State`.
-- **`LStatusBuilder<T>`**: Renders `LxStatus<T>` (`LxIdle`, `LxWaiting`, `LxSuccess`, `LxError`):
+- **`LBuilder` / `LSelectorBuilder`**: Explicit single-source or local-selector rebuild boundaries.
+- **`LStateBuilder` / `LevitStateMixin`**: Ephemeral widget-only state without a scope or controller. `LStateBuilder` runs `create` once per mount and closes local reactives on unmount (leaving borrowed/owned controller fields untouched; use `dispose:` for non-reactive resources). Apply `LevitStateMixin` after ticker mixins on an ordinary `State` and wrap newly allocated fields explicitly (`late final x = own(0.lx)`).
+- **`LStatusBuilder<T>`**: Renders `LxStatus<T>` (`LxIdle`, `LxWaiting`, `LxSuccess`, `LxError`; default error widgets hide raw exception text, so supply localized builders):
 
 ```dart
 LStatusBuilder<User>(
@@ -76,7 +68,6 @@ LStatusBuilder<User>(
 )
 ```
 
-- Check `status.hasLastValue` to distinguish "no prior data" from a successful `null`.
-- Construct custom transitions with `.fromPrevious` or `.retained`.
-- **Flutter `ValueListenable` interop**: `source.asValueListenable()` — retain/own the adapter outside `build`; disposing the adapter unsubscribes without closing `source`.
-- **Kit helpers (`levit_flutter`)**: `LevitAppLifecycleMixin`, `showLevitDialog`, `showLevitModalBottomSheet`. Add `package:levit_flutter/utilities.dart` for `LevitLoopLifecycleMixin`.
+  Check `status.hasLastValue` (not `lastValue != null`) when `T` is nullable. Construct custom transitions with `.fromPrevious` or `.retained`.
+- **Flutter `ValueListenable` interop**: Create `lxValueListenable(source)` once on the owner (never inside `build`); disposing the adapter unsubscribes without closing `source`.
+- **Kit helpers (`levit_flutter`)**: `LevitAppLifecycleMixin`, `showLevitDialog`, `showLevitModalBottomSheet` (plus `LevitLoopLifecycleMixin` from `utilities.dart`).

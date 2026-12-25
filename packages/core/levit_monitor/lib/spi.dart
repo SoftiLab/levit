@@ -38,6 +38,7 @@ export 'src/monitor_library.dart'
         LevitLogEvent,
         LevitMonitorEvent,
         LevitMonitorMiddleware,
+        LevitMonitorTransportSpi,
         LevitReactiveBatchEvent,
         LevitReactiveChangeEvent,
         LevitReactiveDisposeEvent,

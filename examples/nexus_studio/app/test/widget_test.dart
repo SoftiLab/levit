@@ -215,9 +215,12 @@ void main() {
     await tester.tap(find.text('Login as Editor'));
     await tester.pump();
 
+    await tester.tap(find.byIcon(Icons.crop_square));
+    await tester.pump();
+
     await tester.tap(find.text('CHAOS MODE'));
     await tester.pump();
-    // Logic executed
+    expect(find.byType(app.NodeWidget), findsOneWidget);
   });
 
   testWidgets('Undo/Redo via UI', (WidgetTester tester) async {
@@ -235,20 +238,21 @@ void main() {
     await tester.tap(find.byIcon(Icons.crop_square));
     await tester.pump();
 
-    // Create history
     final nodeWidget = find.byType(app.NodeWidget).first;
+    final initialTopLeft = tester.getTopLeft(nodeWidget);
     await tester.tap(nodeWidget);
     await tester.pump();
     await tester.drag(nodeWidget, const Offset(50, 0));
     await tester.pump();
+    expect(tester.getTopLeft(nodeWidget), isNot(initialTopLeft));
 
-    // Undo
     await tester.tap(find.byIcon(Icons.undo));
     await tester.pump();
+    expect(tester.getTopLeft(nodeWidget), initialTopLeft);
 
-    // Redo
     await tester.tap(find.byIcon(Icons.redo));
     await tester.pump();
+    expect(tester.getTopLeft(nodeWidget), isNot(initialTopLeft));
   });
 
   test('GridPainter does not repaint', () {

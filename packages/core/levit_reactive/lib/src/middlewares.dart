@@ -285,11 +285,10 @@ abstract class LevitReactiveMiddleware {
     if (existingStillTokenized) {
       if (!alreadyRegistered) _middlewares.add(middleware);
     } else if (alreadyRegistered) {
-      if (index >= 0) _middlewares.removeAt(index);
-    } else if (index >= 0) {
-      _middlewares[index] = middleware;
+      _middlewares.removeAt(index);
     } else {
-      _middlewares.add(middleware);
+      assert(index >= 0);
+      _middlewares[index] = middleware;
     }
     _updateFlags();
     return middleware;

@@ -11,7 +11,7 @@ Welcome to Levit! This directory is the single source of truth for **both human 
 | SDK/FVM/Melos setup, CI & local checks, test naming rules, reports, and release checklist | [Development & Testing](DEVELOPMENT_AND_TESTING.md) |
 | DartDoc contracts, `{@category ...}`, SPI/kit boundaries, change-propagation matrix, and doc checks | [Documentation Standards](DOCUMENTATION_STANDARDS.md) |
 | Runnable reference applications | [`examples/`](../../examples) |
-| User-facing onboarding, recipes, migration, stability, and SDK compatibility | [`docs/using/`](../using/ONBOARDING.md) |
+| User-facing onboarding, AI workflow, recipes, incremental adoption, stability, and SDK compatibility | [`docs/using/`](../using/ONBOARDING.md) |
 
 > **AI coding agents:** Start with [AGENTS.md](../../AGENTS.md) and [Quick Reference](QUICK_REFERENCE.md). Open [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md), [Development & Testing](DEVELOPMENT_AND_TESTING.md), or [Documentation Standards](DOCUMENTATION_STANDARDS.md) as needed for the task.
 

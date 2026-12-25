@@ -12,9 +12,9 @@ import 'package:test/test.dart';
 class _Server {
   _Server(this.process, this.errors, this._output);
 
-  static Future<_Server> start({int port = 0}) async {
+  static Future<_Server> start(String entrypoint, {int port = 0}) async {
     final process = await Process.start(Platform.resolvedExecutable, [
-      'bin/levit_mcp.dart',
+      entrypoint,
       '--port',
       '$port',
       '--token',
@@ -76,10 +76,34 @@ Future<int> _statusOf(int port, String target) async {
 }
 
 void main() {
+  late Directory compiledDir;
+  late String entrypoint;
+
+  setUpAll(() async {
+    compiledDir = await Directory.systemTemp.createTemp('levit-mcp-bin-');
+    entrypoint = '${compiledDir.path}/levit_mcp.dill';
+    final compiled = await Process.run(Platform.resolvedExecutable, [
+      'compile',
+      'kernel',
+      'bin/levit_mcp.dart',
+      '-o',
+      entrypoint,
+    ]);
+    if (compiled.exitCode != 0) {
+      throw StateError(
+        'Failed to compile bin/levit_mcp.dart:\n${compiled.stdout}\n${compiled.stderr}',
+      );
+    }
+  });
+
+  tearDownAll(() async {
+    await compiledDir.delete(recursive: true);
+  });
+
   test(
     'invalid query encodings are refused without ending the process',
     () async {
-      final server = await _Server.start();
+      final server = await _Server.start(entrypoint);
       final port = await server.port;
 
       expect(await _statusOf(port, '/ws?token=%FF'), HttpStatus.badRequest);
@@ -97,7 +121,7 @@ void main() {
   test(
     'closing the input before a client initializes ends the process',
     () async {
-      final server = await _Server.start();
+      final server = await _Server.start(entrypoint);
       await server.port;
       await server.process.stdin.close();
       expect(await server.exitCode, 0);
@@ -107,7 +131,7 @@ void main() {
   test(
     'closing the input ends the process while an app is connected',
     () async {
-      final server = await _Server.start();
+      final server = await _Server.start(entrypoint);
       final port = await server.port;
       await server.initialize();
       final app = LevitWebSocketTransport.connect(
@@ -126,7 +150,7 @@ void main() {
     for (final initialized in [false, true]) {
       test('$signal ends the process and frees its port '
           '(initialized: $initialized)', () async {
-        final server = await _Server.start();
+        final server = await _Server.start(entrypoint);
         final port = await server.port;
         if (initialized) await server.initialize();
 
@@ -141,7 +165,7 @@ void main() {
   test('a port that is in use is explained without a stack trace', () async {
     final occupied = await ServerSocket.bind('127.0.0.1', 0);
     addTearDown(occupied.close);
-    final server = await _Server.start(port: occupied.port);
+    final server = await _Server.start(entrypoint, port: occupied.port);
 
     expect(await server.exitCode, 69);
     final output = StringBuffer();

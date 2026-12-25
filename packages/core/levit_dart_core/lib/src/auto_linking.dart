@@ -1,11 +1,11 @@
 part of 'dart_core_library.dart';
 
 final class _CaptureState {
-  _CaptureState(this.ownerId, [this.localCapture]);
+  _CaptureState(this.ownerId, [this.localCapture, this.releasableCapture]);
   final String? ownerId;
-  // Only a local capture defers to explicit owners. DI registrations keep
-  // their own adoption and rollback rules.
+  // Local captures and store builders defer to explicit `own()` ownership.
   final List<LxReactive>? localCapture;
+  final List<LxReactive>? releasableCapture;
   bool active = true;
 }
 
@@ -28,6 +28,7 @@ class _AutoLinkScope {
     String? ownerId,
     void Function(Future<void> operation)? onSettled,
     List<LxReactive>? localCapture,
+    bool releasable = false,
   }) {
     R core() {
       if (_activeCaptureScopes == 0 && !LxSpi.hasInitMiddlewares) {
@@ -45,7 +46,11 @@ class _AutoLinkScope {
       final captured = localCapture ?? <LxReactive>[];
       final inheritedOwnerId = ownerId ??
           (Zone.current[_captureStateKey] as _CaptureState?)?.ownerId;
-      final state = _CaptureState(inheritedOwnerId, localCapture);
+      final state = _CaptureState(
+        inheritedOwnerId,
+        localCapture,
+        releasable ? captured : null,
+      );
 
       _activeCaptureScopes++;
       try {
@@ -208,22 +213,22 @@ class _AutoLinkMiddleware extends LevitReactiveMiddleware {
 }
 
 void _onReactiveInit(LxReactive reactive) {
-  // Fast exit when neither capture nor owner context is active.
+  // Fast exit when neither capture nor owner context is active and this zone
+  // does not carry a capture state from a previous initialization.
   final context = LxSpi.listenerContext;
   final hasOwnerContext = context != null && context.type == 'Owner';
+  final zone = Zone.current;
+  final captureState = zone[_AutoLinkScope._captureStateKey];
 
-  if (_AutoLinkScope._activeCaptureScopes == 0 && !hasOwnerContext) {
+  if (_AutoLinkScope._activeCaptureScopes == 0 &&
+      !hasOwnerContext &&
+      captureState == null) {
     return;
   }
 
-  final zone = Zone.current;
-  final captureState = _AutoLinkScope._activeCaptureScopes > 0
-      ? zone[_AutoLinkScope._captureStateKey]
-      : null;
-
   if (LxSpi.isConstructingOwned) {
     LxSpi.deferAutoLink(reactive, () => _captureReactiveIfNeeded(reactive));
-  } else if (_AutoLinkScope._activeCaptureScopes > 0) {
+  } else if (_AutoLinkScope._activeCaptureScopes > 0 || captureState != null) {
     _captureReactiveInZone(reactive, zone, captureState);
   }
   _assignReactiveOwnerIfNeeded(
@@ -246,9 +251,10 @@ void _emitAutoLinkDebugWarning(String message) {
 }
 
 void _captureReactiveIfNeeded(LxReactive reactive) {
-  if (_AutoLinkScope._activeCaptureScopes <= 0) return;
   final zone = Zone.current;
-  _captureReactiveInZone(reactive, zone, zone[_AutoLinkScope._captureStateKey]);
+  final captureState = zone[_AutoLinkScope._captureStateKey];
+  if (_AutoLinkScope._activeCaptureScopes <= 0 && captureState == null) return;
+  _captureReactiveInZone(reactive, zone, captureState);
 }
 
 void _captureReactiveInZone(
@@ -335,7 +341,9 @@ class _LiveCaptureList extends ListBase<LxReactive> {
   final List<LxReactive> _inner = [];
   final LevitController _owner;
 
-  _LiveCaptureList(this._owner);
+  _LiveCaptureList(this._owner) {
+    _owner._liveCaptureList = _inner;
+  }
 
   @override
   int get length => _inner.length;
@@ -454,7 +462,7 @@ abstract final class LevitAutoLinkSpi {
     if (_AutoLinkScope._activeCaptureScopes == 0) return false;
     final state =
         Zone.current[_AutoLinkScope._captureStateKey] as _CaptureState?;
-    final captured = state?.localCapture;
+    final captured = state?.localCapture ?? state?.releasableCapture;
     if (captured == null || !state!.active) return false;
     final index = captured.indexWhere((item) => identical(item, resource));
     if (index < 0) return false;

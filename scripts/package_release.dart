@@ -35,7 +35,7 @@ Future<void> main(List<String> args) async {
   if (args case ['push-tags']) {
     final tags = (jsonDecode(Platform.environment['RELEASE_TAGS']!) as List)
         .cast<String>();
-    await _pushTags(tags);
+    await pushTags(tags);
     return;
   }
   if (args.length == 1 && args.first == 'prepare') {
@@ -85,8 +85,18 @@ Future<void> _devtoolsArchive(Package package, String path) async {
   }
 }
 
-Future<String> _output(String executable, List<String> args) async {
-  final result = await Process.run(executable, args);
+Future<String> _output(
+  String executable,
+  List<String> args, {
+  String? workingDirectory,
+  Map<String, String>? environment,
+}) async {
+  final result = await Process.run(
+    executable,
+    args,
+    workingDirectory: workingDirectory,
+    environment: environment,
+  );
   if (result.exitCode != 0) {
     throw ProcessException(
       executable,
@@ -99,8 +109,17 @@ Future<String> _output(String executable, List<String> args) async {
 }
 
 // For annotated tags Git returns both the tag object and its peeled target.
-Future<String?> _remoteTarget(String ref) async {
-  final lines = await _output('git', ['ls-remote', 'origin', ref, '$ref^{}']);
+Future<String?> _remoteTarget(
+  String ref, {
+  String? workingDirectory,
+  Map<String, String>? environment,
+}) async {
+  final lines = await _output(
+    'git',
+    ['ls-remote', 'origin', ref, '$ref^{}'],
+    workingDirectory: workingDirectory,
+    environment: environment,
+  );
   if (lines.isEmpty) return null;
   final refs = {
     for (final line in lines.split('\n'))
@@ -109,12 +128,24 @@ Future<String?> _remoteTarget(String ref) async {
   return refs['$ref^{}'] ?? refs[ref];
 }
 
-Future<void> _pushTags(List<String> tags) async {
-  final packages = {
-    for (final p in await _packages(Directory.current)) _tag(p): p,
-  };
-  final sha = await _output('git', ['rev-parse', 'HEAD']);
-  if (sha != Platform.environment['GITHUB_SHA']) {
+/// Pushes unpublished package release tags and verifies existing tag runs.
+Future<void> pushTags(
+  List<String> tags, {
+  Directory? root,
+  Map<String, String>? environment,
+  StringSink? out,
+}) async {
+  final workspaceRoot = root ?? Directory.current;
+  final env = environment ?? Platform.environment;
+  final output = out ?? stdout;
+  final packages = {for (final p in await _packages(workspaceRoot)) _tag(p): p};
+  final sha = await _output(
+    'git',
+    ['rev-parse', 'HEAD'],
+    workingDirectory: workspaceRoot.path,
+    environment: env,
+  );
+  if (sha != env['GITHUB_SHA']) {
     throw StateError('Checkout $sha differs from the main push SHA.');
   }
   final existing = <Package, String>{};
@@ -126,9 +157,13 @@ Future<void> _pushTags(List<String> tags) async {
         throw StateError('No manifest matches $tag');
       }
       final ref = 'refs/tags/$tag';
-      var target = await _remoteTarget(ref);
+      var target = await _remoteTarget(
+        ref,
+        workingDirectory: workspaceRoot.path,
+        environment: env,
+      );
       if (target == null) {
-        final token = Platform.environment['RELEASE_TAG_TOKEN'];
+        final token = env['RELEASE_TAG_TOKEN'];
         if (token == null || token.isEmpty) {
           throw StateError(
             'Set RELEASE_TAG_TOKEN in the release-tags environment.',
@@ -146,16 +181,21 @@ Future<void> _pushTags(List<String> tags) async {
             'origin',
             '$sha:$ref',
           ],
-          environment: {'GH_TOKEN': token},
+          workingDirectory: workspaceRoot.path,
+          environment: {...env, 'GH_TOKEN': token},
         );
         if (push.exitCode == 0 &&
             !const LineSplitter()
                 .convert(push.stdout as String)
                 .any((line) => line.startsWith('=\t'))) {
-          stdout.writeln('Pushed $tag at $sha.');
+          output.writeln('Pushed $tag at $sha.');
           continue;
         }
-        target = await _remoteTarget(ref);
+        target = await _remoteTarget(
+          ref,
+          workingDirectory: workspaceRoot.path,
+          environment: env,
+        );
         if (target == null) {
           throw StateError('Could not push $ref: ${push.stderr}');
         }
@@ -168,7 +208,14 @@ Future<void> _pushTags(List<String> tags) async {
   // Start all independent releases before waiting for existing runs.
   for (final entry in existing.entries) {
     try {
-      await _checkExistingRelease(entry.key, sha, entry.value);
+      await _checkExistingRelease(
+        entry.key,
+        sha,
+        entry.value,
+        workingDirectory: workspaceRoot.path,
+        environment: env,
+        out: output,
+      );
     } catch (error) {
       failures.add(
         '${_tag(entry.key)}: expected $sha, existing ${entry.value}: $error',
@@ -181,10 +228,13 @@ Future<void> _pushTags(List<String> tags) async {
 Future<void> _checkExistingRelease(
   Package package,
   String sha,
-  String target,
-) async {
+  String target, {
+  String? workingDirectory,
+  required Map<String, String> environment,
+  required StringSink out,
+}) async {
   final tag = _tag(package);
-  final repository = Platform.environment['GITHUB_REPOSITORY']!;
+  final repository = environment['GITHUB_REPOSITORY']!;
   final endpoint =
       'repos/$repository/actions/workflows/release.yml/runs?event=push&head_sha=$target&per_page=100';
   final timer = Stopwatch()..start();
@@ -192,13 +242,18 @@ Future<void> _checkExistingRelease(
   Object? lastApiError;
   while (true) {
     if (await _isPublished(package)) {
-      stdout.writeln('$tag at $target is published.');
+      out.writeln('$tag at $target is published.');
       return;
     }
     try {
       final pages =
           jsonDecode(
-                await _output('gh', ['api', '--paginate', '--slurp', endpoint]),
+                await _output(
+                  'gh',
+                  ['api', '--paginate', '--slurp', endpoint],
+                  workingDirectory: workingDirectory,
+                  environment: environment,
+                ),
               )
               as List;
       lastApiError = null;
@@ -214,7 +269,7 @@ Future<void> _checkExistingRelease(
       if (run != null) {
         url = run['html_url'] as String;
         if (run['status'] != 'completed') {
-          stdout.writeln(
+          out.writeln(
             '$tag at $target already has a ${run['status']} release: $url (main $sha)',
           );
           return;

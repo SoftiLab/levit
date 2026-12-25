@@ -76,6 +76,7 @@ bug.
 ## Related Docs
 
 - [Getting Started](ONBOARDING.md)
+- [AI-Assisted Workflow](AI_WORKFLOW.md)
 - [Advanced Recipes](ADVANCED.md)
-- [Migrating to Levit](MIGRATING.md)
+- [Adopting Levit Incrementally](ADOPTING.md)
 - [SDK Compatibility](SDK_COMPATIBILITY.md)

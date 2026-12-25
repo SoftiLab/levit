@@ -91,9 +91,11 @@ void main() {
       engine = NexusEngine();
     });
 
-    test('controller lifecycle can run', () {
+    test('controller lifecycle initializes and closes cleanly', () async {
       engine.onInit();
-      engine.onClose();
+      expect(engine.nodes, isEmpty);
+      await engine.onClose();
+      expect(engine.isClosed, isTrue);
     });
 
     test('add/remove node', () {

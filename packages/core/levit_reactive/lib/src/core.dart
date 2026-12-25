@@ -730,7 +730,9 @@ class LevitReactiveNotifier {
   }
 
   /// Notifies all listeners of a change.
-  void notify() {
+  void notify() => _notifyCore();
+
+  void _notifyCore() {
     if (_disposed) return;
     if (_LevitReactiveCore._zonedDelivery) {
       // Only this zone's open batch can defer delivery. Forcing unrelated
@@ -746,7 +748,7 @@ class LevitReactiveNotifier {
       // A queued delivery is marked when its batch or propagation starts.
       if (_LevitReactiveCore._fastNotify &&
           hasListener &&
-          _LevitReactiveCore._deliverTriggered(notify)) {
+          _LevitReactiveCore._deliverTriggered(_notifyCore)) {
         return;
       }
     }
@@ -1081,7 +1083,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
   }
 
   void _checkActive() {
-    final shouldBeActive = hasListener;
+    final shouldBeActive = !isDisposed && hasListener;
     if (shouldBeActive && !_isActive) {
       _isActive = true;
       _protectedOnActive();
@@ -1250,6 +1252,9 @@ abstract class LxBase<T> extends LevitReactiveNotifier
 
   @override
   Stream<T> get stream {
+    if (_controller == null && (isDisposed || _closeFuture != null)) {
+      return Stream<T>.empty();
+    }
     _controller ??= StreamController<T>.broadcast(
       onListen: () => _checkActive(),
       onCancel: () => _checkActive(),
@@ -1452,14 +1457,20 @@ abstract class LxBase<T> extends LevitReactiveNotifier
 
   @override
   void addListener(void Function() listener) {
-    super.addListener(listener);
-    _checkActive();
+    try {
+      super.addListener(listener);
+    } finally {
+      _checkActive();
+    }
   }
 
   @override
   void removeListener(void Function() listener) {
-    super.removeListener(listener);
-    _checkActive();
+    try {
+      super.removeListener(listener);
+    } finally {
+      _checkActive();
+    }
   }
 
   @override

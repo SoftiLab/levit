@@ -59,8 +59,9 @@ with `dart run scripts/check_test_names.dart`. See
    unresolved-import source-only analysis (`scripts/check_source_lints.dart` and
    CodeFactor) and are enforced instead by `scripts/check_docs.dart`.
 6. Follow the [Change-Propagation Matrix](./docs/contributing/DOCUMENTATION_STANDARDS.md#change-propagation-matrix)
+   and [Positioning, Style & Anti-Accretion Rules](./docs/contributing/DOCUMENTATION_STANDARDS.md#positioning-style--anti-accretion-rules)
    so package READMEs, runnable examples, `docs/using/`, `skills/levit/`, and
-   `docs/contributing/` stay in sync with API and tooling changes.
+   `docs/contributing/` stay readable, strength-led, and free of release-note accretion.
 
 ## Repo checks
 

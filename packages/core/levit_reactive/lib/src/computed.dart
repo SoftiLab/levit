@@ -84,7 +84,6 @@ class LxComputed<T> extends _ComputedBase<T> {
   // The inputs in [_orderedDependencies] can't prove that the last result is
   // still valid: it failed, was refreshed explicitly, or was not recorded.
   bool _mustRun = false;
-  bool _isRefreshing = false;
 
   // Reports [refresh] to observers that receive the sources instead of this
   // value, and so could not see it otherwise.
@@ -570,18 +569,32 @@ class LxComputed<T> extends _ComputedBase<T> {
 
     // Static dependency mode skips graph tracking after first successful capture.
     if (_staticDeps && _hasStaticGraph) {
+      final previousProxy = _LevitReactiveCore.proxy;
+      _LevitReactiveCore.proxy = null;
       T resultValue;
       try {
         _isComputing = true;
-        resultValue = _compute();
+        resultValue = _LevitReactiveCore._asyncTrackerDepth > 0
+            ? _ZoneFrame.run(
+                {_LevitReactiveCore.asyncComputedTrackerZoneKey: null},
+                _compute,
+              )
+            : _compute();
       } catch (_) {
+        if (_orderedDependencies case final deps?) {
+          _inheritSensitivity(deps);
+        }
         _recordFailure();
         rethrow;
       } finally {
         _failedInput = null;
+        _LevitReactiveCore.proxy = previousProxy;
         _isComputing = false;
       }
 
+      if (_orderedDependencies case final deps?) {
+        _inheritSensitivity(deps);
+      }
       _publishResult(resultValue, _LevitReactiveCore._clock);
       return;
     }
@@ -671,6 +684,7 @@ class LxComputed<T> extends _ComputedBase<T> {
   }
 
   void _connectAfterFailure(_DependencyTracker tracker) {
+    _inheritTrackedSensitivity(tracker, _orderedDependencies);
     if (!_isActive || _isClosed) {
       // The reader observes what this run read before it failed.
       _recordDependencies(tracker);
@@ -739,7 +753,8 @@ class LxComputed<T> extends _ComputedBase<T> {
         // The same object can have changed in place, so what depends on it
         // has to run again.
         _touch();
-        if (_isRefreshing && notify && _isActive && !announcesRecovery) {
+        if (notify && _isActive && !announcesRecovery) {
+          if (_controller != null) _emitToStream();
           _notifyListenersOnly();
         }
       }
@@ -792,6 +807,9 @@ class LxComputed<T> extends _ComputedBase<T> {
         _verifiedAt < _LevitReactiveCore._sourceClock;
   }
 
+  bool _isVerifying = false;
+  bool _inRefreshPath = false;
+
   static int _nesting = 0;
 
   // An input that just failed hands its error to the value that reads it
@@ -802,7 +820,12 @@ class LxComputed<T> extends _ComputedBase<T> {
 
   void _refreshStale() {
     if (identical(_failedInput, this)) {
-      Error.throwWithStackTrace(_failure, _failureStack);
+      final error = _failure;
+      final stack = _failureStack;
+      _failedInput = null;
+      _failure = const LxCancelledException();
+      _failureStack = StackTrace.empty;
+      Error.throwWithStackTrace(error, stack);
     }
     if (_nesting >= _maxNesting) {
       _refreshDeep();
@@ -842,6 +865,7 @@ class LxComputed<T> extends _ComputedBase<T> {
   static void _pushToPath(LxComputed<Object?> computed) {
     final index = _pathLength;
     if (index == _path.length) _resizePath(index * 2);
+    computed._inRefreshPath = true;
     _path[index] = computed;
     _positions[index] = 0;
     _pathLength = index + 1;
@@ -868,6 +892,7 @@ class LxComputed<T> extends _ComputedBase<T> {
           _pushToPath(stale);
           continue;
         }
+        current._inRefreshPath = false;
         _path[top] = null;
         _pathLength = top;
         if (top == start) {
@@ -888,7 +913,10 @@ class LxComputed<T> extends _ComputedBase<T> {
       }
     } finally {
       // An unexpected error must not leave entries to an outer refresh.
-      _path.fillRange(start, _pathLength, null);
+      for (var i = start; i < _pathLength; i++) {
+        _path[i]?._inRefreshPath = false;
+        _path[i] = null;
+      }
       _pathLength = start;
       // Release storage after an unusually deep graph.
       if (start == 0 && _path.length > _retainedPath) _resizePath(_initialPath);
@@ -903,9 +931,15 @@ class LxComputed<T> extends _ComputedBase<T> {
       // A changed input decides. The next run may not read the others.
       if (i > 0 && !_mustRun && _changedAfter(deps[i - 1], _computedAt)) break;
       final dep = deps[i];
-      if (dep is LxComputed && dep._isStale) {
-        _positions[index] = i + 1;
-        return dep;
+      if (dep is LxComputed) {
+        if (!identical(dep, this) &&
+            (dep._isComputing || dep._isVerifying || dep._inRefreshPath)) {
+          throw StateError('Circular LxComputed dependency detected.');
+        }
+        if (dep._isStale) {
+          _positions[index] = i + 1;
+          return dep;
+        }
       }
     }
     return null;
@@ -965,22 +999,30 @@ class LxComputed<T> extends _ComputedBase<T> {
   bool _hasChangedInput() {
     final deps = _orderedDependencies;
     if (deps == null) return false;
-    for (var i = 0; i < deps.length; i++) {
-      final dep = deps[i];
-      if (dep is LxComputed) {
-        try {
-          dep._ensureFresh();
-        } catch (error, stack) {
-          // Recomputing reads the failing input again and reports its error.
-          _failedInput = dep;
-          _failure = error;
-          _failureStack = stack;
-          return true;
+    _isVerifying = true;
+    try {
+      for (var i = 0; i < deps.length; i++) {
+        final dep = deps[i];
+        if (dep is LxComputed) {
+          if (!identical(dep, this) && (dep._isComputing || dep._isVerifying)) {
+            throw StateError('Circular LxComputed dependency detected.');
+          }
+          try {
+            dep._ensureFresh();
+          } catch (error, stack) {
+            // Recomputing reads the failing input again and reports its error.
+            _failedInput = dep;
+            _failure = error;
+            _failureStack = stack;
+            return true;
+          }
         }
+        if (_changedAfter(dep, _computedAt)) return true;
       }
-      if (_changedAfter(dep, _computedAt)) return true;
+      return false;
+    } finally {
+      _isVerifying = false;
     }
-    return false;
   }
 
   bool _hasNewerInput() {
@@ -1126,12 +1168,7 @@ class LxComputed<T> extends _ComputedBase<T> {
     // Non-reactive inputs changed, so dependents must verify this value again.
     _LevitReactiveCore._sourceClock = ++_LevitReactiveCore._clock;
     if (_isActive && !_isComputing) {
-      _isRefreshing = true;
-      try {
-        _ensureFresh();
-      } finally {
-        _isRefreshing = false;
-      }
+      _ensureFresh();
     }
     _refreshSignal?.notify();
   }
@@ -1351,13 +1388,25 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
     _AsyncLiveTracker? tracker;
 
     if (_staticDeps && _hasStaticGraph) {
-      // Static graph fast path avoids Zone/proxy instrumentation.
+      // Static graph fast path avoids tracking while isolating enclosing observers.
+      final previousProxy = LxSpi.proxy;
+      LxSpi.proxy = null;
       try {
-        future = context._run(_compute);
+        future = _LevitReactiveCore._asyncTrackerDepth > 0
+            ? _ZoneFrame.run({
+                _LevitReactiveCore.asyncComputedTrackerZoneKey: null,
+                LxExecutionContext._zoneKey: context,
+              }, _compute)
+            : context._run(_compute);
       } catch (e, st) {
         syncError = e;
         syncStack = st;
         syncFailed = true;
+      } finally {
+        LxSpi.proxy = previousProxy;
+      }
+      if (_mayInheritSensitivity) {
+        _inheritSensitivity(_subscriptions);
       }
     } else {
       // Dynamic mode (or first static run) records live dependencies.
@@ -1419,6 +1468,9 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
             if (myExecutionId == _executionId &&
                 !_isClosed &&
                 !_workCancelled) {
+              if (_mayInheritSensitivity) {
+                _inheritSensitivity(_subscriptions);
+              }
               _hasProducedResult = true;
               // A result listener may detach synchronously and release this graph.
               _hasStaticGraph = _staticDeps;
@@ -1444,6 +1496,9 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
             if (myExecutionId == _executionId &&
                 !_isClosed &&
                 !_workCancelled) {
+              if (_mayInheritSensitivity) {
+                _inheritSensitivity(_subscriptions);
+              }
               _hasProducedResult = true;
               _hasStaticGraph = _staticDeps;
               _settledExecutionId = myExecutionId;
@@ -1732,18 +1787,8 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
   bool _subscribeTo(LevitReactiveNotifier notifier) {
     if (_isSubscribed(notifier)) return false;
 
-    if (LevitReactiveMiddleware._hasListenerMiddlewares) {
-      LxSpi.runWithContext(
-        LxListenerContext(
-          type: 'LxComputed',
-          id: identityHashCode(this),
-          data: {'name': name, 'runtimeType': runtimeType.toString()},
-        ),
-        () => _observe(notifier),
-      );
-    } else {
-      _observe(notifier);
-    }
+    // Record membership before attaching so a throwing `onListen` or listener
+    // middleware never strands an untracked subscription on teardown.
     if (_multipleDependencies case final deps?) {
       deps.add(notifier);
     } else if (_soleDependency case final first?) {
@@ -1758,6 +1803,19 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
     final candidateDepth = notifier.graphDepth + 1;
     if (candidateDepth > graphDepth) {
       _graphDepth = candidateDepth;
+    }
+
+    if (LevitReactiveMiddleware._hasListenerMiddlewares) {
+      LxSpi.runWithContext(
+        LxListenerContext(
+          type: 'LxComputed',
+          id: identityHashCode(this),
+          data: {'name': name, 'runtimeType': runtimeType.toString()},
+        ),
+        () => _observe(notifier),
+      );
+    } else {
+      _observe(notifier);
     }
 
     return true;

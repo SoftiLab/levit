@@ -1,7 +1,8 @@
 # Upgrading Levit
 
 If your app already uses Levit, follow the sections for each version you cross.
-For a move from Riverpod, Bloc, Cubit or GetX, see [Migrating to Levit](MIGRATING.md).
+For introducing Levit incrementally in an existing app, see
+[Adopting Levit Incrementally](ADOPTING.md).
 
 ## Upgrading to Levit 0.4.0
 
@@ -323,6 +324,9 @@ needs no changes. See the [Dart core changelog](../../packages/core/levit_dart_c
 
 ## Related docs
 
+- [Getting Started](ONBOARDING.md)
+- [AI-Assisted Workflow](AI_WORKFLOW.md)
+- [Adopting Levit Incrementally](ADOPTING.md)
 - [API stability and versioning](STABILITY.md)
 - [SDK compatibility](SDK_COMPATIBILITY.md)
 - [Flutter kit changelog](../../packages/kits/levit_flutter/CHANGELOG.md)

@@ -30,9 +30,15 @@ part of '../kit_library.dart';
 ///
 /// {@category Tasks & Concurrency}
 class LevitTaskEngine
-    implements LevitDisposable, LevitDrainable, LevitExecutionBoundary {
+    implements
+        LevitDisposable,
+        LevitDrainable,
+        LevitDrainAbandonable,
+        LevitExecutionBoundary {
   final Set<Future<void>> _runners = {};
   Future<void>? _disposeFuture;
+  bool _drainAbandoned = false;
+  Completer<void>? _abandonDrain;
   final List<LevitDisposalFailure> _cleanupFailures = [];
 
   int _maxConcurrent;
@@ -1464,34 +1470,107 @@ class LevitTaskEngine
   /// Cancels admitted work and waits until all active runners and cleanup
   /// handlers finish.
   ///
+  /// When [timeout] is provided, waits at most [timeout] before throwing a
+  /// [LevitDisposalException] containing a [TimeoutException] alongside any
+  /// recorded cleanup failures. Throws an [ArgumentError] if [timeout] is
+  /// negative.
+  ///
   /// Throws a [StateError] if called from inside tracked work on this engine,
   /// and throws a [LevitDisposalException] if cleanup handlers fail.
   @override
-  Future<void> drain() async {
+  Future<void> drain({Duration? timeout}) async {
     assertCanDispose();
+    if (timeout != null && timeout < Duration.zero) {
+      throw ArgumentError.value(timeout, 'timeout', 'Must not be negative');
+    }
     requestCancel();
-    final admitted = _runners.toList();
-    await rootGroup.done;
-    // Include runners present at admission and any started by group bodies
-    // before the root sealed. A completed root cannot admit more runners.
-    await Future.wait({...admitted, ..._runners});
+    Future<void> waitAll() async {
+      final admitted = _runners.toList();
+      await rootGroup.done;
+      // Include runners present at admission and any started by group bodies
+      // before the root sealed. A completed root cannot admit more runners.
+      await Future.wait({...admitted, ..._runners});
+    }
+
+    if (timeout == null) {
+      await waitAll();
+    } else {
+      final waiting = waitAll();
+      final timedOut = Completer<void>();
+      final timer = Timer(timeout, () {
+        if (!timedOut.isCompleted) timedOut.complete();
+      });
+      var finished = false;
+      try {
+        await Future.any<void>([
+          waiting.then((_) => finished = true),
+          timedOut.future,
+        ]);
+      } finally {
+        timer.cancel();
+      }
+      if (!finished) {
+        unawaited(waiting.catchError((Object _, StackTrace __) {}));
+        throw LevitDisposalException.aggregate([
+          ..._cleanupFailures,
+          LevitDisposalFailure(
+            resource: this,
+            error: TimeoutException(
+              'LevitTaskEngine did not finish draining within $timeout.',
+              timeout,
+            ),
+            stackTrace: StackTrace.current,
+          ),
+        ]);
+      }
+    }
     if (_cleanupFailures.isNotEmpty) {
       throw LevitDisposalException.aggregate(_cleanupFailures);
     }
   }
 
+  @override
+  void markDrainAbandoned() {
+    _drainAbandoned = true;
+    final abandon = _abandonDrain;
+    if (abandon != null && !abandon.isCompleted) {
+      abandon.complete();
+    }
+  }
+
   /// Stops admissions, cancels work, and waits for execution cleanup.
   ///
-  /// Cancellation is cooperative: an uncooperative task delays completion.
+  /// Cancellation is cooperative: an uncooperative task delays completion
+  /// unless [timeout] is provided. When [timeout] elapses, pending queues are
+  /// still cleared and [taskTree] is still closed before throwing a
+  /// [LevitDisposalException] containing a [TimeoutException]. Throws an
+  /// [ArgumentError] if [timeout] is negative.
+  ///
   /// A task must not await disposal of its own engine or controller.
   /// Safe to call multiple times; subsequent calls return the same [Future].
   @override
-  Future<void> dispose() {
+  Future<void> dispose({Duration? timeout}) {
     assertCanDispose();
+    if (timeout != null && timeout < Duration.zero) {
+      throw ArgumentError.value(timeout, 'timeout', 'Must not be negative');
+    }
     requestCancel();
     return _disposeFuture ??= () async {
       try {
-        await drain();
+        if (!_drainAbandoned) {
+          final abandon = _abandonDrain ??= Completer<void>();
+          final draining = drain(timeout: timeout);
+          var drained = false;
+          await Future.any<void>([
+            draining.then((_) => drained = true),
+            abandon.future,
+          ]);
+          if (!drained) {
+            // Swallow late errors from an abandoned drain once scope teardown
+            // has already timed out and moved on to sibling cleanup.
+            unawaited(draining.catchError((Object _, StackTrace __) {}));
+          }
+        }
       } finally {
         _highPriorityQueue.clear();
         _normalPriorityQueue.clear();

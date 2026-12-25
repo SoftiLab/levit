@@ -559,36 +559,43 @@ class _LWatchElement extends ComponentElement
     var count = 0;
 
     // Subscribe new dependencies and keep existing ones.
-    for (var i = 0; i < nextNotifiers.length; i++) {
-      final n = nextNotifiers[i];
-      if (scratch == null
-          ? _isAmongFirst(nextNotifiers, count, n)
-          : !scratch.add(n)) {
-        continue;
-      }
-      nextNotifiers[count++] = n;
-      if (targetNots.add(n)) {
-        _addNotifierListener(n);
-      }
-    }
-
-    // Unsubscribe dependencies no longer observed by the builder.
-    if (targetNots.length != count) {
-      targetNots.removeWhere((notifier) {
+    try {
+      for (var i = 0; i < nextNotifiers.length; i++) {
+        final n = nextNotifiers[i];
         if (scratch == null
-            ? _isAmongFirst(nextNotifiers, count, notifier)
-            : scratch.contains(notifier)) {
-          return false;
+            ? _isAmongFirst(nextNotifiers, count, n)
+            : !scratch.add(n)) {
+          continue;
         }
-        _removeNotifierListener(notifier);
-        return true;
-      });
-    }
+        nextNotifiers[count++] = n;
+        if (targetNots.add(n)) {
+          _addNotifierListener(n);
+        }
+      }
 
-    // Compact the capture in place and keep the old order as scratch space.
-    nextNotifiers.length = count;
-    _newNotifiers = _orderedNotifiers;
-    _orderedNotifiers = nextNotifiers;
+      // Unsubscribe dependencies no longer observed by the builder.
+      if (targetNots.length != count) {
+        targetNots.removeWhere((notifier) {
+          if (scratch == null
+              ? _isAmongFirst(nextNotifiers, count, notifier)
+              : scratch.contains(notifier)) {
+            return false;
+          }
+          _removeNotifierListener(notifier);
+          return true;
+        });
+      }
+
+      // Compact the capture in place and keep the old order as scratch space.
+      nextNotifiers.length = count;
+      _newNotifiers = _orderedNotifiers;
+      _orderedNotifiers = nextNotifiers;
+    } catch (_) {
+      // Keep _orderedNotifiers synchronized with subscribed sources so later
+      // builds or checks never observe a null or stale list.
+      _orderedNotifiers = targetNots.items.toList(growable: false);
+      rethrow;
+    }
   }
 
   static bool _isAmongFirst(

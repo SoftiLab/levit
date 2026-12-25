@@ -283,16 +283,18 @@ void main() {
     expect(engine.nodes.first.color.value, 0xFF00FF00);
   });
 
-  test('processMessage handles presence_update', () {
-    final client = FakeWebSocketChannel();
-    server.handleConnection(client, null);
+  test('processMessage broadcasts presence_update to peers', () {
+    final sender = FakeWebSocketChannel();
+    final peer = FakeWebSocketChannel();
+    server.handleConnection(sender, null);
+    server.handleConnection(peer, null);
 
     final msg = jsonEncode({
       'type': 'presence_update',
       'cursor': {'x': 10.0, 'y': 10.0},
     });
-    // Just ensure no crash, presence is ephemeral on server (just broadcast)
-    server.processMessage(client, msg);
+    server.processMessage(sender, msg);
+    expect(peer.sentMessages, emitsThrough(contains('presence_update')));
   });
 
   test('processMessage handles invalid json gracefully', () {

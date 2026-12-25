@@ -81,6 +81,21 @@ abstract interface class LevitExecutionBoundary {
   void assertCanDispose();
 }
 
+/// Advanced SPI contract for drainable owners whose timed-out
+/// [LevitDrainable.drain] may be abandoned by [LevitScope] during teardown
+/// (`package:levit_scope/spi.dart`).
+///
+/// Intended for framework and runtime owners rather than application code.
+///
+/// {@category SPI}
+abstract interface class LevitDrainAbandonable {
+  /// Marks a timed-out [LevitDrainable.drain] as abandoned by the owning scope
+  /// so subsequent [LevitScopeDisposable.onClose] or [LevitDisposable.dispose]
+  /// can still release remaining sibling resources without re-awaiting the
+  /// stalled drain.
+  void markDrainAbandoned();
+}
+
 /// Advanced SPI contract for owned asynchronous work that must settle before
 /// dependencies are released (`package:levit_scope/spi.dart`).
 ///
@@ -629,7 +644,14 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
 
     info._setInstantiated(created);
 
-    _registerBinding(key, keyString, info, 'put', tag: tag);
+    try {
+      _registerBinding(key, keyString, info, 'put', tag: tag);
+    } catch (_) {
+      info._clearInstantiated();
+      _removeCanonicalBinding(key, retiring: false);
+      if (created != null) _cleanupAbortedInstance(created);
+      rethrow;
+    }
     if (_activeConstructions > 0) _recordUse(key);
 
     _initializeSingleton(created, key, keyString, info);
@@ -672,7 +694,7 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
   /// - Throws [StateError] if the scope is closing/disposed, the key is an
   ///   alias, retiring, has active factory work/init failures or pending async
   ///   init, is an uninstantiated `permanent: true` registration, or
-  ///   `isFactory: true` targets an instantiated registration.
+  ///   `isFactory: true` targets an instantiated or aliased registration.
   ///
   /// {@macro levit_scope.permanent_warning}
   /// {@endtemplate}
@@ -700,6 +722,12 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
         'LevitScope($name): "$keyString" is already registered as an alias.',
       );
     }
+    if (isFactory && (_aliasesByCanonical?[key]?.isNotEmpty ?? false)) {
+      throw StateError(
+        'LevitScope($name): Cannot replace aliased registration "$keyString" '
+        'with a factory. Delete its aliases or await delete<$S> first.',
+      );
+    }
     if (!isFactory && existing != null && existing.isInstantiated) {
       return;
     }
@@ -711,7 +739,8 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
       );
     }
     if (existing != null) {
-      _notifyDelete(keyString, existing, 'replace');
+      final failures = _notifyDelete(keyString, existing, 'replace');
+      if (failures != null) throw LevitDisposalException.aggregate(failures);
     }
 
     final info = LevitDependency<S>(
@@ -782,6 +811,12 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
         'LevitScope($name): "$keyString" is already registered as an alias.',
       );
     }
+    if (isFactory && (_aliasesByCanonical?[key]?.isNotEmpty ?? false)) {
+      throw StateError(
+        'LevitScope($name): Cannot replace aliased registration "$keyString" '
+        'with a factory. Delete its aliases or await delete<$S> first.',
+      );
+    }
     if (!isFactory && existing != null && existing.isInstantiated) {
       return () => findAsync<S>(tag: tag);
     }
@@ -793,7 +828,8 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
       );
     }
     if (existing != null) {
-      _notifyDelete(keyString, existing, 'replace');
+      final failures = _notifyDelete(keyString, existing, 'replace');
+      if (failures != null) throw LevitDisposalException.aggregate(failures);
     }
 
     final info = LevitDependency<S>(
@@ -907,7 +943,8 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
         final cached = scope._instanceCache[S];
         if (cached != null) {
           if (_activeConstructions > 0) {
-            scope._recordUse(_LevitScopeKey.of<S>());
+            final key = _LevitScopeKey.of<S>();
+            scope._recordUse(scope._aliasStorage?[key] ?? key);
           }
           return cached;
         }
@@ -942,7 +979,10 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
               aliasKey: aliasKey,
               canonicalKey: canonicalKey,
             );
-            if (result != null) scope._instanceCache[S] = result;
+            if (result != null &&
+                !(scope._registry[canonicalKey]?.isFactory ?? false)) {
+              scope._instanceCache[S] = result;
+            }
             return result;
           }
         }
@@ -1102,11 +1142,11 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
   /// waiting, without rethrowing initialization errors.
   ///
   /// Ongoing services are not stopped. Await [dispose] to observe cleanup
-  /// failures. During a failed factory result's drain or close, calling
-  /// this on the registering scope returns a future that fails with
+  /// failures. Calling this on a scope from inside its own active
+  /// initialization or failed factory rollback returns a future that fails with
   /// [StateError] because the caller is part of the work being awaited.
   Future<void> waitForInitialization() async {
-    _assertOutsideInitialization(rollbackOnly: true);
+    _assertOutsideInitialization();
     while (true) {
       final pending = <Future<void>>[
         ..._pendingInitializations,
@@ -1488,7 +1528,15 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     if (info.isFactory && info.builder != null) {
       final instance = _createInstance<S>(info.builder!, keyString, info);
       _initializeFactoryInstance(instance, keyString, info);
-      _notifyResolve(keyString, info, 'find');
+      try {
+        _notifyResolve(keyString, info, 'find');
+      } catch (_) {
+        if (instance != null &&
+            (info._factoryStorage?.remove(instance) ?? false)) {
+          _rollbackFactoryInstance(info, keyString, instance);
+        }
+        rethrow;
+      }
       return instance;
     }
 
@@ -1773,13 +1821,15 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
   /// walking ancestor scopes if the factory is registered in a parent.
   ///
   /// Returns `false` when [instance] is not owned by the resolved factory or is
-  /// already being released. Waits for admitted registration initialization,
-  /// then cancels, drains, and closes the instance.
+  /// already being released. Waits for admitted registration initialization
+  /// (bounded by [drainTimeout]), then cancels, drains, and closes the
+  /// instance.
   ///
   /// Throws [StateError] if this scope is closing/disposed or called from
-  /// inside work that would await its own disposal. Failures are reported via
-  /// [LevitDisposalException] and also retained for registration/scope
-  /// disposal.
+  /// inside work that would await its own disposal. Failures from releasing
+  /// [instance] (including a wait timeout) are reported via
+  /// [LevitDisposalException] and retained for registration/scope disposal
+  /// without replaying unrelated sibling initialization failures.
   Future<bool> releaseFactoryInstance<S>(S instance, {Object? tag}) async {
     _ensureUsable();
     final info = _registry[_getKey<S>(tag)];
@@ -1803,15 +1853,25 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     info._factoryReleases.add(finished.future);
     _notifyScopeProgress();
     try {
+      final released = LevitDependency(instance: instance);
       while (true) {
         final initializing = info._pendingFactories
             .where((work) => !info._factoryReleases.contains(work))
             .toList();
         if (initializing.isEmpty) break;
-        await Future.wait(initializing);
+        try {
+          await _bounded(Future.wait(initializing), info);
+        } on TimeoutException catch (error, stackTrace) {
+          released._mutableInitializationFailures.add(
+            LevitDisposalFailure(
+              resource: info,
+              error: error,
+              stackTrace: stackTrace,
+            ),
+          );
+          break;
+        }
       }
-      final released = LevitDependency(instance: instance)
-        .._mutableInitializationFailures.addAll(info._initializationFailures);
       await _disposeRegistrations([
         released,
       ], includeScopeInitialization: false);
@@ -1911,14 +1971,12 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     if (resource != null) LsSpi._checkResource?.call(resource);
   }
 
-  void _assertOutsideInitialization({bool rollbackOnly = false}) {
+  void _assertOutsideInitialization() {
     for (var execution =
             Zone.current[_initializationZone] as _ScopeInitialization?;
         execution != null;
         execution = execution.parent) {
-      if (execution.active &&
-          identical(execution.scope, this) &&
-          (!rollbackOnly || execution.isRollback)) {
+      if (execution.active && identical(execution.scope, this)) {
         throw StateError(
           'Initialization or rollback cannot wait for its own scope to finish.',
         );
@@ -2289,6 +2347,17 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
       for (final resource in work) {
         try {
           await _bounded(resource.drain(), resource);
+        } on TimeoutException catch (error, stackTrace) {
+          if (resource is LevitDrainAbandonable) {
+            (resource as LevitDrainAbandonable).markDrainAbandoned();
+          }
+          failures.add(
+            LevitDisposalFailure(
+              resource: resource,
+              error: error,
+              stackTrace: stackTrace,
+            ),
+          );
         } catch (error, stackTrace) {
           failures.add(
             LevitDisposalFailure(
@@ -2344,7 +2413,10 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
       ]) {
         if (instance == null || !seen.add(instance)) continue;
         try {
-          final cleanup = _disposeInstance(instance);
+          final cleanup = _guardInitialization<FutureOr<void>>(
+            () => _disposeInstance(instance),
+            registration: info,
+          );
           if (cleanup is Future<void>) await _bounded(cleanup, instance);
         } catch (error, stackTrace) {
           failures.add(
@@ -2516,11 +2588,10 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     if (existingStillTokenized) {
       if (!alreadyRegistered) _middlewares.add(middleware);
     } else if (alreadyRegistered) {
-      if (index >= 0) _middlewares.removeAt(index);
-    } else if (index >= 0) {
-      _middlewares[index] = middleware;
+      _middlewares.removeAt(index);
     } else {
-      _middlewares.add(middleware);
+      assert(index >= 0);
+      _middlewares[index] = middleware;
     }
     _refreshProgressObservers();
   }
