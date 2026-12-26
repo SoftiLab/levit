@@ -28,10 +28,10 @@ skills/levit/        portable Agent Skill
 
 - [`examples/field_desk`](../../examples/field_desk) — offline-first macOS & Web app (Sembast persistence, isolate photo queue, DevTools/MCP walkthrough)
 - [`examples/task_board`](../../examples/task_board) — controllers, reactive collections, cancellable save/upload workflows
-- [`examples/route_scopes`](../../examples/route_scopes) — `LRouteScope`, `LAsyncRouteScope`, `LScope.put`
+- [`examples/route_scopes`](../../examples/route_scopes) — `LRouteScope`, `LRouteScope.async`, `LScope.put`
 - [`examples/scope_playground`](../../examples/scope_playground) — scope boundaries, DI exploration, serialized session replacement, [late responses across visits](../../examples/scope_playground/lib/session_requests.dart)
-- [`examples/async_catalog`](../../examples/async_catalog) — keyed queries (`lxAsyncMap`), pagination, optimistic updates, `LAsyncView`
-- [`examples/pocket_player`](../../examples/pocket_player) — `LevitStateMixin` in ordinary `State`s (tickers, keep-alive, `didUpdateWidget`, `LxWorker` driving an `AnimationController`), `LStateBuilder` for local UI state
+- [`examples/async_catalog`](../../examples/async_catalog) — keyed queries (`lxAsyncMap`), pagination, optimistic updates, `LView.async`
+- [`examples/pocket_player`](../../examples/pocket_player) — `LevitStateMixin` in ordinary `State`s (tickers, keep-alive, `didUpdateWidget`, `LxWorker` driving an `AnimationController`), `LLocalState` for local UI state
 - [`examples/nexus_studio`](../../examples/nexus_studio) — full multi-package app (Flutter client + Dart server + shared pure-Dart domain)
 
 ---
@@ -51,10 +51,10 @@ levit_dart_core  ->  levit_scope + levit_reactive
 
 - **Flutter:** `package:levit_flutter/levit_flutter.dart`
 - **Pure Dart:** `package:levit/levit.dart` (recommended app-level kit; re-exports `package:levit_dart/levit_dart.dart`)
-- Each default kit includes `LevitTasksMixin`, `LevitReactiveTasksMixin`, `LevitRetryPolicy`, and task outcome/cancellation/exception types. Add sibling entry points from the same package as needed:
-  - `utilities.dart` — keyed async maps (`lxAsyncMap`, `LevitAsyncMap`), managed loops (`LevitLoopMixin`, `LevitLoopEngine`, plus `LevitLoopLifecycleMixin` in Flutter), timers, and countdowns.
+- Each default kit includes `LevitTasksMixin`, `LevitRetryPolicy`, and task outcome/cancellation/exception types. Add sibling entry points from the same package as needed:
+  - `utilities.dart` — keyed async maps (`lxAsyncMap`, `LxAsyncMap`), managed loops (`LevitLoopMixin`, `LevitLoopEngine`, plus `LevitLoopLifecycleMixin` in Flutter), timers, and countdowns.
   - `tasks.dart` — standalone `LevitTaskEngine`, `LevitTaskGroup`, isolate worker types (`LevitIsolateTaskContext`), caching, `LevitTaskMiddleware`, `LevitTaskTelemetry`, and `LevitTaskTracker`.
-  - `levit_testing.dart` — default kit plus isolated `LevitTestScope` (and `closeScopeLifecycleInTest` in Flutter). Import `utilities.dart` alongside `levit_testing.dart` when testing utility helpers.
+  - `testing.dart` — default kit plus isolated `LevitTestScope` (and `closeScopeLifecycleInTest` in Flutter). Import `utilities.dart` alongside `testing.dart` when testing utility helpers.
 - Kits hide low-level `Lx` and `Ls` facades; use `Levit` (`Levit.currentScope`, `Levit.untracked`, `Levit.batch`, `Levit.batchAsync`, `Levit.isBatching`, `Levit.put`/`find`).
 - Cross-package runtime hooks live in `package:<pkg>/spi.dart` (internal SPI — never import from application code).
 - Lower-level imports (library authors only): `levit_flutter_core`, `levit_dart_core`, `levit_reactive`, `levit_scope`.
@@ -72,7 +72,7 @@ Only report that warning when the current zone has an active capture state.
 
 For `late final` Levit fields on a controller or store, prefer the built-in `lx*` shorthands:
 - `lxComputed(...)`, `lxAsyncComputed(...)`, `lxStream(...)`, `lxFuture(...)`
-- `lxAsyncMap(...)` (from `utilities.dart`; auto-shares `taskEngine` on `LevitTasksMixin` and `LevitReactiveTasksMixin` controllers)
+- `lxAsyncMap(...)` (from `utilities.dart`; auto-shares `taskEngine` on `LevitTasksMixin` controllers)
 - `lxValueListenable(...)` (Flutter)
 
 Reserve `own(...)` primarily for:
@@ -93,7 +93,8 @@ Use the `Levit` facade for application-level dependency registration and lookup.
 - `Levit.put(() => ...)` — eagerly creates and registers (builder runs immediately).
 - `Levit.lazyPut(() => ...)` — creates on first resolve.
 - `Levit.lazyPutAsync(() async => ...)` — async lazy dependency; resolve with `findAsync`.
-- `Levit.bindExisting<Port, Implementation>()` — local non-owning alias to an existing singleton registration.
+- `Levit.putFactory(() => ...)` / `Levit.putFactoryAsync(() async => ...)` — creates a fresh instance on every lookup.
+- `Levit.alias<Port, Implementation>()` — local non-owning alias to an existing singleton registration.
 - `Levit.find<T>()` / `Levit.findOrNull<T>()` — synchronous lookup from the active scope.
 - `Levit.findAsync<T>()` / `Levit.findOrNullAsync<T>()` — asynchronous resolution.
 - `Levit.isRegistered<T>()` / `Levit.isInstantiated<T>()` — registration probes.
@@ -104,7 +105,7 @@ Key contracts:
 - Always register via builders (no preconstructed instance or future registration).
 - Child scopes created via `createScope('name')` are owned by their parent by default (`ownedByParent: true`) and close before parent dependencies.
 - Use `permanent: true` for dependencies that should survive a *non-forced* `reset()`. `scope.dispose()` always calls `reset(force: true)`, so permanents do not leak across disposed widget scopes or tests.
-- Use `isFactory: true` on `lazyPut` when each resolution should create a fresh instance. The registering scope owns disposable factory results (including async results arriving during removal); `await scope.releaseFactoryInstance(instance)` releases one early.
+- Use `putFactory` / `putFactoryAsync` when each resolution should create a fresh instance. The registering scope owns disposable factory results (including async results arriving during removal); `await scope.releaseFactoryInstance(instance)` releases one early.
 - If a factory's `onInit` or `didAttachToScope` throws synchronously, preserve the lookup error and roll back only the newly admitted instance. Track its cleanup on the registration so removal waits and reports failures. Keep earlier instances available for independent release.
 - During factory rollback, guard drain and close against waiting for the same registration or its scope, including `waitForInitialization()`. Keep synchronous cancellation free to start deletion.
 - On singleton hook failure, evict cached values for the typed key and every alias. Preserve lazy bindings for retry. Remove eager bindings and their aliases before notifying deletion observers.
@@ -135,20 +136,19 @@ context.levit.findStore(counterStore);
 ### Flutter Scope & Context APIs
 
 Prefer Levit widgets over manual scope plumbing:
-- `LScope`, `LAsyncScope` — subtree-owned lifetimes.
+- `LScope`, `LScope.async` — subtree-owned lifetimes.
 - `LScope.put` — create a scope and eagerly register one primary dependency.
-- `LScopedView` — create a child scope and consume a synchronous dependency (for async flows, compose `LScope`/`LAsyncScope` with `LView`/`LAsyncView`).
-- `LRouteScope`, `LAsyncRouteScope` — route identity as the ownership boundary.
+- `LScopedView` — create a child scope and consume a synchronous dependency (for async flows, compose `LScope`/`LScope.async` with `LView`/`LView.async`).
+- `LRouteScope`, `LRouteScope.async` — route identity as the ownership boundary.
 - `LScope.capture` — re-provide the nearest scope to dialogs and overlays (prefer `showLevitDialog` / `showLevitModalBottomSheet` from `levit_flutter`).
 - Omitted `name` / `scopeName` values are auto-generated and unique; set them only for stable diagnostic labels.
 
-Consume dependencies from widget code via `context.levit` (never bare `Levit.find` when an `LScope` is in the tree):
+Consume dependencies from widget code via `context.levit` (lookup-only; never bare `Levit.find` when an `LScope` is in the tree):
 - `context.levit.find<T>()`, `findOrNull`, `findAsync`, `findOrNullAsync`
-- `context.levit.put`, `lazyPut`, `lazyPutAsync`
 - `context.levit.isRegistered`, `isInstantiated`
-- `context.levit.findStore(store)` / `findAsyncStore(store)`
+- `context.levit.findStore(store)` / `findStoreAsync(store)`
 
-Use `LView` / `LAsyncView` when the dependency already exists in the nearest scope. Manipulate scopes directly only for route/overlay bridging, non-widget Dart integration, explicit test scopes, or framework-level work.
+Use `LView` / `LView.async` when the dependency already exists in the nearest scope. Manipulate scopes directly only for route/overlay bridging, non-widget Dart integration, explicit test scopes, or framework-level work.
 
 ---
 
@@ -180,9 +180,9 @@ count.value++;    // write
 - Use `.named('label')` for diagnostics and monitoring; construct sensitive reactives with `LxVar(secret, isSensitive: true)`.
 - Collections: `LxList<T>()`, `LxMap<K, V>()`, `LxSet<T>()` (or `<T>[].lx`, `<K, V>{}.lx`, `<T>{}.lx`). Collections borrow their elements; observe a single address with `LxMap.entry(key)` or `LxList.entry(index)`.
 - Derived state: `LxComputed(() => count() * 2)` and `LxComputed.async(() async => await fetchCount())` (prefer `lxComputed` / `lxAsyncComputed` on controllers and stores). A computed value runs again only if one of its inputs has another result, with or without listeners, and also when it is observed again. It can't notice changes of non-reactive state. Untracked reads while graph-change middleware is attached compute again.
-- `LxStatus<T>` (`LxIdle`, `LxWaiting`, `LxSuccess`, `LxError`) models async state; render with `LStatusBuilder` or `.when(...)` / `.maybeWhen(...)` (check `status.hasLastValue` for nullable `T`).
+- `LxStatus<T>` (`LxIdle`, `LxWaiting`, `LxSuccess`, `LxError`) models async state; render with `LWatch.status` or `.when(...)` / `.maybeWhen(...)` (check `status.hasLastValue` for nullable `T`).
 - `LxAsyncComputed` and `LxWorker` support `LxAsyncConcurrency.latest` (default) and `LxAsyncConcurrency.exhaustLatest` (one running + one coalesced trailing run).
-- Async computed values enter `LxWaiting` on first activation. Use `emitWaitingOnRecompute: true` to repeat that transition while retaining the last value. Through 0.4.x, forward `emitWaitingOnRecompute ?? showWaiting` in overrides to preserve the deprecated alias. See the [0.4.0 compatibility exception](../using/UPGRADING.md#upgrading-to-levit-040).
+- Async computed values enter `LxWaiting` on first activation. Use `emitWaitingOnRecompute: true` to repeat that transition while retaining the last value.
 - `LxStream` defaults to `LxStreamCompletionPolicy.close`; use `retain` to preserve status and rebind via `restartDeferred`.
 - Side effects: prefer `LxWorker` in `onInit()` (auto-linked by default) over raw `.stream.listen` glue. Never declare `late final w = LxWorker(...)`.
 - Batching: use `Levit.batch` or `Levit.batchAsync` for context-local notification coalescing (`batchAsync` does not provide value isolation or transaction rollback).
@@ -193,7 +193,7 @@ count.value++;    // write
   inside the previous one, and nested zones then leak and overflow the stack.
   Do not store a finished execution where a zone value or a future created in
   that zone can reach it.
-- Disposal: reactive `close()` returns `Future<void>`, drains admitted work and subscriptions, and aggregates cleanup failures in `LxCleanupException`. Expose `LxReadable<T>` via `state.asReadable` to observation-only consumers.
+- Disposal: reactive `dispose()` returns `Future<void>`, drains admitted work and subscriptions, and aggregates cleanup failures in `LxCleanupException`. Expose `LxReadable<T>` via `state.asReadable` to observation-only consumers.
 
 ---
 
@@ -247,23 +247,23 @@ return LScopedView<CounterController>.put(
 - Do not rely on `markNeedsBuild` while a widget subscribes in its own build, because Flutter ignores it. `LWatch` runs its builder again instead.
 - Both **page-scoped** (`LScopedView` per route/sheet) and **root-permanent** (`permanent: true` on the root scope, consumed with `LView`) lifetime styles are supported.
 - See the [cold-start GoRouter example](../../examples/route_scopes/lib/academic_deep_link.dart) for an app-owned refresh adapter and destination-scoped lookup.
-- **GoRouter:** Shell route + shell `LScopedView`/`LView` + nested page scopes is supported; `LRouteScope`/`LAsyncRouteScope` bind lifetime to route identity (see [`examples/route_scopes`](../../examples/route_scopes)).
+- **GoRouter:** Shell route + shell `LScopedView`/`LView` + nested page scopes is supported; `LRouteScope`/`LRouteScope.async` bind lifetime to route identity (see [`examples/route_scopes`](../../examples/route_scopes)).
 - **Overlays:** Use `showLevitDialog` / `showLevitModalBottomSheet` (or `LScope.capture`) so dialogs/sheets keep access to page-local scopes.
-- **Scope replacement & testing:** Consuming `LView`/`LAsyncView` have no `.put` constructor and resolve on mount, scope change, or explicit `args` change. Scope replacement on `LScope`/`LAsyncScope` is serialized and coalesces rapid argument changes. It waits for the previous scope for at most `replacementTimeout` and reports, rather than inherits, its cleanup failure. Attach a stable `LevitScopeLifecycleController` to inspect state, call `retry()`, and await terminal cleanup with `close()` (or `closeScopeLifecycleInTest` in `testWidgets` when owned broadcast `StreamSubscription`s close inside `FakeAsync`).
+- **Scope replacement & testing:** Consuming `LView`/`LView.async` have no `.put` constructor and resolve on mount, scope change, or explicit `args` change. Scope replacement on `LScope`/`LScope.async` is serialized and coalesces rapid argument changes. It waits for the previous scope by default and reports cleanup failures. A finite `replacementTimeout` bounds the combined wait for initialization and teardown. The separate `scope.drainTimeout` limits each cleanup step. Attach a stable `LScopeController` to inspect state, call `retry()`, and await terminal cleanup with `dispose()` (or `closeScopeLifecycleInTest` in `testWidgets` when owned broadcast `StreamSubscription`s close inside `FakeAsync`).
 
 ### Widget Guide
 
 | Widget | Use when |
 | :--- | :--- |
 | `LWatch` | Implicit reactive rebuild around a focused subtree (`autoWatch: false` or standalone). Skips the builder while the computed values it reads keep their results |
-| `LBuilder` | Observe one explicit `LxReadable<T>` |
-| `LSelectorBuilder` | Small local derived values in hot UI paths |
-| `LStatusBuilder` | `LxStatus<T>` waiting/error/success rendering |
-| `LStateBuilder` | Local state for one subtree. Unmount closes local allocations and leaves explicitly owned fields with their owners, including lazy fields. |
-| `LView` / `LAsyncView` | Consume an existing sync/async dependency from the nearest scope |
+| `LWatch.value` | Observe one explicit `LxReadable<T>` |
+| `LWatch.select` | Small local derived values in hot UI paths |
+| `LWatch.status` | `LxStatus<T>` waiting/error/success rendering |
+| `LLocalState` | Local state for one subtree. Unmount closes local allocations and leaves explicitly owned fields with their owners, including lazy fields. |
+| `LView` / `LView.async` | Consume an existing sync/async dependency from the nearest scope |
 | `LScopedView` | Create a child scope and own a synchronous dependency (`.put`, `.store`, or subclass + `onConfigureScope`) |
-| `LScope` / `LAsyncScope` | Subtree-owned sync/async lifetimes |
-| `LRouteScope` / `LAsyncRouteScope` | Route-identity ownership boundaries and route visibility |
+| `LScope` / `LScope.async` | Subtree-owned sync/async lifetimes |
+| `LRouteScope` / `LRouteScope.async` | Route-identity ownership boundaries and route visibility |
 | `LScope.capture` | Carry nearest scope into imperative overlays (prefer `showLevitDialog` / `showLevitModalBottomSheet`) |
 
 - **Widget ownership** follows allocation. In a `LevitStateMixin` state, `unowned_levit_resource` checks new resources such as `0.lx` and treats direct field reads such as `widget.controller.count` as borrowed. Observe cleanup futures for errors without blocking unmount.
@@ -302,14 +302,19 @@ Extend `LevitController` for services owning resources via `own()`, and implemen
 
 ## Task, Query, Loop & Timer Utilities (`levit_dart`)
 
+Keep controller task behavior independent of observation. `LevitTaskEngine`
+owns scheduling, cancellation and completion. `_TaskHistory` records execution
+transitions, overlapping runners, eviction and cleanup. `_TaskProjections`
+creates controller-owned observables on demand. Only user-facing reads should
+subscribe a computation to task state. Test changes both with and without
+observers, including a first read during a running task.
+
 Use `levit_dart` utilities (re-exported by `levit` and `levit_flutter`) for controller-owned async work:
-- **Task mixins:**
-  - `LevitTasksMixin` — scheduling, retries, caching, and cancellation without UI-facing reactive task state (`runTask`, `runLatest`, `runLatestOrNull`, `runDrop`, `runQueued`, `runJoin`, `runCoalesceLatest`, `taskEngine.schedule`, `taskGroup.runGroup`).
-  - `LevitReactiveTasksMixin` — adds reactive `tasks`, `isBusy`, `totalProgress`, `hasBlockingTasks`, `cancelTask`, and `cancelAllTasks`.
-- **Structured workflows & shutdown:** Both mixins expose a supervisor-root `taskGroup` and drain in `onBeforeClose` before other owned resources close. `taskGroup.runGroup` defaults to `cancelOnError` and inherits the earliest absolute deadline; only leaf tasks occupy worker slots (default `8` slots, `maxPending: 256`). Cancelled leaves that keep running give up their slot after `cancellationGrace` (1 second; `null` never) when other work waits, and are still drained.
+- **Controller tasks** — `LevitTasksMixin` schedules work with `runTask`, `runLatest`, `runLatestOrNull`, `runDrop`, `runQueued`, `runJoin`, and `runCoalesceLatest`. Use `cancelTask` or `cancelAllTasks` to request cancellation. The controller owns `tasks`, `isBusy`, `totalProgress`, and `hasBlockingTasks` and creates each on first read.
+- **Structured workflows & shutdown:** The mixin exposes a supervisor-root `taskGroup` and drains in `onBeforeClose` before other owned resources close. `taskGroup.runGroup` defaults to `cancelOnError` and inherits the earliest absolute deadline; only leaf tasks occupy worker slots (default `8` slots, `maxPending: 256`). Cancelled leaves retain their slots until exit by default. A finite `cancellationGrace` lets waiting work overlap them. Drain still accounts for all runners.
 - **Retries & conflict policies:** `LevitRetryPolicy(shouldRetry: ..., maxRetries: ...)` provides bounded exponential backoff + jitter (cancellation and deadline errors are never retried). Conflict policies: `reject` (default), `join`, `drop`, `restart`, `enqueue`, `coalesceLatest`.
 - **Isolates:** Use `ctx.offload(worker, input)` inside a running native task (reuses slot and cancellation, supports `progressStart`/`progressEnd`), or `scheduleIsolate` / `submitIsolate` / `runIsolateTask` for single-step isolate jobs. Import `tasks.dart` for `LevitIsolateTaskContext`.
-- **Keyed queries (`utilities.dart`):** Use `lxAsyncMap<K, T>` / `LevitAsyncMap<K, T>`; pass `map.entry(key)` to `LStatusBuilder` and await `fetch(key)` / `refresh(key)`.
+- **Keyed queries (`utilities.dart`):** Use `lxAsyncMap<K, T>` / `LxAsyncMap<K, T>`; pass `map.entry(key)` to `LWatch.status` and await `fetch(key)` / `refresh(key)`.
 - **Timers & loops (`utilities.dart`):** `LevitTimeMixin` provides debounce, throttle, intervals, and elapsed-time `LevitCountdown`s. It stops them in `requestCancel`, before any work drains, so pending callbacks never reach a closing controller and mixin order does not matter. `LevitLoopMixin` / `LevitLoopEngine` manage periodic loops—always await `stopService`, `stopAllServices`, and `dispose`, and keep manual pause (`pauseService`) separate from lifecycle bulk pause (`pauseAllServices`).
 - **Selection state:** Keep selected IDs in a controller-owned `LxSet`; use `assignOne` for single selection.
 - For [debounced search and refresh](../../packages/kits/levit_flutter/example/lib/catalog_sync.dart), invalidate the previous request before the delay. Share one task ID and guard publication with a revision and `!isClosed`.

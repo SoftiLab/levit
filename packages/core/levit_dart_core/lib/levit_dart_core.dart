@@ -10,10 +10,10 @@
 /// * [LevitStore], [LevitAsyncStore], [LevitRef], [LevitOverride], and
 ///   [LevitScopeStoreOverrides]: Portable, per-scope state recipes and typed
 ///   overrides.
-/// * [LxNamingExtension]: Fluent `.named()`, `.ownedBy()`, and `.sensitive()`
-///   diagnostics helpers.
+/// * [LxNamingExtension]: Fluent `.named()` and `.ownedBy()` diagnostics
+///   helpers.
 ///
-/// Isolated test helpers live in `package:levit_dart_core/levit_testing.dart`;
+/// Isolated test helpers live in `package:levit_dart_core/testing.dart`;
 /// cross-package SPI hooks live in `package:levit_dart_core/spi.dart`.
 ///
 /// @docImport 'src/dart_core_library.dart';

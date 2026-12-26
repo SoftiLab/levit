@@ -126,7 +126,7 @@ class TimelineView extends StatelessWidget {
                   prefixIcon: Icons.search,
                 ),
               ),
-              LBuilder<String?>(
+              LWatch.value<String?>(
                 timeline.category,
                 (category) => EventFilter(
                   value: category,

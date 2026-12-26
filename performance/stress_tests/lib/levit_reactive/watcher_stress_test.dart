@@ -13,7 +13,7 @@ void main() {
       final sw = Stopwatch()..start();
       for (var i = 0; i < cycles; i++) {
         final watcher = LxWorker(source, (_) {});
-        watcher.close();
+        watcher.dispose();
       }
       sw.stop();
 
@@ -22,7 +22,7 @@ void main() {
         'Performed $cycles LxWorker create/dispose cycles in ${sw.elapsedMilliseconds}ms (${opsPerMs.toStringAsFixed(0)} ops/ms)',
       );
 
-      source.close();
+      source.dispose();
     });
 
     test('LxWorker Callback Flood - 100k rapid updates', () async {
@@ -46,8 +46,8 @@ void main() {
 
       expect(callbackCount, updates);
 
-      watcher.close();
-      source.close();
+      watcher.dispose();
+      source.dispose();
     });
 
     test('boolean value workers count alternating notifications', () async {
@@ -75,9 +75,9 @@ void main() {
       expect(trueCount, toggles ~/ 2);
       expect(falseCount, toggles ~/ 2);
 
-      trueWatcher.close();
-      falseWatcher.close();
-      flag.close();
+      trueWatcher.dispose();
+      falseWatcher.dispose();
+      flag.dispose();
     });
   });
 }

@@ -60,7 +60,7 @@ Future<void> showWatchDialog(
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            LBuilder<String>(
+            LWatch.value<String>(
               form.operator,
               (op) => DropdownButton<String>(
                 value: op,
@@ -73,7 +73,7 @@ Future<void> showWatchDialog(
                 },
               ),
             ),
-            LBuilder<String?>(
+            LWatch.value<String?>(
               form.errorText,
               (error) => TextField(
                 autofocus: true,

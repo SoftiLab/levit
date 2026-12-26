@@ -186,6 +186,32 @@ class _FailingInitAndAsyncClose extends LevitScopeDisposable {
 }
 
 void main() {
+  test(
+      'a single registration uses its owner and closes once across repeated disposal',
+      () async {
+    final owner = LevitScope.root('owner');
+    final caller = LevitScope.root('caller');
+    final gate = Completer<void>();
+    final events = <String>[];
+    final service = LsSpi.runSyncWithScope(caller, () {
+      final created = owner.put(() {
+        expect(Ls.currentScope, same(owner));
+        return _Resource('service', events, release: gate.future);
+      });
+      expect(Ls.currentScope, same(caller));
+      return created;
+    });
+    expect(owner.find<_Resource>(), same(service));
+    final closing = owner.dispose();
+    expect(owner.dispose(), same(closing));
+    expect(events, ['closing service']);
+    expect(owner.isDisposed, isFalse);
+    gate.complete();
+    await closing;
+    expect(events, ['closing service', 'closed service']);
+    await caller.dispose();
+  });
+
   group('async disposal and alias', () {
     group('awaited scope disposal', () {
       test('disposal diagnostics preserve singular and plural failures', () {
@@ -261,7 +287,7 @@ void main() {
         final scope = LevitScope.root('aliases');
         final service = _Service('same');
         scope.put<_Service>(() => service);
-        scope.bindExisting<_Port, _Service>();
+        scope.alias<_Port, _Service>();
 
         expect(identical(scope.find<_Port>(), scope.find<_Service>()), isTrue);
         expect(scope.registeredCount, 2);
@@ -270,7 +296,7 @@ void main() {
         expect(service.disposeCount, 0);
         expect(scope.isRegistered<_Service>(), isTrue);
 
-        scope.bindExisting<_Port, _Service>();
+        scope.alias<_Port, _Service>();
         expect(await scope.delete<_Service>(), isTrue);
         expect(service.disposeCount, 1);
         expect(scope.isRegistered<_Port>(), isFalse);
@@ -283,7 +309,7 @@ void main() {
           builds++;
           return _Service('async');
         });
-        scope.bindExisting<_Port, _Service>();
+        scope.alias<_Port, _Service>();
 
         expect(() => scope.find<_Port>(), throwsA(isA<StateError>()));
         final port = await scope.findAsync<_Port>();
@@ -299,7 +325,7 @@ void main() {
         final scope = LevitScope.root('tagged_aliases');
         final service = _Service('tagged');
         scope.put<_Service>(() => service, tag: 'source');
-        scope.bindExisting<_Port, _Service>(sourceTag: 'source', tag: 'port');
+        scope.alias<_Port, _Service>(sourceTag: 'source', tag: 'port');
 
         expect(scope.find<_Port>(tag: 'port'), same(service));
         expect(scope.findOrNull<_Port>(tag: 'port'), same(service));
@@ -316,7 +342,7 @@ void main() {
 
         scope.run(() {
           Ls.put<_Service>(() => service);
-          Ls.bindExisting<_Port, _Service>();
+          Ls.alias<_Port, _Service>();
           expect(Ls.find<_Port>(), same(service));
         });
 
@@ -325,19 +351,19 @@ void main() {
 
       test('rejects factory and missing-source aliases', () {
         final scope = LevitScope.root('invalid_aliases');
-        expect(() => scope.bindExisting<_Port, _Service>(), throwsStateError);
+        expect(() => scope.alias<_Port, _Service>(), throwsStateError);
 
-        scope.lazyPut<_Service>(() => _Service('factory'), isFactory: true);
-        expect(() => scope.bindExisting<_Port, _Service>(), throwsStateError);
+        scope.putFactory<_Service>(() => _Service('factory'));
+        expect(() => scope.alias<_Port, _Service>(), throwsStateError);
       });
 
       test('rejects key collisions and alias registration replacement',
           () async {
         final scope = LevitScope.root('alias_collisions');
         scope.put<_Service>(() => _Service('source'));
-        scope.bindExisting<_Port, _Service>();
+        scope.alias<_Port, _Service>();
 
-        expect(() => scope.bindExisting<_Port, _Service>(), throwsStateError);
+        expect(() => scope.alias<_Port, _Service>(), throwsStateError);
         expect(
           () => scope.lazyPut<_Port>(() => _Service('lazy')),
           throwsStateError,
@@ -347,7 +373,7 @@ void main() {
           throwsStateError,
         );
         expect(
-          () => scope.bindExisting<_Service, _Service>(),
+          () => scope.alias<_Service, _Service>(),
           throwsArgumentError,
         );
         expect(
@@ -445,7 +471,7 @@ void main() {
         final scope = LevitScope.root();
         final events = <String>[];
         var index = 0;
-        scope.lazyPut(() => _Resource('${++index}', events), isFactory: true);
+        scope.putFactory(() => _Resource('${++index}', events));
         final first = scope.find<_Resource>();
         scope.find<_Resource>();
         expect(await scope.releaseFactoryInstance(first), isTrue);
@@ -628,13 +654,19 @@ void main() {
           'a late ${isFactory ? 'factory' : 'singleton'} result closes instead '
           'of leaking', () async {
         final gate = Completer<void>();
+        Future<_Closing> build() async {
+          await gate.future;
+          return _Closing('late', closed);
+        }
+
         scope
           ..drainTimeout = limit
-          ..put(() => _Closing('database', closed), tag: 'database')
-          ..lazyPutAsync(() async {
-            await gate.future;
-            return _Closing('late', closed);
-          }, isFactory: isFactory);
+          ..put(() => _Closing('database', closed), tag: 'database');
+        if (isFactory) {
+          scope.putFactoryAsync(build);
+        } else {
+          scope.lazyPutAsync(build);
+        }
         final lookup =
             expectLater(scope.findAsync<_Closing>(), throwsStateError);
 
@@ -731,8 +763,8 @@ void main() {
       });
       scope.lazyPutAsync(() async => _Database(closed), tag: 'main');
       scope.lazyPut(() => _Adapter(closed));
-      scope.bindExisting<_Port3, _Adapter>();
-      scope.lazyPut(() => _Repository(closed), isFactory: true);
+      scope.alias<_Port3, _Adapter>();
+      scope.putFactory(() => _Repository(closed));
       await scope.findAsync<_Controller>();
 
       await scope.dispose();
@@ -1063,7 +1095,7 @@ void main() {
                 (int x, int y) => '${Ls.find<String>()}:${x + y}', 2, 3),
             'A:5',
           );
-          // Crossing into scopeB's zone clears sync scopeA.
+          // A callback in a different scope temporarily clears a sync override.
           late Zone zoneB;
           scopeB.run(() {
             zoneB = Zone.current;
@@ -1075,6 +1107,13 @@ void main() {
                 (int x, int y) => '${Ls.find<String>()}:${x + y}', 4, 5),
             'B:9',
           );
+          LsSpi.runSyncWithScope(scopeA, () {
+            expect(zoneB.runUnary((int _) => Ls.currentScope, 1), same(scopeB));
+            expect(Ls.currentScope, same(scopeA));
+            expect(zoneB.runBinary((int _, int __) => Ls.currentScope, 1, 2),
+                same(scopeB));
+            expect(Ls.currentScope, same(scopeA));
+          });
         });
 
         final closingScope = LevitScope.root('closing_abort');

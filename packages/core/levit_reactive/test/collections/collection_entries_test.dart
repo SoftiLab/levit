@@ -38,7 +38,7 @@ void main() {
         expect(hook.names, everyElement(startsWith('rows[')));
         list[1] = 3;
         expect(hits, [0, 1]);
-        await list.close();
+        await list.dispose();
       },
     );
 
@@ -53,8 +53,8 @@ void main() {
         shallow.refresh();
       });
       expect(delivered, ['shallow', 'deep']);
-      await shallow.close();
-      await deep.close();
+      await shallow.dispose();
+      await deep.dispose();
     });
 
     test(
@@ -74,9 +74,9 @@ void main() {
         source[0] = 7;
         expect(updates, 1);
         expect(source.observedChannelCount, 1);
-        await selected.close();
+        await selected.dispose();
         expect(source.observedChannelCount, 0);
-        await source.close();
+        await source.dispose();
       },
     );
 
@@ -94,13 +94,13 @@ void main() {
           if (identical(value, list)) return;
           final failure = StateError('channel ${value.id}');
           failures.add(failure);
-          closing ??= list.close();
+          closing ??= list.dispose();
           throw failure;
         });
         LevitReactiveMiddleware.add(hook);
         addTearDown(LevitReactiveMiddleware.clear);
         retired.removeListener(listen);
-        expect(identical(closing, list.close()), isTrue);
+        expect(identical(closing, list.dispose()), isTrue);
         await expectLater(
           closing,
           throwsA(
@@ -138,7 +138,7 @@ void main() {
         Lx.batch(() => values.last.refresh());
         expect(delivered, 2);
         for (final value in values) {
-          await value.close();
+          await value.dispose();
         }
       },
     );
@@ -165,8 +165,8 @@ void main() {
           selected.addListener(listen);
           map[1] = 4;
           expect(selected.value, 4);
-          await selected.close();
-          await map.close();
+          await selected.dispose();
+          await map.dispose();
         },
       );
     }
@@ -198,9 +198,9 @@ void main() {
         );
         await Future<void>.delayed(Duration.zero);
         expect(await derived.wait, 4);
-        await derived.close();
-        await order.close();
-        await m.close();
+        await derived.dispose();
+        await order.dispose();
+        await m.dispose();
       },
     );
     test(
@@ -220,7 +220,7 @@ void main() {
         view.removeListener(notify);
         expect(m.observedChannelCount, 0);
         expect(view.id, greaterThanOrEqualTo(0));
-        await m.close();
+        await m.dispose();
         expect(() => view.value, throwsStateError);
         expect(await view.stream.isEmpty, true);
         expect(() => view.addListener(notify), throwsStateError);
@@ -239,7 +239,7 @@ void main() {
         expect(n, 5);
         expect(list.asMap().keys, [0, 1]);
         expect(list.asMap()[-1], isNull);
-        await list.close();
+        await list.dispose();
       },
     );
     test(
@@ -277,9 +277,9 @@ void main() {
         expect(entry.exists, false);
         m[7] = 8;
         expect(entry.value, 8);
-        await member.close();
-        await structure.close();
-        await m.close();
+        await member.dispose();
+        await structure.dispose();
+        await m.dispose();
         expect(entry.isClosed, true);
       },
     );
@@ -287,7 +287,7 @@ void main() {
         () async {
       final backing = <String, int>{};
       final map = LxSpi.wrapStandardMap(backing);
-      addTearDown(map.close);
+      addTearDown(map.dispose);
       final hits = <int?>[];
       final score = map.entry('Score');
       score.addListener(() => hits.add(score.value));
@@ -320,7 +320,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(seen, [3]);
       await sub.cancel();
-      await m.close();
+      await m.dispose();
     });
     test(
       'list views follow positions, including absence, ranges and backed views',
@@ -349,8 +349,8 @@ void main() {
         expect(() => list[-1], throwsRangeError);
         expect(() => list.entry(-1), throwsRangeError);
         expect(() => byIndex[0] = 5, throwsUnsupportedError);
-        await derived.close();
-        await list.close();
+        await derived.dispose();
+        await list.dispose();
       },
     );
 
@@ -382,11 +382,11 @@ void main() {
       expect(runs, prior);
       map[74] = 4;
       expect(result.value, 35);
-      await result.close();
-      await key.close();
+      await result.dispose();
+      await key.dispose();
       await Future<void>.delayed(Duration.zero);
       expect(map.observedChannelCount, 0);
-      await map.close();
+      await map.dispose();
     });
     test(
       'key equality follows replacement backing; update, bind, refresh share publication',
@@ -414,19 +414,19 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         expect([a.value, b.value], [5, 5]);
         await incoming.close();
-        await map.close();
+        await map.dispose();
       },
     );
     test('one-position edits update the row, membership and length', () async {
       final list = List.filled(64, 1).lx;
-      addTearDown(list.close);
+      addTearDown(list.dispose);
       final touched = <int>[];
       for (var i = 0; i < list.length; i++) {
         list.entry(i).addListener(() => touched.add(i));
       }
       final tail = list.entry(63);
       final shape = LxComputed(() => (tail.exists, list.length));
-      addTearDown(shape.close);
+      addTearDown(shape.dispose);
       final shapes = <(bool, int)>[];
       shape.addListener(() => shapes.add(shape.value));
       list.setRange(11, 12, [1]);
@@ -461,11 +461,11 @@ void main() {
         expect(() => fixed.setAll(0, values()), throwsStateError);
         expect(view.value, 4);
         expect(() => fixed.insert(0, 1), throwsUnsupportedError);
-        await fixed.close();
+        await fixed.dispose();
         await done.future;
         expect(events, [4]);
         expect(view.isClosed, true);
-        await list.close();
+        await list.dispose();
       },
     );
   });
@@ -515,8 +515,8 @@ void main() {
           // Removing length and empty listeners retires those channels cleanly.
           len.removeListener(onLen);
           empty.removeListener(onEmpty);
-          await len.close();
-          await empty.close();
+          await len.dispose();
+          await empty.dispose();
 
           expect(list.removeLast(), 'first');
           expect(elem.value, isNull);
@@ -524,9 +524,9 @@ void main() {
 
           elem.removeListener(onElem);
           exists.removeListener(onExists);
-          await elem.close();
-          await exists.close();
-          await list.close();
+          await elem.dispose();
+          await exists.dispose();
+          await list.dispose();
         },
       );
 
@@ -559,14 +559,14 @@ void main() {
           expect(len.value, 2);
           expect(keys.value, ['a', 'b']);
 
-          await map.close();
+          await map.dispose();
           expect(map.observedChannelCount, 0);
 
-          await elem.close();
-          await mem.close();
-          await len.close();
-          await empty.close();
-          await keys.close();
+          await elem.dispose();
+          await mem.dispose();
+          await len.dispose();
+          await empty.dispose();
+          await keys.dispose();
         },
       );
     });
@@ -669,7 +669,7 @@ void main() {
         return items.length;
       });
       expect(count.value, 1);
-      await items.close();
+      await items.dispose();
       try {
         count();
       } on StateError {

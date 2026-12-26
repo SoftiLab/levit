@@ -194,13 +194,13 @@ class LevitDynamicGrid extends _DynamicGridBase {
 
   @override
   Widget build(BuildContext context) {
-    return LBuilder(version, (_) => buildGrid());
+    return LWatch.value(version, (_) => buildGrid());
   }
 
   @override
   Future<void> teardown() async {
     await super.teardown();
-    await version.close();
+    await version.dispose();
   }
 }
 

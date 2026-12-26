@@ -105,7 +105,7 @@ class TaskBoardScreen extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: LSelectorBuilder(
+              child: LWatch.select(
                 () => '${controller.tasks.where((item) => item.done).length}'
                     '/${controller.tasks.length} completed',
                 (summary) => Text(summary),

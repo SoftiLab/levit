@@ -9,6 +9,17 @@ class _Failing extends LevitScopeDisposable {
   void onClose() => throw StateError('cleanup');
 }
 
+class _GatedClose extends LevitScopeDisposable {
+  final gate = Completer<void>();
+  int closes = 0;
+
+  @override
+  Future<void> onClose() {
+    closes++;
+    return gate.future;
+  }
+}
+
 class _Callback extends LevitScopeDisposable {
   _Callback(this.close);
   final void Function() close;
@@ -18,6 +29,7 @@ class _Callback extends LevitScopeDisposable {
 
 class MockObserver extends LevitScopeMiddleware {
   final List<String> events = [];
+  void Function()? onResolve;
 
   @override
   void onDependencyRegister(
@@ -41,6 +53,7 @@ class MockObserver extends LevitScopeMiddleware {
     int? parentScopeId,
   }) {
     events.add('resolve:$source:$scopeName:$key:$scopeId');
+    onResolve?.call();
   }
 
   @override
@@ -150,6 +163,49 @@ void main() {
 
   group('observation contract', () {
     test(
+        'snapshots retain live and retiring registrations until cleanup settles',
+        () async {
+      final scope = LevitScope.root();
+      final resource = scope.put(_GatedClose.new);
+      final before = scope.describe();
+      final removal = scope.delete<_GatedClose>();
+      scope.put(() => 42);
+      final during = scope.describe();
+      expect(
+          during.registrations.map((entry) => entry.isClosing), [false, true]);
+      expect(during.registrations.last.key, before.registrations.single.key);
+      expect(during.registrations.last.ownedInstances, 1);
+      resource.gate.complete();
+      await removal;
+      expect(scope.describe().registrations.single.type, 'int');
+      await scope.dispose();
+      expect(scope.describe().registrations, isEmpty);
+      expect(before.registrations.single.isClosing, isFalse);
+      expect(during.registrations, hasLength(2));
+      expect(resource.closes, 1);
+    });
+
+    test(
+        'single async close stays visible and rejects new work until settlement',
+        () async {
+      final scope = LevitScope.root();
+      final resource = scope.put(_GatedClose.new);
+      final closing = scope.dispose();
+      expect(scope.dispose(), same(closing));
+      expect(scope.isDisposed, isFalse);
+      expect(scope.registeredCount, 0);
+      expect(() => scope.find<_GatedClose>(), throwsStateError);
+      final during = scope.describe();
+      expect(during.registrations.single.isClosing, isTrue);
+      expect(during.registrations.single.ownedInstances, 1);
+      resource.gate.complete();
+      await closing;
+      expect(scope.describe().registrations, isEmpty);
+      expect(resource.closes, 1);
+      expect(during.registrations.single.ownedInstances, 1);
+    });
+
+    test(
       'optional lookup returns only missing registrations as absent',
       () async {
         final parent = LevitScope.root();
@@ -219,6 +275,20 @@ void main() {
     });
 
     group('LevitScopeMiddleware', () {
+      test(
+          'an observer removing an alias during resolution leaves no cached binding',
+          () async {
+        final source = levit.put(RootService.new, tag: 'source');
+        levit.alias<Service, RootService>(sourceTag: 'source');
+        late Future<bool> removed;
+        observer.onResolve = () => removed = levit.delete<Service>();
+        expect(levit.find<Service>(), same(source));
+        expect(await removed, isTrue);
+        expect(levit.isRegisteredLocally<Service>(), isFalse);
+        expect(levit.findOrNull<Service>(), isNull);
+        expect(levit.find<RootService>(tag: 'source'), same(source));
+      });
+
       group('onRegister', () {
         test('is called for put', () {
           levit.put(() => SimpleService('test'));
@@ -237,7 +307,7 @@ void main() {
         });
 
         test('is called for putFactory', () {
-          levit.lazyPut(() => SimpleService('factory'), isFactory: true);
+          levit.putFactory(() => SimpleService('factory'));
           expect(
             observer.events,
             anyElement(startsWith('register:putFactory:root:SimpleService')),
@@ -253,7 +323,7 @@ void main() {
         });
 
         test('is called for putFactoryAsync', () {
-          levit.lazyPutAsync(() async => AsyncService(), isFactory: true);
+          levit.putFactoryAsync(() async => AsyncService());
           expect(
             observer.events,
             anyElement(
@@ -294,7 +364,7 @@ void main() {
         });
 
         test('is called for each factory find', () {
-          levit.lazyPut(() => SimpleService('factory'), isFactory: true);
+          levit.putFactory(() => SimpleService('factory'));
           observer.events.clear();
 
           levit.find<SimpleService>();
@@ -317,7 +387,7 @@ void main() {
         });
 
         test('is called for findAsync on async factory', () async {
-          levit.lazyPutAsync(() async => AsyncService(), isFactory: true);
+          levit.putFactoryAsync(() async => AsyncService());
           observer.events.clear();
 
           await levit.findAsync<AsyncService>();
@@ -626,10 +696,10 @@ void main() {
 
       test('lazyPut with isFactory', () {
         int factoryCount = 0;
-        levit.lazyPut<Service>(() {
+        levit.putFactory<Service>(() {
           factoryCount++;
           return ScopeService();
-        }, isFactory: true);
+        });
 
         final s1 = levit.find<Service>();
         final s2 = levit.find<Service>();
@@ -692,7 +762,7 @@ void main() {
           expect(scope.find<String>(), 'Parent Value'); // Populates cache
 
           // Shadow with create
-          scope.lazyPut<String>(() => 'Child Value', isFactory: true);
+          scope.putFactory<String>(() => 'Child Value');
           expect(scope.find<String>(), 'Child Value');
         },
       );
@@ -714,8 +784,7 @@ void main() {
           levit.put<String>(() => 'Parent Value');
           expect(await scope.findAsync<String>(), 'Parent Value');
 
-          scope.lazyPutAsync<String>(() async => 'Child Value',
-              isFactory: true);
+          scope.putFactoryAsync<String>(() async => 'Child Value');
           expect(await scope.findAsync<String>(), 'Child Value');
         },
       );

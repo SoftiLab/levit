@@ -2,14 +2,14 @@
 
 ## Choosing an Entry Point
 
-- **Default kit (`levit_flutter.dart` / `levit.dart`):** `LevitTasksMixin`, `LevitReactiveTasksMixin`, `LevitTaskConflictPolicy`, `LevitTaskContext`, `LevitRetryPolicy`, `LevitTaskPriority`, and task outcome/exception types.
-- **`utilities.dart`:** `LevitAsyncMap` / `lxAsyncMap`, `LevitLoopMixin` / `LevitLoopEngine` (plus `LevitLoopLifecycleMixin` in Flutter), `LevitTimeMixin` / `LevitCountdown`.
+- **Default kit (`levit_flutter.dart` / `levit.dart`):** `LevitTasksMixin`, `LevitTaskPolicy`, `LevitTaskContext`, `LevitRetryPolicy`, `LevitTaskPriority`, and task outcome/exception types.
+- **`utilities.dart`:** `LxAsyncMap` / `lxAsyncMap`, `LevitLoopMixin` / `LevitLoopEngine` (plus `LevitLoopLifecycleMixin` in Flutter), `LevitTimeMixin` / `LevitCountdown`.
 - **`tasks.dart`:** Standalone `LevitTaskEngine`, `LevitTaskGroup`, `LevitIsolateTaskContext`, caching, `LevitTaskMiddleware`, `LevitTaskTelemetry`, and `LevitTaskTracker`.
 
 ## Controller Task Execution
 
 ```dart
-class SaveController extends LevitController with LevitReactiveTasksMixin {
+class SaveController extends LevitController with LevitTasksMixin {
   Future<void> saveDocument(Document doc) async {
     await runTask<void>(
       (ctx) async {
@@ -17,7 +17,7 @@ class SaveController extends LevitController with LevitReactiveTasksMixin {
         await api.save(doc, onProgress: ctx.reportProgress);
       },
       id: 'save',
-      conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+      conflictPolicy: LevitTaskPolicy.coalesceLatest,
       retryPolicy: LevitRetryPolicy(
         maxRetries: 2,
         shouldRetry: (error, _) => error is NetworkException,
@@ -32,12 +32,12 @@ class SaveController extends LevitController with LevitReactiveTasksMixin {
 - **Coordinate from groups, not leaves:** Submitting another leaf on the same engine from inside a running leaf throws `StateError`. Coordinate siblings inside `taskGroup.runGroup(...)` (defaults to `cancelOnError` and inherits earliest absolute deadline). Task callbacks, reactive listeners, and workers may still submit follow-up work.
 - **Conflict policies:** `reject` (default), `join` (`runJoin`), `drop` (`runDrop` — catch `LevitTaskDroppedException`), `restart` (`runLatest` / `runLatestOrNull`), `enqueue` (`runQueued`), `coalesceLatest` (`runCoalesceLatest`).
 - **Search & refresh:** Share one task ID across search and refresh, advance a revision counter before debouncing, pass `task.cancelled` to the transport, call `task.throwIfCancelled()` after I/O, and publish only while the revision matches and `!isClosed`. See [catalog_sync.dart](../../../packages/kits/levit_flutter/example/lib/catalog_sync.dart) and [examples/async_catalog/lib/feed.dart](../../../examples/async_catalog/lib/feed.dart).
-- **Concurrency & grace:** Controller mixins default to `maxConcurrentTasks = 8` and `maxPending = 256`. Cancelled work that ignores cancellation releases its worker slot after `cancellationGrace` (1s default; set `null` to forbid overlap).
+- **Concurrency & grace** — controller mixins default to eight slots and 256 pending tasks. Cancelled work retains its slot until exit (`cancellationGrace` defaults to `null`). Set `maxConcurrentTasks` to one to serialize side effects. A finite grace period permits overlap when other work waits.
 - **Unhandled failures:** Unobserved `runTask` / `schedule` failures without `onError` or `onTaskError` reach the current `Zone` (cancelled, superseded, and dropped outcomes stay quiet).
 - **Isolate offloading:** Inside a native task, use `await ctx.offload(worker, input, progressStart: ..., progressEnd: ...)` to keep the task's slot, identity, and cancellation (`scheduleIsolate` / `submitIsolate` / `runIsolateTask` are one-step shorthands).
 - **Teardown:** Task mixins drain active runners in `onBeforeClose()` before other owned resources close — always `await super.onBeforeClose()`.
 
-## Keyed Async Loading (`LevitAsyncMap`)
+## Keyed Async Loading (`LxAsyncMap`)
 
 ```dart
 import 'package:levit_flutter/levit_flutter.dart';
@@ -52,7 +52,7 @@ class CatalogController extends LevitController with LevitTasksMixin {
   // Mark private loads sensitive so telemetry tokenizes IDs and redacts data.
   late final grades = lxAsyncMap<String, Grades>(
     (id, ctx) => api.fetchGrades(id, cancelled: ctx.cancelled),
-    metadata: const LevitTaskMetadata(sensitive: true),
+    metadata: const LevitTaskMeta(sensitive: true),
   );
 
   Future<Product> ensureLoaded(String id) => items.fetch(id);
@@ -60,7 +60,7 @@ class CatalogController extends LevitController with LevitTasksMixin {
 }
 
 // In Flutter:
-LStatusBuilder<Product>(
+LWatch.status<Product>(
   controller.items.entry(productId),
   onWaiting: (status) => const CircularProgressIndicator(),
   onError: (status) => Text('${status.error}'),

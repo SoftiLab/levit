@@ -181,7 +181,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: LAsyncView<TestController>(
+          home: LView<TestController>.async(
             resolver: (context) =>
                 context.levit.findAsync<TestController>(tag: 'async'),
             builder: (context, controller) =>
@@ -298,7 +298,7 @@ void main() {
                 }
 
                 if (async) {
-                  final asyncView = LAsyncView.store(
+                  final asyncView = LView.asyncStore(
                     asyncStore,
                     localOnly: localOnly,
                     builder: builder,

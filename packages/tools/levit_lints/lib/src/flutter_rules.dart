@@ -1,13 +1,12 @@
 part of 'rules.dart';
 
-/// Flags a top-level `LWatch` returned directly from an `LView`, `LScopedView`,
-/// or `LAsyncView` that already has `autoWatch` enabled
+/// Flags a top-level `LWatch` returned directly from an `LView` (including
+/// `LView.async`) or `LScopedView` that already has `autoWatch` enabled
 /// (`avoid_redundant_outer_lwatch`).
 ///
-/// When `autoWatch` is `true` (the default), `LView`, `LScopedView`, and
-/// `LAsyncView` already wrap `buildView` / `builder` in an `LWatch`. Returning
-/// another `LWatch` as the root widget duplicates tracking without narrowing
-/// rebuild scope.
+/// When `autoWatch` is `true` (the default), `LView` and `LScopedView` already
+/// wrap `buildView` / `builder` in an `LWatch`. Returning another `LWatch` as
+/// the root widget duplicates tracking without narrowing rebuild scope.
 ///
 /// **Bad:**
 /// ```dart
@@ -320,49 +319,49 @@ class _ScopeCaptureCallVisitor extends RecursiveAstVisitor<void> {
   }
 }
 
-/// Flags an `LBuilder` or `LStatusBuilder` whose source argument creates a
-/// reactive inline (`avoid_inline_reactive_in_builder`).
+/// Flags an `LWatch.value` or `LWatch.status` call whose source argument
+/// creates a reactive inline (`avoid_inline_reactive_in_builder`).
 ///
-/// `LBuilder` and `LStatusBuilder` borrow their source: they never close it.
-/// A reactive created inline in their argument is recreated on every parent
-/// rebuild (resetting its value as the builder switches to the new instance)
-/// and the previous instance is never closed.
+/// `LWatch.value` and `LWatch.status` borrow their source: they never dispose
+/// it. A reactive created inline in their argument is recreated on every parent
+/// rebuild (resetting its value as the widget switches to the new instance) and
+/// the previous instance is never disposed.
 ///
 /// **Bad:**
 /// ```dart
-/// LBuilder(false.lx, (expanded) => Text('$expanded'));
+/// LWatch.value(false.lx, (expanded) => Text('$expanded'));
 /// ```
 ///
 /// **Good:**
 /// ```dart
 /// // Local to this subtree:
-/// LStateBuilder(
+/// LLocalState(
 ///   create: () => false.lx,
 ///   builder: (context, expanded) => Text('${expanded()}'),
 /// );
 ///
 /// // Owned elsewhere:
-/// LBuilder(controller.expanded, (expanded) => Text('$expanded'));
+/// LWatch.value(controller.expanded, (expanded) => Text('$expanded'));
 /// ```
 ///
 /// **Behavior & limits:** Reports when the first positional argument of a
-/// Levit `LBuilder` or `LStatusBuilder` is a constructor call producing an
-/// `LxReactive` (`LxVar(...)`, `LxComputed(...)`) or a Levit extension that
+/// Levit `LWatch.value` or `LWatch.status` call is a constructor call producing
+/// an `LxReactive` (`LxVar(...)`, `LxComputed(...)`) or a Levit extension that
 /// creates one (`.lx`, `.lxVar(...)`), including through `.named(...)` /
-/// `.sensitive()` chains and cascades. Reactives returned by other method
+/// `.ownedBy(...)` chains and cascades. Reactives returned by other method
 /// calls or read from variables and fields are not traced. Suppress with
 /// `// ignore: levit_lints/avoid_inline_reactive_in_builder`.
 ///
 /// {@category Flutter Rules}
 class AvoidInlineReactiveInBuilder extends AnalysisRule {
-  /// Diagnostic code reported when a borrowing builder observes a reactive
+  /// Diagnostic code reported when a borrowing watch helper observes a reactive
   /// created inline in its argument.
   static const LintCode code = LintCode(
     'avoid_inline_reactive_in_builder',
-    'This builder borrows a reactive created inline; it is recreated on '
-        'every parent rebuild and never closed.',
+    'This watch helper borrows a reactive created inline; it is recreated on '
+        'every parent rebuild and never disposed.',
     correctionMessage:
-        'Use LStateBuilder for state local to this subtree, or create the '
+        'Use LLocalState for state local to this subtree, or create the '
         'reactive in an owner (a controller or a State with LevitStateMixin) '
         'and pass that field.',
   );
@@ -372,8 +371,8 @@ class AvoidInlineReactiveInBuilder extends AnalysisRule {
     : super(
         name: code.lowerCaseName,
         description:
-            'Avoid creating the observed reactive inline in LBuilder or '
-            'LStatusBuilder arguments.',
+            'Avoid creating the observed reactive inline in LWatch.value or '
+            'LWatch.status arguments.',
       );
 
   @override
@@ -384,10 +383,7 @@ class AvoidInlineReactiveInBuilder extends AnalysisRule {
     RuleVisitorRegistry registry,
     RuleContext context,
   ) {
-    registry.addInstanceCreationExpression(
-      this,
-      _InlineReactiveInBuilderVisitor(this),
-    );
+    registry.addMethodInvocation(this, _InlineReactiveInBuilderVisitor(this));
   }
 }
 
@@ -397,11 +393,18 @@ class _InlineReactiveInBuilderVisitor extends SimpleAstVisitor<void> {
   _InlineReactiveInBuilderVisitor(this.rule);
 
   @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (!_isLevitFlutterTypeNamed(node.staticType, const {
-      'LBuilder',
-      'LStatusBuilder',
-    })) {
+  void visitMethodInvocation(MethodInvocation node) {
+    if (!const {'value', 'status'}.contains(node.methodName.name)) return;
+    final member = node.methodName.element;
+    final uri = member?.library?.uri;
+    if (member?.enclosingElement?.name != 'LWatch' ||
+        uri == null ||
+        uri.scheme != 'package' ||
+        uri.pathSegments.isEmpty ||
+        !const {
+          'levit_flutter_core',
+          'levit_flutter',
+        }.contains(uri.pathSegments.first)) {
       return;
     }
     final source = _firstPositionalArgument(node.argumentList);
@@ -409,18 +412,6 @@ class _InlineReactiveInBuilderVisitor extends SimpleAstVisitor<void> {
       rule.reportAtNode(source);
     }
   }
-}
-
-bool _isLevitFlutterTypeNamed(DartType? type, Set<String> names) {
-  if (type is! InterfaceType) return false;
-  final uri = type.element.library.uri;
-  return names.contains(type.element.name) &&
-      uri.scheme == 'package' &&
-      uri.pathSegments.isNotEmpty &&
-      const {
-        'levit_flutter_core',
-        'levit_flutter',
-      }.contains(uri.pathSegments.first);
 }
 
 bool _createsReactiveInline(Expression expression) {
@@ -475,11 +466,7 @@ bool _isLevitAutoWatchViewType(DartType? type) {
           'levit_flutter_core',
           'levit_flutter',
         }.contains(uri.pathSegments.first) &&
-        const {
-          'LView',
-          'LScopedView',
-          'LAsyncView',
-        }.contains(candidate.element.name)) {
+        const {'LView', 'LScopedView'}.contains(candidate.element.name)) {
       return true;
     }
   }

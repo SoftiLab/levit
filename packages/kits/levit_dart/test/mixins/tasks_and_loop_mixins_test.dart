@@ -61,8 +61,7 @@ class _TasksWithFailingSuper extends _FailingSuperController
   _TasksWithFailingSuper(super.errorToThrow);
 }
 
-class _ReactiveTasksWithCleanup extends LevitController
-    with LevitReactiveTasksMixin {
+class _ReactiveTasksWithCleanup extends LevitController with LevitTasksMixin {
   @override
   int get maxConcurrentTasks => 1;
 
@@ -107,12 +106,12 @@ Future<void> _nonSendableErrorLoop() async {
   }
 }
 
-class TestTasksController extends LevitController with LevitReactiveTasksMixin {
+class TestTasksController extends LevitController with LevitTasksMixin {
   @override
   int get maxConcurrentTasks => 1; // Limit for testing queue
 }
 
-class CleanupController extends LevitController with LevitReactiveTasksMixin {
+class CleanupController extends LevitController with LevitTasksMixin {
   @override
   Duration? get autoCleanupDelay => const Duration(hours: 24);
 }
@@ -155,7 +154,7 @@ Future<String> _cancellableIsolateTask(
 class TestIsolateTasksController extends LevitController with LevitTasksMixin {}
 
 class TestIsolateReactiveTasksController extends LevitController
-    with LevitReactiveTasksMixin {}
+    with LevitTasksMixin {}
 
 class _VoidCacheProvider extends LevitTaskCacheProvider {
   const _VoidCacheProvider() : super();
@@ -437,7 +436,7 @@ void main() {
   });
 
   group('tasks mixin behavior', () {
-    group('LevitReactiveTasksMixin', () {
+    group('LevitTasksMixin', () {
       late TestTasksController controller;
 
       setUp(() {
@@ -475,7 +474,7 @@ void main() {
           reason: 'Listener should be notified of idle state',
         );
 
-        await watcher.close();
+        await watcher.dispose();
       });
 
       test('started flag reflects if task has begun execution', () async {
@@ -736,7 +735,7 @@ void main() {
       );
 
       test(
-        'LevitReactiveTasksMixin.runIsolateTask executes and returns result',
+        'LevitTasksMixin.runIsolateTask executes and returns result',
         () async {
           await Levit.runInScope<void>(() async {
             final controller = Levit.put(

@@ -446,8 +446,8 @@ void main() {
       expect(socket.frames, hasLength(4));
       expect(monitor.droppedEvents, 0);
       monitor.disable();
-      await source.close();
-      await secret.close();
+      await source.dispose();
+      await secret.dispose();
       await monitor.close();
     });
   });
@@ -514,7 +514,7 @@ void main() {
       expect(events.map((e) => e.data['typedValue']),
           List.generate(64, (i) => i + 1));
       expect(socket.droppedEvents, 0);
-      await counter.close();
+      await counter.dispose();
       await LevitMonitor.flush();
     });
 

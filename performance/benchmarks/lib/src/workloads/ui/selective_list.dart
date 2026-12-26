@@ -100,12 +100,12 @@ class LevitSelectiveList extends _SelectiveList {
 
   @override
   Widget buildRow(int index) =>
-      LBuilder(items[index], (value) => row(index, value));
+      LWatch.value(items[index], (value) => row(index, value));
 
   @override
   Future<void> teardown() async {
     for (final item in items) {
-      await item.close();
+      await item.dispose();
     }
   }
 }

@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
 [![codecov](https://codecov.io/gh/softilab/levit/graph/badge.svg?token=O8WLU54V7O&flags=levit)](https://codecov.io/gh/softilab/levit)
 
-**A readable, lifecycle-safe Dart runtime for servers, CLIs, and shared domain packages — with zero code generation.**
+**Reactive state, scoped dependencies, and cancellable async work for Dart. Plain Dart with zero code generation.**
 
 `levit` is the recommended single import for pure Dart applications. It brings the exact same scoped dependency lifetimes, fine-grained reactivity, and structured async tasks as [`levit_flutter`](https://pub.dev/packages/levit_flutter) with zero Flutter dependency. Runtime telemetry (`levit_monitor`) stays strictly opt-in.
 
@@ -15,7 +15,7 @@
 
 ```yaml
 dependencies:
-  levit: ^0.4.0
+  levit: ^0.5.0
 ```
 
 ```dart
@@ -49,16 +49,16 @@ Read reactives with `count()` (or `count.value`) and write with `count.value = n
 
 | Entry point | Provides |
 | :-- | :-- |
-| `package:levit/levit.dart` | Scopes, controllers, stores, reactive state, `lx*` shorthands (`lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`), `LevitTasksMixin`, `LevitReactiveTasksMixin`, `LevitRetryPolicy`, and task outcome/cancellation/exception types. |
-| `package:levit/utilities.dart` | Keyed async queries (`lxAsyncMap`, `LevitAsyncMap`, `LevitAsyncMapEntry`), managed loops (`LevitLoopEngine`, `LevitLoopService`, `LevitLoopMixin`), and timers (`LevitTimeMixin`, `LevitCountdown`). |
+| `package:levit/levit.dart` | Scopes, controllers, stores, reactive state, `lx*` shorthands (`lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`), `LevitTasksMixin`, `LevitRetryPolicy`, and task outcome/cancellation/exception types. |
+| `package:levit/utilities.dart` | Keyed async queries (`lxAsyncMap`, `LxAsyncMap`, `LxAsyncMapEntry`), managed loops (`LevitLoopEngine`, `LevitLoopService`, `LevitLoopMixin`), and timers (`LevitTimeMixin`, `LevitCountdown`). |
 | `package:levit/tasks.dart` | Standalone `LevitTaskEngine`, `LevitTaskGroup`, isolate workers (`LevitIsolateTaskContext`), caching, `LevitTaskMiddleware`, `LevitTaskTelemetry`, and `LevitTaskTracker`. |
-| `package:levit/levit_testing.dart` | Default kit plus `LevitTestScope` for isolated overrides, async tracking, and awaited teardown. |
+| `package:levit/testing.dart` | Default kit plus `LevitTestScope` for isolated overrides, async tracking, and awaited teardown. |
 
 ---
 
 ## Diagnostic Privacy
 
-Construct private reactives with `isSensitive: true` (for example `token.lxVar(name: 'token', isSensitive: true)` or `.lxVarNullable(...)`) so initial creation events are redacted before any observer runs. Mark private tasks with `LevitTaskMetadata(sensitive: true)`. Explicit labels (`name`) remain visible.
+Construct private reactives with `isSensitive: true` (for example `token.lxVar(name: 'token', isSensitive: true)` or `.lxVarNullable(...)`) so initial creation events are redacted before any observer runs. Mark private tasks with `LevitTaskMeta(sensitive: true)`. Explicit labels (`name`) remain visible.
 
 ---
 

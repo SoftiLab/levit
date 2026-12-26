@@ -48,7 +48,7 @@ void main() {
         final tail = engine.submit(
           (_) => 2,
           id: 'refresh',
-          conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+          conflictPolicy: LevitTaskPolicy.coalesceLatest,
         );
         var joinedCallbackRan = false;
         final joined = engine.submit(
@@ -57,7 +57,7 @@ void main() {
             return 3;
           },
           id: 'refresh',
-          conflictPolicy: LevitTaskConflictPolicy.join,
+          conflictPolicy: LevitTaskPolicy.join,
         );
 
         expect(joined.executionId, tail.executionId);
@@ -87,7 +87,7 @@ void main() {
             return 2;
           },
           id: 'submit',
-          conflictPolicy: LevitTaskConflictPolicy.drop,
+          conflictPolicy: LevitTaskPolicy.drop,
         );
 
         await expectLater(dropped, throwsA(isA<LevitTaskDroppedException>()));
@@ -113,7 +113,7 @@ void main() {
       final dropped = engine.submit(
         (_) => 2,
         id: 'drop-cancel',
-        conflictPolicy: LevitTaskConflictPolicy.drop,
+        conflictPolicy: LevitTaskPolicy.drop,
       );
 
       expect(dropped.disposition, LevitTaskSubmissionDisposition.dropped);
@@ -147,7 +147,7 @@ void main() {
             return 'new';
           },
           id: 'session',
-          conflictPolicy: LevitTaskConflictPolicy.restart,
+          conflictPolicy: LevitTaskPolicy.restart,
         );
 
         await replacementStarted.future;
@@ -179,13 +179,13 @@ void main() {
           (_) => order.add('x1'),
           id: 'x',
           priority: LevitTaskPriority.low,
-          conflictPolicy: LevitTaskConflictPolicy.enqueue,
+          conflictPolicy: LevitTaskPolicy.enqueue,
         );
         final secondForId = engine.schedule(
           (_) => order.add('x2'),
           id: 'x',
           priority: LevitTaskPriority.high,
-          conflictPolicy: LevitTaskConflictPolicy.enqueue,
+          conflictPolicy: LevitTaskPolicy.enqueue,
         );
         final otherId = engine.schedule(
           (_) => order.add('y'),
@@ -219,13 +219,13 @@ void main() {
             return 2;
           },
           id: 'media',
-          conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+          conflictPolicy: LevitTaskPolicy.coalesceLatest,
         );
         final latestTail = engine.submit(
           (_) => 3,
           id: 'media',
           priority: LevitTaskPriority.high,
-          conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+          conflictPolicy: LevitTaskPolicy.coalesceLatest,
         );
 
         expect(latestTail.executionId, firstTail.executionId);
@@ -315,7 +315,7 @@ void main() {
 
     test('events carry metadata, identity, progress, and timing', () async {
       final events = <LevitTaskEvent>[];
-      final metadata = LevitTaskMetadata(
+      final metadata = LevitTaskMeta(
         debugName: 'sync-shop',
         category: 'sync',
         blocksUserInteraction: true,

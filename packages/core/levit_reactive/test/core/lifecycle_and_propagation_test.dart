@@ -80,7 +80,7 @@ void main() {
         expect(contexts.first.isCancelled, isTrue);
         expect(contexts.last.isCancelled, isFalse);
         var done = false;
-        final closing = worker.close().then((_) => done = true);
+        final closing = worker.dispose().then((_) => done = true);
         expect(contexts.last.isCancelled, isTrue);
         source.value = 3;
         gates.last.complete();
@@ -90,7 +90,7 @@ void main() {
         await closing;
         expect(finished, [2, 1]);
         expect(contexts, hasLength(2));
-        await source.close();
+        await source.dispose();
       },
     );
 
@@ -102,7 +102,7 @@ void main() {
         final source = LxFuture(first.future);
         source.restart(second.future);
         var done = false;
-        final closing = source.close().then((_) => done = true);
+        final closing = source.dispose().then((_) => done = true);
         second.complete(2);
         await Future<void>.delayed(Duration.zero);
         expect(done, isFalse);
@@ -118,12 +118,12 @@ void main() {
       final worker = LxWorker.watchValue(source, true, () => gate.future);
       source.value = true;
       var done = false;
-      final closing = worker.close().then((_) => done = true);
+      final closing = worker.dispose().then((_) => done = true);
       await Future<void>.value();
       expect(done, isFalse);
       gate.complete();
       await closing;
-      await source.close();
+      await source.dispose();
     });
 
     test(
@@ -135,7 +135,7 @@ void main() {
         void listener() {}
         reactive.addListener(listener);
         var done = false;
-        final closing = reactive.close().then((_) => done = true);
+        final closing = reactive.dispose().then((_) => done = true);
         await Future<void>.value();
         expect(done, isFalse);
         gate.complete();
@@ -162,7 +162,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         expect(seen, [1, 2]);
         var done = false;
-        final closing = value.close().then((_) => done = true);
+        final closing = value.dispose().then((_) => done = true);
         secondGate.complete();
         await Future<void>.delayed(Duration.zero);
         expect(done, isFalse);
@@ -198,7 +198,7 @@ void main() {
             }),
           );
           var done = false;
-          final closing = value.close();
+          final closing = value.dispose();
           final checked = expectLater(
             closing,
             throwsA(
@@ -217,7 +217,7 @@ void main() {
               },
             ),
           );
-          expect(identical(closing, value.close()), isTrue);
+          expect(identical(closing, value.dispose()), isTrue);
           expect(value.isDisposed, isTrue);
           expect(() => value.bind(const Stream.empty()), throwsStateError);
           await Future<void>.delayed(Duration.zero);
@@ -248,7 +248,7 @@ void main() {
             throw observationError;
           }),
         );
-        final closing = value.close();
+        final closing = value.dispose();
         final checked = expectLater(
           closing,
           throwsA(
@@ -274,7 +274,7 @@ void main() {
         late LxWorker<int> worker;
         worker = LxWorker.withContext(source, (_, context) async {
           context.throwIfCancelled();
-          expect(() => worker.close(), throwsStateError);
+          expect(() => worker.dispose(), throwsStateError);
           await expectLater(worker.drain(), throwsStateError);
           started.complete();
           await context.cancelled;
@@ -284,10 +284,10 @@ void main() {
         });
         source.value++;
         await started.future;
-        await worker.close();
+        await worker.dispose();
         expect(finished.isCompleted, isTrue);
         expect(const LxCancelledException().toString(), contains('cancelled'));
-        await source.close();
+        await source.dispose();
       },
     );
 
@@ -307,7 +307,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         expect(seen, [event]);
         await expectLater(value.unbind(), throwsA(isA<LxCleanupException>()));
-        await expectLater(value.close(), throwsA(isA<LxCleanupException>()));
+        await expectLater(value.dispose(), throwsA(isA<LxCleanupException>()));
         await upstream.close();
       },
     );
@@ -332,7 +332,7 @@ void main() {
         expect(future.hasLastValue, isTrue);
         expect(future.value.lastValue, isNull);
         expect(LxWaiting<int>(3).lastValue, 3);
-        await future.close();
+        await future.dispose();
       },
     );
 
@@ -363,7 +363,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         expect(seen, [1, 0, 0, 2]);
         expect(value.value, 2);
-        await value.close();
+        await value.dispose();
       },
     );
   });
@@ -572,7 +572,7 @@ void main() {
         await sub.cancel();
         await Future.microtask(() {});
         expect(active, isFalse);
-        await lx.close();
+        await lx.dispose();
       });
 
       test('LxComputed stays lazy and unsubscribes when last listener leaves',
@@ -580,12 +580,12 @@ void main() {
         final controller = StreamController<int>();
         addTearDown(() => unawaited(controller.close()));
         final dep = LxStream(controller.stream, initial: 0);
-        addTearDown(() => unawaited(dep.close()));
+        addTearDown(() => unawaited(dep.dispose()));
 
         expect(controller.hasListener, isFalse);
 
         final computed = LxComputed(() => (dep.valueOrNull ?? 0) * 2);
-        addTearDown(() => unawaited(computed.close()));
+        addTearDown(() => unawaited(computed.dispose()));
         await Future.microtask(() {});
 
         expect(controller.hasListener, isFalse);
@@ -606,11 +606,11 @@ void main() {
         final controller = StreamController<int>();
         addTearDown(() => unawaited(controller.close()));
         final dep = LxStream(controller.stream, initial: 0);
-        addTearDown(() => unawaited(dep.close()));
+        addTearDown(() => unawaited(dep.dispose()));
 
         final computed =
             LxComputed.async(() async => (dep.valueOrNull ?? 0) * 2);
-        addTearDown(() => unawaited(computed.close()));
+        addTearDown(() => unawaited(computed.dispose()));
         await Future.microtask(() {});
 
         expect(controller.hasListener, isFalse);
@@ -648,7 +648,7 @@ void main() {
 
         expect(deliveries, everyElement(2));
         for (final dependent in dependents) {
-          dependent.close();
+          dependent.dispose();
         }
       });
 
@@ -670,7 +670,7 @@ void main() {
         });
 
         expect(totals, [100]);
-        total.close();
+        total.dispose();
       });
 
       test('a value whose inputs grow deeper during an update stays consistent',
@@ -696,7 +696,7 @@ void main() {
         expect(seen.last, 40);
 
         for (final value in [switching, trigger, second, first]) {
-          value.close();
+          value.dispose();
         }
       });
 
@@ -730,9 +730,9 @@ void main() {
         shallow.value = 3;
         expect(doubledValues, [6]);
 
-        doubled.close();
+        doubled.dispose();
         for (final link in chain.reversed) {
-          link.close();
+          link.dispose();
         }
       });
 
@@ -755,8 +755,8 @@ void main() {
         source.value = 2;
         expect(secondValues, [3, 4]);
 
-        first.close();
-        second.close();
+        first.dispose();
+        second.dispose();
       });
     });
   });
@@ -765,8 +765,8 @@ void main() {
     test('inspecting the cached slot leaves a lazy computed dirty', () {
       final input = 1.lx;
       final derived = LxComputed(() => 2 * input());
-      addTearDown(input.close);
-      addTearDown(derived.close);
+      addTearDown(input.dispose);
+      addTearDown(derived.dispose);
       derived.addListener(() {});
       input.value = 3;
       expect(LxSpi.cachedValue(derived), 2);
@@ -798,7 +798,7 @@ void main() {
         () async {
           final completer = Completer<int>();
           final lx = LxFuture<int>(completer.future);
-          lx.close();
+          lx.dispose();
           completer.complete(1);
           await Future<void>.delayed(Duration.zero);
         },
@@ -817,7 +817,7 @@ void main() {
           final completer = Completer<int>();
           final computed = LxComputed.async<int>(() => completer.future);
           computed.addListener(() {});
-          computed.close();
+          computed.dispose();
           completer.complete(1);
           await Future<void>.delayed(Duration.zero);
         },
@@ -848,7 +848,7 @@ void main() {
       expect(count.value, 42);
       expect(middleware.setCount, greaterThan(0));
       count.removeListener(noop);
-      count.close();
+      count.dispose();
     });
 
     test('computed graphDepth follows dependency depth', () {
@@ -868,9 +868,9 @@ void main() {
 
       level2.removeListener(noop2);
       level1.removeListener(noop1);
-      level2.close();
-      level1.close();
-      source.close();
+      level2.dispose();
+      level1.dispose();
+      source.dispose();
     });
   });
 
@@ -936,7 +936,7 @@ void main() {
         await done.future;
 
         expect(depths, hasLength(1));
-        await worker.close();
+        await worker.dispose();
       });
 
       test('an async computed keeps its zone depth', () async {
@@ -954,7 +954,7 @@ void main() {
         await done.future;
 
         expect(depths, hasLength(1));
-        await computed.close();
+        await computed.dispose();
       });
 
       test('a worker writing in async batches keeps its zone depth', () async {
@@ -974,7 +974,7 @@ void main() {
         await done.future;
 
         expect(depths, hasLength(1));
-        await worker.close();
+        await worker.dispose();
       });
     });
 
@@ -1006,7 +1006,7 @@ void main() {
         expect(values, ['inner']);
         expect(errors, ['reported']);
         for (final worker in workers) {
-          await worker.close();
+          await worker.dispose();
         }
       });
 
@@ -1023,7 +1023,7 @@ void main() {
         await pumpEventQueue();
 
         expect(tracked.hasListener, isTrue);
-        await computed.close();
+        await computed.dispose();
       });
 
       test('cannot close a producer that is still waiting for it', () async {
@@ -1034,7 +1034,7 @@ void main() {
         final innerWorker = LxWorker(inner, (int _) async {
           await null;
           try {
-            await outerWorker.close();
+            await outerWorker.dispose();
           } catch (e) {
             error = e;
           }
@@ -1050,8 +1050,8 @@ void main() {
         expect(error, isStateError);
 
         release.complete();
-        await innerWorker.close();
-        await outerWorker.close();
+        await innerWorker.dispose();
+        await outerWorker.dispose();
       });
 
       test('does not count a finished run as still executing', () async {
@@ -1071,7 +1071,7 @@ void main() {
         await done.future;
 
         expect(executing, [true, false]);
-        await worker.close();
+        await worker.dispose();
       });
     });
 
@@ -1138,9 +1138,9 @@ void main() {
           expect(builds, 2);
 
           derived.removeListener(listener);
-          await derived.close();
-          await trigger.close();
-          await source.close();
+          await derived.dispose();
+          await trigger.dispose();
+          await source.dispose();
         },
       );
 
@@ -1176,16 +1176,16 @@ void main() {
 
           expect(LxSpi.isDrainedSync(standalone), isTrue);
           expect(LxSpi.closeSyncOrAsync(standalone), isNull);
-          await standalone.close();
+          await standalone.dispose();
 
           final asyncReactive = LxFuture<int>(Future<int>.value(9));
           final asyncClose = LxSpi.closeSyncOrAsync(asyncReactive);
           expect(asyncClose, isA<Future<void>>());
           await asyncClose;
 
-          await nestedSide.close();
-          await innerReturned.close();
-          await outerReturned.close();
+          await nestedSide.dispose();
+          await innerReturned.dispose();
+          await outerReturned.dispose();
         },
       );
 
@@ -1214,7 +1214,7 @@ void main() {
           variable.addListener(listener);
 
           await expectLater(
-            variable.close(),
+            variable.dispose(),
             throwsA(
               isA<LxCleanupException>().having(
                 (e) => e.failures.single.error,

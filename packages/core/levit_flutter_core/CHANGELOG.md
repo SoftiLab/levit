@@ -1,3 +1,38 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Breaking
+
+- Scope replacement waits for initialization and teardown by default. Set a
+  finite `LScopeController.replacementTimeout` to permit overlap. The separate
+  cleanup limit remains 30 seconds per step.
+- Consolidate Flutter widgets into 6 core widgets (`autoWatch` stays `true` by
+  default on `LView` and `LScopedView`):
+  - `LAsyncScope` → `LScope.async`
+  - `LAsyncRouteScope` → `LRouteScope.async`
+  - `LAsyncView` / `LAsyncView.store` → `LView.async` / `LView.asyncStore`
+  - `LBuilder` / `LSelectorBuilder` / `LStatusBuilder` → `LWatch.value` /
+    `LWatch.select` / `LWatch.status`
+  - `LStateBuilder` → `LLocalState`
+- Rename `LevitScopeLifecycleController` to `LScopeController` (`dispose()` and
+  `disposed`).
+- Remove `put`, `lazyPut`, and `lazyPutAsync` from `LevitContext`
+  (`context.levit` is lookup-only) and rename `findAsyncStore` to
+  `findStoreAsync`. The synchronous predicates remain `isAsyncStoreRegistered`
+  and `isAsyncStoreInstantiated`.
+- Remove the deprecated `showWaiting` parameter on
+  `LevitStateMixin.lxAsyncComputed`.
+
+### Changed
+
+- Synchronous `configure` callbacks on `LScope`, `LRouteScope`, and
+  `LScopedView` accept `dynamic Function(LevitScope)?`, allowing expression
+  bodies such as `configure: (s) => s.put(MyController.new)` to infer the
+  concrete type without explicit type arguments.
+
+Requires `levit_dart_core` at `^0.5.0`.
+
 ## 0.4.0
 
 The planned 0.3.1 release was skipped. Its changes are included here. See the

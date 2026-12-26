@@ -1,21 +1,78 @@
 # Upgrading Levit
 
-If your app already uses Levit, follow the sections for each version you cross.
-For introducing Levit incrementally in an existing app, see
-[Adopting Levit Incrementally](ADOPTING.md).
+For a new integration, see [Adopting Levit Incrementally](ADOPTING.md).
 
-## Upgrading to Levit 0.4.0
+## Upgrading to Levit 0.5.0
 
-Upgrade directly from `0.3.0`. The planned `0.3.1` changes ship in `0.4.0`.
-Change every direct Levit constraint to `^0.4.0` together, including
-development dependencies and the `levit_lints` plugin in
-`analysis_options.yaml` if you use it. A constraint such as `^0.3.0` excludes
-`0.4.0`. Run `flutter pub get` or `dart pub get` and rerun your tests.
-The [minimum SDK versions](SDK_COMPATIBILITY.md#minimums-by-package) are unchanged.
+### Direct migration from 0.3.0
 
-**This release changes behavior.** Most apps compile without edits, but errors
-that Levit used to hide now reach your crash reporting, and some teardown and
-task rules are stricter. Read the sections for the features you use.
+Upgrade directly from 0.3.0 to 0.5.0. You can apply the API and behavior
+changes together. If you already use 0.4.x, the same tables apply.
+
+1. Change every direct Levit constraint to `^0.5.0`, including development
+   dependencies and the `levit_lints` plugin in `analysis_options.yaml`.
+   Run `flutter pub get` or `dart pub get`. Check the
+   [minimum SDKs](SDK_COMPATIBILITY.md#minimums-by-package).
+2. Apply the tables below. The public naming convention uses `Lx` for reactive
+   values, `L` for Flutter widgets and their controllers, and `Levit` for
+   runtime services. Keep the kit import and add only the entry points you use.
+3. Review [lifecycle guarantees](ADVANCED.md#lifecycle-guarantees). If you relied
+   on bounded overlap in 0.4.x, explicitly set a one-second cancellation grace
+   and a five-second replacement timeout where concurrent work is safe.
+4. Run `flutter analyze` and `flutter test`, or `dart analyze` and `dart test`.
+   Exercise a session change with pending work, an async failure, and a return
+   to a screen with cached computed values. The behavior checks below cover
+   changes that compile without edits.
+
+### Flutter widget consolidation (6 core widgets)
+
+| Earlier API | `0.5.0` |
+| :-- | :-- |
+| `LAsyncScope(...)` | `LScope.async(...)` |
+| `LAsyncRouteScope(...)` | `LRouteScope.async(...)` |
+| `LAsyncView<T>(...)` / `LAsyncView.store(...)` | `LView<T>.async(...)` / `LView.asyncStore(...)` |
+| `class MyView extends LAsyncView<T>` | `class MyView extends LView<T>` with `super.async()` |
+| `LBuilder(x, (v) => ...)` | `LWatch.value(x, (v) => ...)` |
+| `LSelectorBuilder(() => ..., (v) => ...)` | `LWatch.select(() => ..., (v) => ...)` |
+| `LStatusBuilder(x, onSuccess: ...)` | `LWatch.status(x, onSuccess: ...)` |
+| `LStateBuilder(create: ..., builder: ...)` | `LLocalState(create: ..., builder: ...)` |
+| `LevitScopeLifecycleController` | `LScopeController` (`dispose()` + `disposed`) |
+
+`autoWatch` remains `true` by default on `LView` and `LScopedView`.
+
+### Scope, DI, and store APIs
+
+| Earlier API | `0.5.0` |
+| :-- | :-- |
+| `lazyPut(builder, isFactory: true)` | `putFactory(builder)` |
+| `lazyPutAsync(builder, isFactory: true)` | `putFactoryAsync(builder)` |
+| `bindExisting<Alias, Concrete>()` | `alias<Alias, Concrete>()` (middleware source `'alias'`) |
+| `findAsyncStore` / `overrideAsyncStore` | `findStoreAsync` / `overrideStoreAsync` |
+| `isAsyncStoreRegistered` / `isAsyncStoreInstantiated` | Keep these synchronous predicates. Code using the preview names `isStoreRegisteredAsync` / `isStoreInstantiatedAsync` should switch back. |
+| `context.levit.put` / `lazyPut` / `lazyPutAsync` | Removed — register in `LScope(configure: ...)` or `LRouteScope(configure: ...)` so `context.levit` stays lookup-only |
+| `LScope(configure: (s) => s.put<MyCtrl>(MyCtrl.new))` | `LScope(configure: (s) => s.put(MyCtrl.new))` now infers `MyCtrl` directly on sync `LScope`, `LRouteScope`, and `LScopedView` |
+
+### Reactivity, tasks, utilities, and testing
+
+| Earlier API | `0.5.0` |
+| :-- | :-- |
+| `rx.close()`, `worker.close()`, `testScope.close()`, `lifecycle.close()`, `map.close()` | `dispose()` everywhere (`isDisposed` on `LxAsyncMapEntry`, `disposed` on `LScopeController`) |
+| `showWaiting:` | `emitWaitingOnRecompute:` |
+| `status.isLoading` | `status.isWaiting` |
+| `LxFuture.from(() => ...)` | `LxFuture(...)` |
+| `(() => ...).lx` / `.lxStatic` | `lxComputed(() => ...)` (on controllers/stores/`LevitStateMixin`) or `LxComputed(() => ...)` |
+| `value.lx.sensitive()` | `LxVar(value, isSensitive: true)` or `value.lxVar(isSensitive: true)` |
+| `Lx.enableWatchMonitoring` / `Levit.enableWatchMonitoring` | `Lx.enableWorkerStats` / `Levit.enableWorkerStats` |
+| `LevitReactiveTasksMixin` | Merged into `LevitTasksMixin` (reactive `tasks`, `isBusy`, `totalProgress`, and `hasBlockingTasks` are lazily allocated on first read) |
+| `LevitAsyncMap` / `LevitAsyncMapEntry` | `LxAsyncMap` / `LxAsyncMapEntry` |
+| `LevitTaskConflictPolicy` / `LevitTaskMetadata` | `LevitTaskPolicy` / `LevitTaskMeta` |
+| `package:levit_flutter/levit_testing.dart` (and `levit`, `levit_dart`, `levit_dart_core`) | `package:levit_flutter/testing.dart` (and `levit/testing.dart`, `levit_dart/testing.dart`, `levit_dart_core/testing.dart`) |
+
+### Behavior checks for the direct upgrade
+
+If you are coming from 0.3.0, review the following changes alongside the
+renames. Handle expected failures where they occur so they do not reach your
+crash reporter.
 
 ### Errors and failures
 
@@ -24,7 +81,7 @@ task rules are stricter. Read the sections for the features you use.
   - A failed `runTask(...)` or `schedule(...)` goes to the current `Zone` if
     nobody listens to its future and there is no `onError` or `onTaskError`.
     Cancelled, superseded and dropped work stays quiet.
-  - A failed `LScope` or `LAsyncScope` setup and a failed `LAsyncView`
+  - A failed `LScope` or `LScope.async` setup and a failed `LView.async`
     resolution go to `FlutterError.reportError`, with or without an `error:`
     builder. In widget tests that provoke one, call `tester.takeException()`.
   - A failed asynchronous `onInit` goes to the current `Zone` when it fails.
@@ -50,13 +107,11 @@ task rules are stricter. Read the sections for the features you use.
   synchronously. Task callbacks, reactive listeners and workers may still
   submit follow-up work, also after an `await`. Queued tasks keep the
   submitter's zone, including coalesced replacements.
-- Check task engines that rely on their slots to keep work apart, such as one
-  with `maxConcurrent: 1`. Cancelled or superseded work that does not stop now
-  gives up its slot after 1 second if other work waits for one, so the two can
-  overlap. Before, a few hung requests could block every later search. Make the
-  work stop when it is cancelled, or set `cancellationGrace: null` on the engine
-  to keep the old rule. Tasks queued under the same ID with `runQueued` still
-  run one after the other.
+- Cancelled runners keep their slots until exit. Use a single slot for
+  serialized writes. `runLatest` changes the visible status immediately,
+  even if the replacement is waiting for a slot. A finite `cancellationGrace`
+  permits overlapping runners when the engine is full. Work queued with
+  `runQueued` under the same ID still runs in sequence.
 - Remove workarounds that restarted long chains of work. A worker, async
   computed value or task that keeps triggering its own next run no longer grows
   memory or overflows the stack. Zones that your code opens inside each run,
@@ -65,12 +120,10 @@ task rules are stricter. Read the sections for the features you use.
 
 ### Scopes, stores and teardown
 
-- Expect `LScope` and `LAsyncScope` to open the next scope even if the previous
-  one fails to close. The failure is reported, and `retry()` is only needed
-  after a failed setup. A predecessor that has not closed within 5 seconds is
-  reported and left closing in the background. Pass a
-  `LevitScopeLifecycleController(replacementTimeout: null)` to wait without a
-  limit when both scopes need exclusive access to the same resource.
+- `LScope` and `LScope.async` wait for the predecessor to finish by default.
+  A cleanup failure is reported and the replacement opens. Use `retry()` for
+  failed setup. A finite `LScopeController(replacementTimeout: ...)` sets a
+  single deadline across initialization and cleanup, then permits overlap.
 - Check cleanup that can take longer than 30 seconds, such as finishing an
   upload. Teardown now gives up on each step after that time, reports a
   `TimeoutException` that names the resource, and closes everything else. The
@@ -99,7 +152,7 @@ task rules are stricter. Read the sections for the features you use.
   value that fails at once now shows its error instead of staying on
   `LxWaiting`. A builder that throws stays subscribed to what it read, so a
   later valid value repairs the widget. Keep builders free of side effects.
-- Expect fewer rebuilds. `LWatch`, `LBuilder` and `LStatusBuilder` skip their
+- Expect fewer rebuilds. `LWatch`, `LWatch.value` and `LWatch.status` skip their
   builder when an `LxComputed` runs again and its result is equal to the one on
   screen. Check builders that also show something else, such as a plain field
   or `DateTime.now()`, and make that value reactive. Check results that compare
@@ -141,8 +194,7 @@ task rules are stricter. Read the sections for the features you use.
 ### Waiting during recomputation
 
 Rename `showWaiting:` to `emitWaitingOnRecompute:` on `lxAsyncComputed`,
-`LxAsyncComputed`, `LxComputed.async` and `LxComputed.deferred`. The old name
-still works in `0.4.x` and is deprecated for removal in `0.5.0`.
+`LxAsyncComputed`, `LxComputed.async` and `LxComputed.deferred`.
 
 ```dart
 late final results = lxAsyncComputed(
@@ -154,14 +206,10 @@ late final results = lxAsyncComputed(
 First activation enters `LxWaiting` even if you supplied `initial`. On later
 runs, the default keeps the previous status until the new result arrives.
 With `true`, the status changes to `LxWaiting` and retains the previous value.
-A non-null `emitWaitingOnRecompute` takes precedence, including `false`.
 
-**Compatibility exception for custom implementations.** If you implement
-`LevitRef.lxAsyncComputed` or override `lxAsyncComputed` on `LevitController`
-or `LevitStateMixin`, add `bool? emitWaitingOnRecompute` to the named parameters.
-Keep `bool showWaiting = false` for existing callers and forward
-`emitWaitingOnRecompute: emitWaitingOnRecompute ?? showWaiting` to the underlying
-computation. Code that only calls the helper can migrate by renaming the argument.
+For custom implementations of `LevitRef.lxAsyncComputed`, or overrides on
+`LevitController` or `LevitStateMixin`, replace `showWaiting` with
+`bool emitWaitingOnRecompute = false` and forward that argument directly.
 
 ### Other changes
 
@@ -169,7 +217,15 @@ computation. Code that only calls the helper can migrate by renaming the argumen
   and number of notifications for writes made inside listeners.
 - Creating a reactive while an unrelated async factory or `onInit` is
   pending no longer triggers a missing capture list warning.
-- The DevTools extension and the default MCP server handshake report `0.4.0`.
+- The DevTools extension and the default MCP server handshake report `0.5.0`.
+
+## Upgrading to Levit 0.4.0
+
+For 0.5.0, use the [direct migration](#direct-migration-from-030) above.
+If you are maintaining 0.4.x, its one-second cancellation grace and
+five-second replacement deadline allow overlap. In that version, setting
+both options to `null` opts into the 0.5.0 defaults. The 30-second limit on
+individual cleanup steps applies in both versions.
 
 ## Upgrading to Levit 0.3.0
 
@@ -181,7 +237,7 @@ use it. Run `flutter pub get` or `dart pub get` and rerun your tests.
 - **Local widget state:** `LStateBuilder` owns state for one subtree without a
   scope or controller, and `LevitStateMixin` adds `own(...)` and the `lx*`
   shorthands to an ordinary Flutter `State`. See
-  [Local widget state](ADVANCED.md#local-widget-state-lstatebuilder--levitstatemixin).
+  [Local widget state](ADVANCED.md#local-widget-state-llocalstate--levitstatemixin).
 - **`own(AnimationController)`** now works without a `dispose:` callback.
 - **Overlays:** `showLevitDialog` and `showLevitModalBottomSheet` accept
   `awaitRemoval: true` to complete after the overlay has left the tree rather

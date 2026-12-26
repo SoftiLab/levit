@@ -6,7 +6,7 @@ import 'package:field_desk/photos/images.dart';
 import 'package:field_desk/photos/queue.dart';
 import 'package:field_desk/workspace/workspace.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 
 class _LiveRepository extends Fake implements WorkRepository {
   final orders = StreamController<List<WorkOrder>>.broadcast(sync: true);
@@ -42,7 +42,7 @@ void main() {
         ),
       );
       final order = seedOrders.first;
-      expect(workspace.orderSnapshots.isLoading, isTrue);
+      expect(workspace.orderSnapshots.isWaiting, isTrue);
       repo.orders.add([order]);
       workspace.toggle(order.id);
       final entry = workspace.orderEntry(order.id);

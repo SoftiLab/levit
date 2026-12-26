@@ -127,8 +127,8 @@ void main() {
         (event) => event.toJson()['type'] == 'state_change',
       );
       expect(changes.map((event) => event.toJson()['name']), ['visible']);
-      secret.close();
-      visible.close();
+      secret.dispose();
+      visible.dispose();
       await LevitMonitor.detach();
       LevitMonitor.setFilter(null);
       Levit.disableAutoLinking();
@@ -147,7 +147,7 @@ void main() {
             final owner = scope.put(Owner.new);
             await scope.dispose();
             expect(owner.count.isDisposed, linking);
-            owner.count.close();
+            owner.count.dispose();
             await LevitMonitor.detach();
             Levit.disableAutoLinking();
           },
@@ -286,7 +286,7 @@ void main() {
           LevitMonitor.setFilter((e) => false);
           expect(LevitMonitor.shouldProcess(event), isFalse);
 
-          reactive.close();
+          reactive.dispose();
         },
       );
     });

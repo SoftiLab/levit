@@ -67,8 +67,8 @@ void main() {
           gates.last.complete();
           await _flush();
           expect(computed.status, const LxSuccess<int>(3));
-          computed.close();
-          source.close();
+          computed.dispose();
+          source.dispose();
         },
       );
 
@@ -98,8 +98,8 @@ void main() {
         await _flush();
         expect(computed.status, const LxSuccess<int>(4));
 
-        computed.close();
-        source.close();
+        computed.dispose();
+        source.dispose();
       });
 
       test('disposal suppresses a requested trailing run', () async {
@@ -116,12 +116,12 @@ void main() {
         computed.addListener(listener);
         source.value = 1;
 
-        computed.close();
+        computed.dispose();
         gate.complete();
         await _flush();
 
         expect(runs, 1);
-        source.close();
+        source.dispose();
       });
     });
 
@@ -157,8 +157,8 @@ void main() {
 
         gates.last.complete();
         await _flush();
-        worker.close();
-        source.close();
+        worker.dispose();
+        source.dispose();
       });
 
       test('processing errors do not discard the trailing callback', () async {
@@ -184,8 +184,8 @@ void main() {
 
         expect(seen, <int>[1, 2]);
         expect(errors.single, isA<StateError>());
-        worker.close();
-        source.close();
+        worker.dispose();
+        source.dispose();
       });
     });
   });
@@ -212,7 +212,7 @@ void main() {
       expect(lxFuture.status, isA<LxSuccess<int>>());
       expect(lxFuture.status.valueOrNull, 42);
       expect(errors, [isStateError]);
-      await lxFuture.close();
+      await lxFuture.dispose();
     });
 
     test(
@@ -229,8 +229,8 @@ void main() {
 
         expect(folded.status, isA<LxError<int>>());
         expect((folded.status as LxError<int>).error, isA<StateError>());
-        await folded.close();
-        await lxStream.close();
+        await folded.dispose();
+        await lxStream.dispose();
       },
     );
 
@@ -262,15 +262,15 @@ void main() {
         escapedCallback();
         expect(executingAfterCompletion, isFalse);
 
-        await workerA.close();
-        await workerB.close();
+        await workerA.dispose();
+        await workerB.dispose();
       },
     );
 
     test(
       'LxWorker forwards unhandled async errors to the active zone when monitoring is off',
       () async {
-        Lx.enableWatchMonitoring = false;
+        Lx.enableWorkerStats = false;
         final trigger = 0.lx;
         final caught = Completer<Object>();
         late LxWorker<int> worker;
@@ -289,7 +289,7 @@ void main() {
         );
 
         expect(await caught.future, isA<StateError>());
-        await worker.close();
+        await worker.dispose();
       },
     );
 
@@ -306,7 +306,7 @@ void main() {
 
       expect(middleware.recordedBatches, hasLength(1));
       expect(middleware.recordedBatches.single, hasLength(2));
-      counter.close();
+      counter.dispose();
     });
 
     test('LxSet.assign preserves items on self-assignment and derived views',
@@ -317,7 +317,7 @@ void main() {
 
       items.assign(items.where((value) => value > 1));
       expect(items, {2, 3});
-      items.close();
+      items.dispose();
     });
   });
 
@@ -522,7 +522,7 @@ void main() {
             statuses.whereType<LxSuccess<int>>().map((s) => s.value), [1, 2]);
 
         await second.close();
-        stream.close();
+        stream.dispose();
       },
     );
 
@@ -541,7 +541,7 @@ void main() {
 
       expect(stream.status, isA<LxIdle<int>>());
       expect(stream.isDisposed, isFalse);
-      stream.close();
+      stream.dispose();
     });
 
     test(
@@ -563,7 +563,7 @@ void main() {
 
         expect(stream.status, const LxSuccess<int>(3));
         await second.close();
-        stream.close();
+        stream.dispose();
       },
     );
   });
@@ -636,7 +636,7 @@ void main() {
         lxStream.addListener(() {});
         expect(lxStream.status.errorOrNull, isStateError);
         expect(attempts, 1);
-        await lxStream.close();
+        await lxStream.dispose();
 
         attempts = 0;
         final events = <Object?>[];
@@ -652,7 +652,7 @@ void main() {
         raw.addListener(listener);
         await Future<void>.delayed(Duration.zero);
         expect(raw.status.valueOrNull, 5);
-        await raw.close();
+        await raw.dispose();
       });
     });
   });

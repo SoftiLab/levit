@@ -341,7 +341,7 @@ void main() {
       pc.export();
       final status = pc.exportStatus.value!;
       expect(status.status, isA<LxWaiting>());
-      await status.close();
+      await status.dispose();
     });
 
     test('handleServerMessage updates state (node_create)', () async {

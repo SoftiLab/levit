@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:levit_dart_core/levit_testing.dart';
+import 'package:levit_dart_core/testing.dart';
 import 'package:levit_dart_core/spi.dart';
 import 'package:test/test.dart';
 
@@ -18,7 +18,7 @@ class _ZoneCapturingController extends LevitController {
     createLater = () {
       zone.run(() {
         final temp = 0.lx;
-        unawaited(temp.close());
+        unawaited(temp.dispose());
       });
     };
   }
@@ -45,7 +45,7 @@ class TestController extends LevitController {
   void onInit() {
     super.onInit();
     count = 0.lx.named('count');
-    doubled = (() => (count.value) * 2).lx.named('doubled');
+    doubled = LxComputed(() => (count.value) * 2).named('doubled');
   }
 }
 
@@ -104,7 +104,7 @@ class _CustomDisposeController extends LevitController {
       0.lx,
       dispose: (v) async {
         customDisposed = true;
-        await v.close();
+        await v.dispose();
       },
     );
   }
@@ -448,7 +448,7 @@ void main() {
             // Exercise add (already covered, but for completeness)
             final r = 0.lx;
             list.add(r);
-            await r.close();
+            await r.dispose();
           }
 
           await Levit.delete<InterceptController>(force: true);
@@ -470,7 +470,8 @@ void main() {
             last = 3.lx;
             expect(outer, [first, last]);
           }, 'outer');
-          await Future.wait([first.close(), nested.close(), last.close()]);
+          await Future.wait(
+              [first.dispose(), nested.dispose(), last.dispose()]);
         },
       );
     });
@@ -709,7 +710,7 @@ void main() {
                   print: (_, __, ___, line) => logs.add(line),
                 ),
               );
-              addTearDown(outside.close);
+              addTearDown(outside.dispose);
             } finally {
               release.complete();
             }
@@ -719,11 +720,11 @@ void main() {
             if (factory) {
               final started = Completer<void>();
               final release = Completer<void>();
-              scope.lazyPutAsync(() async {
+              scope.putFactoryAsync(() async {
                 started.complete();
                 await release.future;
                 return _FactoryController();
-              }, isFactory: true);
+              });
               final pending = scope.findAsync<_FactoryController>();
               await started.future;
               createOutside(release);
@@ -888,7 +889,7 @@ void main() {
           final harness = LevitTestScope();
           final value = harness.run(store.find);
           expect(value.isDisposed, isFalse);
-          await harness.close();
+          await harness.dispose();
           expect(value.isDisposed, isTrue);
         },
       );
@@ -911,7 +912,7 @@ void main() {
         expect(controller.sideReactive.isDisposed, isTrue);
         expect(controller.ownedResult.isDisposed, isFalse);
 
-        await controller.ownedResult.close();
+        await controller.ownedResult.dispose();
       },
     );
   });
@@ -943,7 +944,7 @@ void main() {
         await Levit.delete<NestedCaptureController>();
         expect(controller.outerReactive.isDisposed, isTrue);
         expect(controller.innerReactive.isDisposed, isFalse);
-        await controller.innerReactive.close();
+        await controller.innerReactive.dispose();
       });
 
       test(
@@ -954,7 +955,7 @@ void main() {
           // and doesn't incorrectly pick up a stale capture key from another Zone.
           final r = 0.lx;
           expect(r.ownerId, isNull);
-          await r.close();
+          await r.dispose();
         },
       );
 
@@ -964,7 +965,7 @@ void main() {
           linked = 0.lx;
         }, 'owner:on');
         expect(linked!.ownerId, 'owner:on');
-        await linked!.close();
+        await linked!.dispose();
 
         Levit.disableAutoLinking();
 
@@ -973,7 +974,7 @@ void main() {
           unlinked = 1.lx;
         }, 'owner:off');
         expect(unlinked!.ownerId, isNull);
-        await unlinked!.close();
+        await unlinked!.dispose();
 
         Levit.enableAutoLinking();
 
@@ -982,7 +983,7 @@ void main() {
           relinked = 2.lx;
         }, 'owner:on:again');
         expect(relinked!.ownerId, 'owner:on:again');
-        await relinked!.close();
+        await relinked!.dispose();
       });
     });
   });
@@ -1099,7 +1100,7 @@ void main() {
         expect(externalReactive.isDisposed, isFalse);
 
         await secondScope.dispose();
-        await externalReactive.close();
+        await externalReactive.dispose();
       },
     );
   });

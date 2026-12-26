@@ -1,6 +1,8 @@
 # Levit
 
-**A readable, lifecycle-safe Flutter and Dart runtime built for AI-assisted teams and complex apps — with zero code generation.**
+**Reactive state, scoped dependencies, and cancellable async work in one lifecycle-aware runtime for Flutter and Dart.**
+
+Plain Dart. Zero code generation. Built for complex applications and AI-assisted development.
 
 [![Pub Version](https://img.shields.io/pub/v/levit_flutter)](https://pub.dev/packages/levit_flutter)
 [![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg)](https://opensource.org/licenses/MIT)
@@ -11,15 +13,12 @@
 
 ## Why Levit
 
-Modern Flutter teams — especially **AI-assisted teams** and teams shipping **complex, async-heavy apps** — spend far more time reviewing, debugging, and maintaining state lifetimes than typing boilerplate.
+A feature scope owns its controllers, subscriptions, and background work. When the feature closes, Levit requests cancellation, waits for work to drain, and releases resources in dependency order.
 
-Levit brings **scoped ownership**, **fine-grained reactivity**, **structured async concurrency**, and **first-party static + live observability** into one cohesive runtime:
-
-1. **Code humans and AI can actually read.** Plain Dart classes, zero generated `.g.dart` files, zero `build_runner` loops, and explicit ownership boundaries. Every PR diff shows who owns state, when it closes, and what rebuilds.
-2. **Closed-loop AI-assisted development.** Pair the portable [Agent Skill](skills/levit/SKILL.md) with native edit-time analyzer rules ([`levit_lints`](packages/tools/levit_lints/README.md)), deterministic tests (`LevitTestScope`), and live app-read-only inspection ([`levit_mcp`](packages/tools/levit_mcp/README.md) & [`levit_devtools`](packages/tools/levit_devtools/README.md)) so both humans and agents verify running state and lifecycle cleanup directly.
-3. **Built for complex production apps.** Hierarchical scopes drain active tasks, isolates, streams, and resources in reverse dependency order before closing — preventing leaked subscriptions, stale post-navigation writes, and background race conditions.
-
-Everything runs with the same semantics in **pure Dart** (servers, CLIs, and shared domain packages) with no Flutter dependency required.
+- **Track the state a view reads.** `LWatch` follows reactive inputs. Computed values cache results and skip redundant updates when the result stays equal.
+- **Make ownership explicit.** Register dependencies where their lifetime begins. Resolve them with `context.levit` in Flutter or use the same controllers and stores in pure Dart.
+- **Choose when work may overlap.** Cancelled tasks keep their slots and replacement scopes wait by default. [Configure limits](docs/using/ADVANCED.md#lifecycle-guarantees) when responsiveness matters more than waiting.
+- **Verify behavior.** Test with isolated scopes, catch ownership mistakes with [analyzer rules](packages/tools/levit_lints/README.md), and inspect running apps with [DevTools](packages/tools/levit_devtools/README.md). AI-assisted teams can use the [agent skill](skills/levit/SKILL.md) and [read-only MCP tools](packages/tools/levit_mcp/README.md) to follow the same conventions.
 
 ---
 
@@ -109,7 +108,7 @@ class NoteController extends LevitController with LevitTasksMixin {
 
 When the screen closes, Levit signals `task.cancelled` and drains active cleanup before closing repositories or owned resources.
 
-For reactive async queries driven by user input, derive an `LxAsyncComputed` and render it with [`LStatusBuilder`](docs/using/ONBOARDING.md#step-4-load-async-data-cleanly):
+For reactive async queries driven by user input, derive an `LxAsyncComputed` and render it with [`LWatch.status`](docs/using/ONBOARDING.md#step-4-load-async-data-cleanly):
 
 ```dart
 class SearchController extends LevitController {
@@ -155,7 +154,7 @@ Levit turns AI-assisted coding into a tight, verifiable feedback loop — see th
 | :-- | :-- | :-- |
 | **1. Author** | [`skills/levit`](skills/levit/SKILL.md) + zero codegen | Agents follow idiomatic, readable Dart with clear scope ownership and no `build_runner` wait cycles. |
 | **2. Guard at edit time** | [`levit_lints`](packages/tools/levit_lints/README.md) | 12 native Dart analyzer rules catch unowned resources, global widget lookups, dropped teardown futures, `void`-inferred `put`, and unscoped dialogs immediately. |
-| **3. Verify in tests** | `levit_testing.dart` (`LevitTestScope`) | Isolated scopes, typed overrides, real `settle()`, and awaited teardown that fails tests on cleanup errors. |
+| **3. Verify in tests** | `testing.dart` (`LevitTestScope`) | Isolated scopes, typed overrides, real `settle()`, and awaited teardown that fails tests on cleanup errors. |
 | **4. Inspect live state** | [`levit_mcp`](packages/tools/levit_mcp/README.md) & [`levit_devtools`](packages/tools/levit_devtools/README.md) | App-read-only inspection of live scopes, reactive graphs, task trees, conditional watches, and before/after leak baselines (`capture_baseline` → `compare_snapshot`) with automatic `isSensitive` redaction. |
 
 ---
@@ -183,7 +182,7 @@ Most teams install **one runtime kit** plus the optional tools that fit their wo
 
 | Need | Package | Notes |
 | :-- | :-- | :-- |
-| **Flutter application** | [`levit_flutter`](packages/kits/levit_flutter/README.md) | Single import for Flutter widgets, scopes, reactivity, tasks, and `levit_testing.dart`. |
+| **Flutter application** | [`levit_flutter`](packages/kits/levit_flutter/README.md) | Single import for Flutter widgets, scopes, reactivity, tasks, and `testing.dart`. |
 | **Pure Dart / shared domain** | [`levit`](packages/kits/levit/README.md) | Single import for servers, CLIs, and shared pure-Dart packages. |
 | **Native analyzer rules** | [`levit_lints`](packages/tools/levit_lints/README.md) | Native Dart 3.10+ analyzer plugin with 12 lifecycle and scoping rules (zero runtime dependency). |
 | **Live MCP server** | [`levit_mcp`](packages/tools/levit_mcp/README.md) | App-read-only stdio MCP server with inspector-local watches and lifecycle baselines (Dart 3.7+). |
@@ -201,8 +200,8 @@ Levit is layered into focused packages with zero third-party dependencies in the
 | Foundations | [`levit_scope`](packages/core/levit_scope/README.md) | Hierarchical `LevitScope`, aliases, factories, and deterministic LIFO disposal. |
 | Foundations | [`levit_reactive`](packages/core/levit_reactive/README.md) | Glitch-free `LxVar`, `LxComputed`, `LxFuture`, `LxStream`, `LxWorker`, per-entry collections, and batching. |
 | Composition | [`levit_dart_core`](packages/core/levit_dart_core/README.md) | `Levit` facade, `LevitController`, `LevitStore`, auto-linking, and ownership contracts. |
-| Composition | [`levit_flutter_core`](packages/core/levit_flutter_core/README.md) | `LScope`, `LWatch`, `LView`, `LScopedView`, `LRouteScope`, `LStateBuilder`, `LevitStateMixin`, and `ValueListenable` interop. |
-| Utility layer | [`levit_dart`](packages/kits/levit_dart/README.md) | `LevitTaskEngine`, `LevitTaskGroup`, isolate offload, `LevitAsyncMap`, loops, and timers. |
+| Composition | [`levit_flutter_core`](packages/core/levit_flutter_core/README.md) | `LScope`, `LWatch`, `LView`, `LScopedView`, `LRouteScope`, `LLocalState`, `LevitStateMixin`, and `ValueListenable` interop. |
+| Utility layer | [`levit_dart`](packages/kits/levit_dart/README.md) | `LevitTaskEngine`, `LevitTaskGroup`, isolate offload, `LxAsyncMap`, loops, and timers. |
 
 ```mermaid
 flowchart LR
@@ -264,7 +263,7 @@ flowchart LR
 - **[Nexus Studio](examples/nexus_studio/README.md)** — shared pure-Dart domain logic across a Flutter client and Dart server
 - **[Task Board](examples/task_board/README.md)** — cancellable save/upload task groups and awaited repository cleanup
 - **[Async Catalog](examples/async_catalog/README.md)** — keyed query caching (`lxAsyncMap`), append pagination, and optimistic rollback
-- **[Pocket Player](examples/pocket_player/README.md)** — Levit alongside Flutter `StatefulWidget`s (`LevitStateMixin` + `LStateBuilder`)
+- **[Pocket Player](examples/pocket_player/README.md)** — Levit alongside Flutter `StatefulWidget`s (`LevitStateMixin` + `LLocalState`)
 - **[Route Scopes](examples/route_scopes/README.md)** & **[Scope Playground](examples/scope_playground/README.md)** — route lifetimes, GoRouter deep links, serialized session replacement, and stale-response guards
 
 **Benchmarks & Stress Tests:**
@@ -275,7 +274,7 @@ flowchart LR
 
 ## Beta Status & Contributing
 
-Levit `0.4.0` is in **public beta**. Update all direct Levit dependencies together when upgrading (see [Upgrading Levit](docs/using/UPGRADING.md) and [API Stability](docs/using/STABILITY.md)).
+Levit `0.5.0` is in **public beta**. Update all direct Levit dependencies together when upgrading (see [Upgrading Levit](docs/using/UPGRADING.md) and [API Stability](docs/using/STABILITY.md)).
 
 If you hit a rough edge, confusing error, or lifecycle scenario we should handle better, please [open an issue](https://github.com/softilab/levit/issues/new).
 

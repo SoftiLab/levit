@@ -35,7 +35,7 @@ class _Sink implements LevitTransport {
 
 class _Owner extends LevitController {}
 
-class _PrivateJobs extends LevitController with LevitReactiveTasksMixin {}
+class _PrivateJobs extends LevitController with LevitTasksMixin {}
 
 class _Captured extends LevitController {
   late final field = lxComputed(() => 1);
@@ -96,7 +96,7 @@ void main() {
       owner.lxStream(() => const Stream<String>.empty(),
           initial: seed, name: 'defer', isSensitive: true),
       LxFuture.idle(initial: seed, name: 'idleFuture', isSensitive: true),
-      LxFuture.from(() => Future.value(seed),
+      LxFuture(Future.value(seed),
           initial: seed, name: 'from', isSensitive: true),
       owner.lxFuture(Future.value('private-update'),
           initial: seed, name: 'future', isSensitive: true),
@@ -142,10 +142,10 @@ void main() {
     }
     await Levit.delete<_Owner>();
     for (final value in values) {
-      await value.close();
+      await value.dispose();
     }
-    await control.close();
-    await publicMap.close();
+    await control.dispose();
+    await publicMap.dispose();
   });
 
   test(
@@ -178,7 +178,7 @@ void main() {
     expect((LevitMonitor.snapshot!['variables'] as List).map((v) => v['id']),
         isNot(contains(children.first.id)));
     await Levit.delete<SelectionController>();
-    await orphan.close();
+    await orphan.dispose();
     await LevitMonitor.flush();
     expect(registry.length, 0);
     for (final child in children) {
@@ -207,7 +207,7 @@ void main() {
     final report = baseline.compare(id, read());
     expect(report.findings.single.code, 'cleanup_registration_lost');
     expect(report.toJson().toString(), isNot(contains('private-data')));
-    await borrowed.close();
+    await borrowed.dispose();
     final settled = baseline.compare(id, read());
     expect(settled.findings, isEmpty);
     expect(settled.totals['listeners']?['delta'], -1);
@@ -227,7 +227,7 @@ void main() {
     expect(row()['cleanupOwnerId'], path);
     await Levit.delete<_Owner>();
     expect(row()['cleanupOwnerId'], isNull);
-    await value.close();
+    await value.dispose();
   });
 
   test('debug ownership warnings skip capture and custom cleanup', () async {
@@ -238,7 +238,7 @@ void main() {
     Levit.put(_Captured.new);
     expect(sites, isEmpty);
     final value = owner.own(owner.lxComputed(() => 1));
-    owner.own(value, dispose: (v) => v.close());
+    owner.own(value, dispose: (v) => v.dispose());
     expect(sites, hasLength(1));
     await Levit.delete<_Owner>();
   });
@@ -253,8 +253,7 @@ void main() {
     for (var i = 0; i < 2; i++) {
       LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);
       await engine.schedule((_) => 1,
-          id: 'private-key',
-          metadata: const LevitTaskMetadata(sensitive: true));
+          id: 'private-key', metadata: const LevitTaskMeta(sensitive: true));
     }
     LevitMonitor.emitCustomEvent(
         namespace: 'levit.tasks',
@@ -280,14 +279,14 @@ void main() {
     addTearDown(scope.dispose);
     final jobs = scope.put(_PrivateJobs.new);
     await jobs.runTask((_) => 'private-result',
-        id: 'private-id', metadata: const LevitTaskMetadata(sensitive: true));
+        id: 'private-id', metadata: const LevitTaskMeta(sensitive: true));
     await jobs.runTask((_) => 1, id: 'ordinary');
     final input = StreamController<String>.broadcast();
     final source = LxStream(input.stream, isSensitive: true);
     final output = source.where((_) => true);
     addTearDown(input.close);
-    addTearDown(source.close);
-    addTearDown(output.close);
+    addTearDown(source.dispose);
+    addTearDown(output.dispose);
     output.addListener(() {});
     input.add('private-stream');
     await Future<void>.delayed(Duration.zero);
@@ -320,7 +319,7 @@ void main() {
       });
       final engine = LevitTaskEngine(maxConcurrent: 1);
       addTearDown(engine.dispose);
-      const private = LevitTaskMetadata(sensitive: true);
+      const private = LevitTaskMeta(sensitive: true);
       var attempts = 0;
       await engine.schedule((_) {
         if (++attempts == 1) throw StateError('retry');
@@ -366,19 +365,19 @@ void main() {
     final sibling = Levit.createScope('sibling');
     final service = scope.put(_Service.new);
     sibling.put(_Service.new);
-    sibling.bindExisting<_Port, _Service>();
-    scope.bindExisting<_Port, _Service>();
+    sibling.alias<_Port, _Service>();
+    scope.alias<_Port, _Service>();
     await scope.delete<_Port>();
     expect(service.closed, 0);
-    scope.bindExisting<_Port, _Service>();
-    scope.bindExisting<_Port, _Service>(tag: 'secondary');
+    scope.alias<_Port, _Service>();
+    scope.alias<_Port, _Service>(tag: 'secondary');
     await scope.delete<_Service>();
     expect(service.closed, 1);
     expect(scope.registeredKeys, isEmpty);
     await LevitMonitor.flush();
     expect(LevitMonitor.snapshot!['dependencies'], hasLength(2));
     final next = scope.put(_Service.new);
-    scope.bindExisting<_Port, _Service>();
+    scope.alias<_Port, _Service>();
     await scope.reset();
     expect(next.closed, 1);
     expect((await sink.reconnect())['dependencies'], hasLength(2));

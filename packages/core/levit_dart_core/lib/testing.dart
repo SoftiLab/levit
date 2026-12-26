@@ -12,11 +12,15 @@ export 'levit_dart_core.dart';
 /// Owns one test's isolated root [LevitScope], typed store overrides, and
 /// explicitly tracked asynchronous work.
 ///
-/// Register `await testScope.close()` in your test framework's teardown so
+/// Register `await testScope.dispose()` in your test framework's teardown so
 /// cleanup failures fail the test deterministically. [settle] waits on real
 /// completion signals rather than arbitrary timers.
 ///
 /// ```dart
+/// import 'package:test/test.dart';
+/// import 'package:levit_dart_core/testing.dart';
+///
+/// final counterStore = LevitStore((ref) => ref.own(0.lx));
 /// late LevitTestScope testScope;
 ///
 /// setUp(() {
@@ -27,7 +31,7 @@ export 'levit_dart_core.dart';
 ///   );
 /// });
 ///
-/// tearDown(() => testScope.close());
+/// tearDown(() => testScope.dispose());
 ///
 /// test('increments counter in isolation', () {
 ///   testScope.run(() {
@@ -44,7 +48,7 @@ base class LevitTestScope {
   final LevitScope scope;
   final Set<Future<void>> _pending = {};
   final List<AsyncError> _errors = [];
-  Future<void>? _closing;
+  Future<void>? _disposing;
 
   /// Creates an isolated root scope named [name] and applies [overrides].
   ///
@@ -66,35 +70,58 @@ base class LevitTestScope {
   S put<S>(S Function() builder, {Object? tag, bool permanent = false}) =>
       scope.put<S>(builder, tag: tag, permanent: permanent);
 
-  /// Registers a lazy dependency builder in [scope], forwarding optional [tag],
-  /// [permanent], and [isFactory] flags to [LevitScope.lazyPut].
+  /// Registers a lazy singleton dependency builder in [scope], forwarding
+  /// optional [tag] and [permanent] flags to [LevitScope.lazyPut].
   void lazyPut<S>(
     S Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
   }) =>
       scope.lazyPut<S>(
         builder,
         tag: tag,
         permanent: permanent,
-        isFactory: isFactory,
       );
 
-  /// Registers an asynchronous lazy dependency builder in [scope], forwarding
-  /// optional [tag], [permanent], and [isFactory] flags to
+  /// Registers a factory dependency builder in [scope], forwarding optional
+  /// [tag] and [permanent] flags to [LevitScope.putFactory].
+  void putFactory<S>(
+    S Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  }) =>
+      scope.putFactory<S>(
+        builder,
+        tag: tag,
+        permanent: permanent,
+      );
+
+  /// Registers an asynchronous lazy singleton dependency builder in [scope],
+  /// forwarding optional [tag] and [permanent] flags to
   /// [LevitScope.lazyPutAsync].
   Future<S> Function() lazyPutAsync<S>(
     Future<S> Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
   }) =>
       scope.lazyPutAsync<S>(
         builder,
         tag: tag,
         permanent: permanent,
-        isFactory: isFactory,
+      );
+
+  /// Registers an asynchronous factory dependency builder in [scope],
+  /// forwarding optional [tag] and [permanent] flags to
+  /// [LevitScope.putFactoryAsync].
+  Future<S> Function() putFactoryAsync<S>(
+    Future<S> Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  }) =>
+      scope.putFactoryAsync<S>(
+        builder,
+        tag: tag,
+        permanent: permanent,
       );
 
   /// Resolves a registered dependency of type [S] (qualified by [tag]) from
@@ -125,20 +152,20 @@ base class LevitTestScope {
 
   /// Asynchronously resolves a [LevitAsyncStore] recipe in [scope], forwarding
   /// [tag] and [localOnly].
-  Future<T> findAsyncStore<T>(
+  Future<T> findStoreAsync<T>(
     LevitAsyncStore<T> store, {
     Object? tag,
     bool localOnly = false,
   }) =>
-      scope.findAsyncStore<T>(store, tag: tag, localOnly: localOnly);
+      scope.findStoreAsync<T>(store, tag: tag, localOnly: localOnly);
 
   /// Tracks an asynchronous [operation] without consuming its result or hiding
   /// its error from callers.
   ///
-  /// Any error from [operation] is also recorded for [settle] and [close].
-  /// Throws a [StateError] if called after [close] has started.
+  /// Any error from [operation] is also recorded for [settle] and [dispose].
+  /// Throws a [StateError] if called after [dispose] has started.
   Future<T> track<T>(Future<T> operation) {
-    if (_closing != null) throw StateError('Test scope is closing.');
+    if (_disposing != null) throw StateError('Test scope is closing.');
     late final Future<void> observed;
     observed = operation.then<void>(
       (_) {},
@@ -155,7 +182,7 @@ base class LevitTestScope {
   /// recorded.
   ///
   /// Recorded failures are retained rather than cleared when thrown, so
-  /// catching [settle] and subsequently calling [settle] or [close] will
+  /// catching [settle] and subsequently calling [settle] or [dispose] will
   /// report those failures again.
   Future<void> settle() async {
     do {
@@ -171,9 +198,9 @@ base class LevitTestScope {
   /// occurred.
   ///
   /// Idempotent: subsequent calls return the same [Future].
-  Future<void> close() => _closing ??= _close();
+  Future<void> dispose() => _disposing ??= _dispose();
 
-  Future<void> _close() async {
+  Future<void> _dispose() async {
     final errors = <AsyncError>[];
     // Disposal signals cancellation before waiting for test-tracked operations.
     final cleanup = scope.dispose().catchError((

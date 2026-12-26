@@ -134,7 +134,7 @@ class _LevitDevToolsShell extends StatelessWidget {
                 const _HeaderToolbar(),
                 const Divider(height: 1),
                 Expanded(
-                  child: LBuilder<bool>(
+                  child: LWatch.value<bool>(
                     session.attached,
                     (attached) => !attached
                         ? const _UnattachedEmptyState()
@@ -144,7 +144,7 @@ class _LevitDevToolsShell extends StatelessWidget {
                               const _InspectorTabBar(),
                               const Divider(height: 1),
                               Expanded(
-                                child: LBuilder<int>(
+                                child: LWatch.value<int>(
                                   navigation.activeTabIndex,
                                   (tabIndex) => switch (tabIndex) {
                                     1 => const TaskTreeView(),
@@ -174,7 +174,7 @@ class _AttachedErrorBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final session = context.levit.find<InspectorSessionController>();
     final colors = Theme.of(context).colorScheme;
-    return LBuilder<String?>(
+    return LWatch.value<String?>(
       session.errorMessage,
       (error) {
         if (error == null) return const SizedBox.shrink();
@@ -226,7 +226,7 @@ class _InspectorTabBar extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: LBuilder<int>(
+          child: LWatch.value<int>(
             navigation.activeTabIndex,
             (index) => Row(
               children: [
@@ -359,7 +359,7 @@ class _HeaderToolbar extends StatelessWidget {
               ),
             ],
           ),
-          LBuilder<bool>(
+          LWatch.value<bool>(
             session.attached,
             (connected) => Wrap(
               spacing: 4,
@@ -389,7 +389,7 @@ class _HeaderToolbar extends StatelessWidget {
                   );
                 }),
                 if (connected) ...[
-                  LBuilder<int>(
+                  LWatch.value<int>(
                     session.droppedEvents,
                     (dropped) => dropped == 0
                         ? const SizedBox.shrink()
@@ -427,7 +427,7 @@ class _HeaderToolbar extends StatelessWidget {
                       ),
                     );
                   }),
-                  LBuilder<bool>(
+                  LWatch.value<bool>(
                     session.loading,
                     (isLoading) => TextButton(
                       onPressed: isLoading ? null : session.refresh,
@@ -524,7 +524,7 @@ Future<void> main() async {
                       style: TextStyle(fontFamily: 'monospace', fontSize: 12),
                     ),
                   ),
-                  LBuilder<String?>(
+                  LWatch.value<String?>(
                     session.errorMessage,
                     (error) => error == null
                         ? const SizedBox.shrink()
@@ -544,7 +544,7 @@ Future<void> main() async {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      LBuilder<bool>(
+                      LWatch.value<bool>(
                         session.loading,
                         (loading) => FilledButton.icon(
                           onPressed: loading ? null : session.refresh,

@@ -19,8 +19,8 @@ void main() {
       count.value = 2;
       expect(doubled(), 4);
 
-      doubled.close();
-      count.close();
+      doubled.dispose();
+      count.dispose();
     });
   });
 }

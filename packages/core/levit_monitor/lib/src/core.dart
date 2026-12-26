@@ -43,7 +43,9 @@ class LevitMonitor {
   /// system. Returning `true` allows the event to proceed to the transport.
   /// If [filter] throws, the event is dropped and counted, and the error is
   /// reported by the next awaited [flush] or [detach]; the application code
-  /// that produced the event is not affected.
+  /// that produced the event is not affected. A throwing write filter also
+  /// excludes that change from the batch. Returning `false` normally still
+  /// allows the batch to be published independently.
   ///
   /// ### Examples
   /// ```dart
@@ -296,8 +298,8 @@ class LevitMonitor {
           maxPendingEvents: maxPendingEvents,
         );
         await _detachNow();
-        _previousWorkerMonitoring = Lx.enableWatchMonitoring;
-        if (enableWorkerStatistics) Lx.enableWatchMonitoring = true;
+        _previousWorkerMonitoring = Lx.enableWorkerStats;
+        if (enableWorkerStatistics) Lx.enableWorkerStats = true;
         _middleware = middleware;
         middleware.enable();
       });
@@ -311,13 +313,13 @@ class LevitMonitor {
     } finally {
       final previousWorkerMonitoring = _previousWorkerMonitoring;
       if (previousWorkerMonitoring != null) {
-        Lx.enableWatchMonitoring = previousWorkerMonitoring;
+        Lx.enableWorkerStats = previousWorkerMonitoring;
       }
       _previousWorkerMonitoring = null;
     }
   }
 
-  /// Detaches the active monitor, restoring [Lx.enableWatchMonitoring] and
+  /// Detaches the active monitor, restoring [Lx.enableWorkerStats] and
   /// completing only after admitted events and transport cleanup finish.
   ///
   /// Idempotent (no-ops when already detached) and serialized in FIFO order

@@ -168,7 +168,7 @@ void main() {
         await LevitMonitor.attach(transport: transport);
         addTearDown(LevitMonitor.detach);
         final value = LxVar({'sample': 'private-value'});
-        addTearDown(value.close);
+        addTearDown(value.dispose);
         await LevitMonitor.flush();
         transport.onConnectController.add(null);
         value.isSensitive = true;
@@ -265,7 +265,7 @@ void main() {
       expect(newTransport.sent, isNotEmpty);
 
       await middleware.close();
-      await counter.close();
+      await counter.dispose();
     });
   });
 }

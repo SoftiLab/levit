@@ -373,7 +373,7 @@ abstract class LevitReactiveMiddleware {
   /// [LevitReactiveBatch.isAsync] is `true`; synchronous boundaries close on return.
   LevitReactiveOnBatch? get onBatch => null;
 
-  /// Intercepts reactive disposal during [LxReactive.close].
+  /// Intercepts reactive disposal during [LxReactive.dispose].
   ///
   /// Disposal cannot be prevented: even if a middleware omits `next()` or
   /// throws, the underlying reactive still releases its resources and any
@@ -401,7 +401,7 @@ abstract class LevitReactiveMiddleware {
   ///
   /// Fires only when an existing listener is actually removed (never for
   /// missing listeners, [LxReadable.stream] cancellations, or bulk listener
-  /// clearing during [LxReactive.close] / [LevitReactiveNotifier.dispose]).
+  /// clearing during [LxReactive.dispose] / [LevitReactiveNotifier.dispose]).
   /// `context` is `null` unless invoked inside [LxSpi.runWithContext].
   void Function(LxReactive reactive, LxListenerContext? context)?
       get stoppedListening => null;

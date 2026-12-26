@@ -189,9 +189,6 @@ class LxComputed<T> extends _ComputedBase<T> {
   ///   [LxWaiting] with the previous value retained. By default the previous
   ///   status stays visible. First activation always enters [LxWaiting],
   ///   even with an [initial] value.
-  /// - [showWaiting]: Deprecated alias, scheduled for removal in 0.5.0.
-  ///   A non-null [emitWaitingOnRecompute] takes precedence, including
-  ///   `false`. If both are omitted, the effective value is `false`.
   /// - [staticDeps]: Locks the dependency graph after the first settled run.
   /// - [initial]: Optional non-null seed value (initial status starts as
   ///   [LxSuccess] holding [initial] before first activation).
@@ -207,9 +204,7 @@ class LxComputed<T> extends _ComputedBase<T> {
   static LxAsyncComputed<T> async<T>(
     Future<T> Function() compute, {
     bool Function(T previous, T current)? equals,
-    bool? emitWaitingOnRecompute,
-    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.5.0.')
-    bool showWaiting = false,
+    bool emitWaitingOnRecompute = false,
     bool staticDeps = false,
     T? initial,
     String? name,
@@ -219,7 +214,7 @@ class LxComputed<T> extends _ComputedBase<T> {
     return LxAsyncComputed<T>(
       compute,
       equals: equals,
-      emitWaitingOnRecompute: emitWaitingOnRecompute ?? showWaiting,
+      emitWaitingOnRecompute: emitWaitingOnRecompute,
       staticDeps: staticDeps,
       initial: initial,
       name: name,
@@ -238,9 +233,7 @@ class LxComputed<T> extends _ComputedBase<T> {
   static LxAsyncComputed<T> deferred<T>(
     T Function() compute, {
     bool Function(T previous, T current)? equals,
-    bool? emitWaitingOnRecompute,
-    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.5.0.')
-    bool showWaiting = false,
+    bool emitWaitingOnRecompute = false,
     bool staticDeps = false,
     T? initial,
     String? name,
@@ -250,7 +243,7 @@ class LxComputed<T> extends _ComputedBase<T> {
     return LxAsyncComputed<T>(
       () async => compute(),
       equals: equals,
-      emitWaitingOnRecompute: emitWaitingOnRecompute ?? showWaiting,
+      emitWaitingOnRecompute: emitWaitingOnRecompute,
       staticDeps: staticDeps,
       initial: initial,
       name: name,
@@ -1093,7 +1086,7 @@ class LxComputed<T> extends _ComputedBase<T> {
       if (LevitReactiveMiddleware._hasGraphChangeMiddlewares) {
         return _computeUnrecorded(null);
       }
-      if (_bypassReads > 0) {
+      if (_bypassReads > 0 && !_mayInheritSensitivity) {
         _bypassReads--;
         return _compute();
       }
@@ -1131,12 +1124,25 @@ class LxComputed<T> extends _ComputedBase<T> {
     return _value;
   }
 
-  // Observers capture the reads directly; otherwise only graph diagnostics
-  // need a temporary tracker.
-  T _computeUnrecorded(LevitReactiveObserver? consumer) =>
-      consumer != null || !LevitReactiveMiddleware._hasGraphChangeMiddlewares
-          ? _compute()
-          : _readWithGraphCapture();
+  T _computeUnrecorded(LevitReactiveObserver? consumer) {
+    if (consumer == null) {
+      return LevitReactiveMiddleware._hasGraphChangeMiddlewares ||
+              _mayInheritSensitivity
+          ? _readWithGraphCapture()
+          : _compute();
+    }
+    if (!_mayInheritSensitivity) return _compute();
+    // A direct observer needs the original reads, including any overrides.
+    final previous = LxSpi.proxy;
+    LxSpi.proxy = consumer is LevitComputedObserver
+        ? _ComputedSensitivityObserver(this, consumer)
+        : _SensitivityObserver(this, consumer);
+    try {
+      return _compute();
+    } finally {
+      LxSpi.proxy = previous;
+    }
+  }
 
   @pragma('vm:never-inline')
   T _readWithGraphCapture() {
@@ -1144,7 +1150,13 @@ class LxComputed<T> extends _ComputedBase<T> {
       ..trackReactives = LevitReactiveMiddleware._hasGraphChangeMiddlewares;
     LxSpi.proxy = tracker;
     try {
-      final result = _compute();
+      final T result;
+      try {
+        result = _compute();
+      } finally {
+        // Graph observers must see the inherited flag even on an uncached read.
+        _inheritSensitivity(tracker.dependencies);
+      }
       if (tracker.reactives.isNotEmpty) {
         maybeNotifyGraphChange(tracker.reactives);
       }
@@ -1235,16 +1247,14 @@ class LxAsyncComputed<T> extends _ComputedBase<LxStatus<T>>
   LxAsyncComputed(
     this._compute, {
     bool Function(T previous, T current)? equals,
-    bool? emitWaitingOnRecompute,
-    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.5.0.')
-    bool showWaiting = false,
+    bool emitWaitingOnRecompute = false,
     bool staticDeps = false,
     T? initial,
     String? name,
     bool isSensitive = false,
     this.concurrency = LxAsyncConcurrency.latest,
   })  : _equals = equals ?? ((a, b) => a == b),
-        _emitWaitingOnRecompute = emitWaitingOnRecompute ?? showWaiting,
+        _emitWaitingOnRecompute = emitWaitingOnRecompute,
         _staticDeps = staticDeps,
         _lastComputedValue = initial,
         _hasValue = initial != null,
@@ -1979,7 +1989,7 @@ abstract class _ComputedBase<Val> extends LxBase<Val> {
   /// broadcast [stream].
   ///
   /// The caller owns the returned [LxStream] and is responsible for calling
-  /// [LxReactive.close] (or owning it via a controller/scope) when no longer
+  /// [LxReactive.dispose] (or owning it via a controller/scope) when no longer
   /// needed. The wrapper inherits sensitivity at creation.
   LxStream<R> transform<R>(Stream<R> Function(Stream<Val> stream) transformer) {
     return LxStream<R>(transformer(stream), isSensitive: isSensitive);
@@ -2136,6 +2146,41 @@ final class _DependencyTracker implements LevitComputedObserver {
   }
 }
 
+// Preserve the consumer's read semantics when an uncached computation
+// forwards its dependencies instead of subscribing to them itself.
+class _SensitivityObserver
+    implements LevitReactiveObserver, LevitReactiveReadResolver {
+  final LxComputed _owner;
+  final LevitReactiveObserver _consumer;
+
+  _SensitivityObserver(this._owner, this._consumer);
+
+  @override
+  LxReactive resolveReactiveRead(LxReactive reactive) {
+    final consumer = _consumer;
+    return consumer is LevitReactiveReadResolver
+        ? (consumer as LevitReactiveReadResolver).resolveReactiveRead(reactive)
+        : reactive;
+  }
+
+  @override
+  void addNotifier(LevitReactiveNotifier notifier) {
+    if (_owner._mayInheritSensitivity &&
+        _ComputedBase._isSensitiveSource(notifier)) {
+      _owner.isSensitive = true;
+    }
+    _consumer.addNotifier(notifier);
+  }
+
+  @override
+  void addReactive(LxReactive reactive) => _consumer.addReactive(reactive);
+}
+
+class _ComputedSensitivityObserver extends _SensitivityObserver
+    implements LevitComputedObserver {
+  _ComputedSensitivityObserver(super.owner, super.consumer);
+}
+
 /// Immediately subscribes to dependencies (for Async Computed).
 class _AsyncLiveTracker implements LevitComputedObserver {
   final LxAsyncComputed _computed;
@@ -2215,42 +2260,3 @@ final ZoneSpecification _staticAsyncZoneSpec = ZoneSpecification(
   runUnary: _asyncRunUnaryHandler,
   runBinary: _asyncRunBinaryHandler,
 );
-
-/// Extension to create an [LxComputed] from a synchronous function.
-///
-/// {@category Reactive State}
-extension LxFunctionExtension<T> on T Function() {
-  /// Transforms this function into an [LxComputed] value.
-  ///
-  /// ```dart
-  /// final count = 0.lx;
-  /// final doubled = (() => count.value * 2).lx;
-  /// ```
-  LxComputed<T> get lx => LxComputed<T>(this);
-
-  /// Transforms this function into an [LxComputed] value with static dependencies.
-  ///
-  /// The dependency graph is captured once per active lifecycle and reused until
-  /// all listeners detach.
-  LxComputed<T> get lxStatic => LxComputed<T>(this, staticDeps: true);
-}
-
-/// Extension to create an [LxAsyncComputed] from an asynchronous function.
-///
-/// {@category Reactive State}
-extension LxAsyncFunctionExtension<T> on Future<T> Function() {
-  /// Transforms this async function into an [LxAsyncComputed] value.
-  ///
-  /// ```dart
-  /// final userId = 1.lx;
-  /// final user = (() => fetchUser(userId.value)).lx;
-  /// ```
-  LxAsyncComputed<T> get lx => LxComputed.async<T>(this);
-
-  /// Transforms this async function into an [LxAsyncComputed] value with static dependencies.
-  ///
-  /// The dependency graph is captured once per active lifecycle and reused until
-  /// all listeners detach.
-  LxAsyncComputed<T> get lxStatic =>
-      LxComputed.async<T>(this, staticDeps: true);
-}

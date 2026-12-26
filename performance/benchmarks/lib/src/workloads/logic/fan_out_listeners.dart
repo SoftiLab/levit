@@ -50,7 +50,7 @@ class LevitFanOutListeners extends FanOutWork {
   }
 
   @override
-  Future<void> teardown() async => source.close();
+  Future<void> teardown() async => source.dispose();
 }
 
 class VanillaFanOutListeners extends FanOutWork {

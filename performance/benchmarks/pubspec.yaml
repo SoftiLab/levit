@@ -12,8 +12,8 @@ dependencies:
     sdk: flutter
   
   # Local Levit packages
-  levit_flutter: ^0.4.0
-  levit_monitor: ^0.4.0
+  levit_flutter: ^0.5.0
+  levit_monitor: ^0.5.0
     
   # Comparison frameworks
   provider: ^6.1.6
@@ -26,7 +26,7 @@ dependencies:
   riverpod: ^3.5.0
 
 dev_dependencies:
-  levit_dart: ^0.4.0
+  levit_dart: ^0.5.0
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0

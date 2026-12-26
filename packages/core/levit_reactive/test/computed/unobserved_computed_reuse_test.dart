@@ -70,8 +70,8 @@ void main() {
         source.value = 3;
         expect(outer.value, 40);
 
-        outer.close();
-        inner.close();
+        outer.dispose();
+        inner.dispose();
       });
 
       test('see the latest value of an observed computed dependency', () {
@@ -93,7 +93,7 @@ void main() {
         expect(reader.value, 12);
         expect(runs, 2);
 
-        observed.close();
+        observed.dispose();
       });
 
       test('follow conditional dependencies after a branch change', () {
@@ -134,7 +134,7 @@ void main() {
         source.value = 4;
         expect(doubled.value, 8);
 
-        doubled.close();
+        doubled.dispose();
       });
 
       test('refresh recomputes after a non-reactive input changes', () {
@@ -178,7 +178,7 @@ void main() {
           return source.value;
         });
 
-        await source.close();
+        await source.dispose();
         expect(value.value, 1);
         expect(runs, 2);
       });
@@ -221,7 +221,7 @@ void main() {
         source.value = 3;
         expect(reader.value, 4);
 
-        observed.close();
+        observed.dispose();
       });
 
       test('a computed built on one tracks collection reads it found later',
@@ -240,8 +240,8 @@ void main() {
         items.add(3);
         expect(outer.value, 103);
 
-        outer.close();
-        inner.close();
+        outer.dispose();
+        inner.dispose();
       });
 
       test('an observed computed recomputes unobserved inputs it reads', () {
@@ -260,8 +260,8 @@ void main() {
         expect(outer.value, 30);
         expect(innerRuns, runsBeforeChange + 1);
 
-        outer.close();
-        inner.close();
+        outer.dispose();
+        inner.dispose();
       });
 
       test('inputs that change before every read still give fresh values', () {
@@ -421,7 +421,7 @@ void main() {
 
         expect(loaded.value.valueOrNull, 40);
         expect(runs, 1);
-        await loaded.close();
+        await loaded.dispose();
       });
 
       test('runs again for its readers after an explicit refresh', () {
@@ -594,11 +594,11 @@ void main() {
         derived.addListener(consume);
         consume();
         verify();
-        await derived.close();
+        await derived.dispose();
         expect(sources.every((s) => !s.hasListener), isTrue);
-        await revision.close();
+        await revision.dispose();
         for (final source in sources) {
-          await source.close();
+          await source.dispose();
         }
       });
     }
@@ -633,10 +633,10 @@ void main() {
         expect(observed, 3 * (496 + 3));
         expect(extra.hasListener, isFalse);
       } finally {
-        await total.close();
-        await extra.close();
+        await total.dispose();
+        await extra.dispose();
         for (final input in inputs) {
-          await input.close();
+          await input.dispose();
         }
       }
     });
@@ -652,8 +652,8 @@ void main() {
       LxSpi.setGraphDepth(source, 0);
       source.value++;
       expect(derived.graphDepth, 1);
-      await derived.close();
-      await source.close();
+      await derived.dispose();
+      await source.dispose();
     });
 
     test('depth follows the deepest current input across small graph changes',
@@ -677,10 +677,10 @@ void main() {
         expect((observed, selected.graphDepth), (1, 1));
         expect(deep.hasListener, isFalse);
       } finally {
-        await selected.close();
-        await useDeep.close();
-        await shallow.close();
-        await deep.close();
+        await selected.dispose();
+        await useDeep.dispose();
+        await shallow.dispose();
+        await deep.dispose();
       }
     });
 
@@ -704,12 +704,12 @@ void main() {
       expect(observed, 20);
       other.value = 11;
       expect(observed, 22);
-      await broken.close();
+      await broken.dispose();
       expect(source.hasListener, isFalse);
-      await unrelated.close();
+      await unrelated.dispose();
       expect(other.hasListener, isFalse);
-      await source.close();
-      await other.close();
+      await source.dispose();
+      await other.dispose();
     });
 
     test(
@@ -723,15 +723,15 @@ void main() {
           eager: true,
         );
         Future<void>? closing;
-        derived.addListener(() => closing = derived.close());
+        derived.addListener(() => closing = derived.dispose());
         choose.value = true;
         await closing;
         expect(choose.hasListener, isFalse);
         expect(first.hasListener, isFalse);
         expect(second.hasListener, isFalse);
-        await choose.close();
-        await first.close();
-        await second.close();
+        await choose.dispose();
+        await first.dispose();
+        await second.dispose();
       },
     );
   });

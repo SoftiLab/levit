@@ -39,7 +39,7 @@ abstract class LevitRef {
   /// With [localOnly], ancestor instances are ignored.
   ///
   /// Throws if the store cannot be created or resolved.
-  Future<R> findAsyncStore<R>(
+  Future<R> findStoreAsync<R>(
     LevitAsyncStore<R> store, {
     Object? tag,
     bool localOnly = false,
@@ -51,31 +51,46 @@ abstract class LevitRef {
   /// If [permanent] is `true`, deletion requires force semantics at scope level.
   S put<S>(S Function() builder, {Object? tag, bool permanent = false});
 
-  /// Lazily registers a dependency using [builder].
+  /// Lazily registers a singleton dependency using [builder].
   ///
-  /// If [isFactory] is `true`, [builder] runs on each resolution.
   /// If [permanent] is `true`, registration survives regular scope resets.
   void lazyPut<S>(
     S Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
   });
 
-  /// Lazily registers an asynchronous dependency using [builder].
+  /// Registers a factory dependency using [builder] that runs on each lookup.
+  ///
+  /// If [permanent] is `true`, registration survives regular scope resets.
+  void putFactory<S>(
+    S Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  });
+
+  /// Lazily registers an asynchronous singleton dependency using [builder].
   ///
   /// Returns a trigger function that starts resolution when invoked.
-  /// If [isFactory] is `true`, [builder] runs on each resolution.
   /// If [permanent] is `true`, registration survives regular scope resets.
   Future<S> Function() lazyPutAsync<S>(
     Future<S> Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
+  });
+
+  /// Registers an asynchronous factory dependency using [builder].
+  ///
+  /// Returns a trigger function that starts resolution when invoked.
+  /// If [permanent] is `true`, registration survives regular scope resets.
+  Future<S> Function() putFactoryAsync<S>(
+    Future<S> Function() builder, {
+    Object? tag,
+    bool permanent = false,
   });
 
   /// Binds [Alias] to an existing local singleton [Concrete].
-  void bindExisting<Alias, Concrete extends Alias>({
+  void alias<Alias, Concrete extends Alias>({
     Object? sourceTag,
     Object? tag,
   });
@@ -117,14 +132,11 @@ abstract class LevitRef {
   ///
   /// First activation enters [LxWaiting]. Set [emitWaitingOnRecompute] to
   /// `true` to enter [LxWaiting] again on recomputation, retaining the last
-  /// value. A non-null setting overrides the deprecated [showWaiting] alias
-  /// (removed in 0.5.0). The effective default is `false`.
+  /// value. Defaults to `false`.
   LxAsyncComputed<T> lxAsyncComputed<T>(
     Future<T> Function() compute, {
     bool Function(T previous, T current)? equals,
-    bool? emitWaitingOnRecompute,
-    @Deprecated('Use emitWaitingOnRecompute. Removal planned for 0.5.0.')
-    bool showWaiting = false,
+    bool emitWaitingOnRecompute = false,
     bool staticDeps = false,
     T? initial,
     String? name,
@@ -243,7 +255,7 @@ class LevitStore<T> {
   ///
   /// Returns a [LevitAsyncStore] typed over `T` (rather than `Future<T>`) for
   /// async lookup and widget APIs such as
-  /// [LevitScopeStoreOverrides.findAsyncStore] and `LAsyncView.store`.
+  /// [LevitScopeStoreOverrides.findStoreAsync] and `LView.asyncStore`.
   static LevitAsyncStore<T> async<T>(
     Future<T> Function(LevitRef ref) builder, {
     String? name,
@@ -340,8 +352,8 @@ class LevitStore<T> {
 /// A specialized store recipe for asynchronous initialization.
 ///
 /// Carries the resolved value type `T` directly (rather than `Future<T>`) so
-/// async APIs such as [LevitScopeStoreOverrides.findAsyncStore],
-/// [LevitScopeStoreOverrides.overrideAsyncStore], and async view widgets can
+/// async APIs such as [LevitScopeStoreOverrides.findStoreAsync],
+/// [LevitScopeStoreOverrides.overrideStoreAsync], and async view widgets can
 /// expose `T` cleanly while resolving via `Future<T>`.
 ///
 /// **Failure & cycle semantics:**
@@ -586,7 +598,7 @@ class _LevitStoreInstance extends LevitController implements LevitRef {
   }
 
   @override
-  Future<R> findAsyncStore<R>(
+  Future<R> findStoreAsync<R>(
     LevitAsyncStore<R> store, {
     Object? tag,
     bool localOnly = false,
@@ -604,13 +616,24 @@ class _LevitStoreInstance extends LevitController implements LevitRef {
     S Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
   }) {
     scope.lazyPut<S>(
       builder,
       tag: tag,
       permanent: permanent,
-      isFactory: isFactory,
+    );
+  }
+
+  @override
+  void putFactory<S>(
+    S Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  }) {
+    scope.putFactory<S>(
+      builder,
+      tag: tag,
+      permanent: permanent,
     );
   }
 
@@ -619,22 +642,33 @@ class _LevitStoreInstance extends LevitController implements LevitRef {
     Future<S> Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
   }) {
     return scope.lazyPutAsync<S>(
       builder,
       tag: tag,
       permanent: permanent,
-      isFactory: isFactory,
     );
   }
 
   @override
-  void bindExisting<Alias, Concrete extends Alias>({
+  Future<S> Function() putFactoryAsync<S>(
+    Future<S> Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  }) {
+    return scope.putFactoryAsync<S>(
+      builder,
+      tag: tag,
+      permanent: permanent,
+    );
+  }
+
+  @override
+  void alias<Alias, Concrete extends Alias>({
     Object? sourceTag,
     Object? tag,
   }) {
-    scope.bindExisting<Alias, Concrete>(sourceTag: sourceTag, tag: tag);
+    scope.alias<Alias, Concrete>(sourceTag: sourceTag, tag: tag);
   }
 
   @override
@@ -698,7 +732,7 @@ extension LevitScopeStoreOverrides on LevitScope {
 
   /// Asynchronously resolves [store] in this scope (inheriting from ancestors
   /// unless [localOnly] is `true`).
-  Future<T> findAsyncStore<T>(
+  Future<T> findStoreAsync<T>(
     LevitAsyncStore<T> store, {
     Object? tag,
     bool localOnly = false,
@@ -722,7 +756,7 @@ extension LevitScopeStoreOverrides on LevitScope {
   ///
   /// Must be called before [store] is registered or resolved locally in this
   /// scope; otherwise throws a [StateError].
-  void overrideAsyncStore<T>(
+  void overrideStoreAsync<T>(
     LevitAsyncStore<T> store,
     Future<T> Function(LevitRef) builder, {
     Object? tag,

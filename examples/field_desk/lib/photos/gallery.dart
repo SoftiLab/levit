@@ -18,7 +18,7 @@ class EvidenceGallery extends LView<InspectionController> {
         slivers: [
           SliverList.list(
             children: [
-              if (snapshot.isLoading) const LinearProgressIndicator(),
+              if (snapshot.isWaiting) const LinearProgressIndicator(),
               if (snapshot.errorOrNull case final Object error)
                 Text('Attachments unavailable: $error'),
               for (final job in editor.photos.forOrder(editor.orderId))
@@ -107,7 +107,7 @@ class PhotoTile extends LView<InspectionController> {
                     builder: (_) => _PhotoViewer(file: file, bytes: bytes),
                   );
                 },
-                child: LStatusBuilder<PhotoPreview>(
+                child: LWatch.status<PhotoPreview>(
                   editor.thumbnails.entry(file.id),
                   onSuccess: (value) => Image.memory(
                     value.bytes,

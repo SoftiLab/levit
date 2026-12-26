@@ -15,7 +15,7 @@ Building an application? Start with [`levit`](https://pub.dev/packages/levit) (p
 
 ```yaml
 dependencies:
-  levit_reactive: ^0.4.0
+  levit_reactive: ^0.5.0
 ```
 
 ```dart
@@ -32,9 +32,9 @@ Future<void> main() async {
   count.value = 1;
   count.value = 2;
 
-  await worker.close();
-  await doubled.close();
-  await count.close();
+  await worker.dispose();
+  await doubled.dispose();
+  await count.dispose();
 }
 ```
 
@@ -98,13 +98,14 @@ final worker = LxWorker.withContext(query, (value, context) async {
 `LxList`, `LxMap`, and `LxSet` provide per-entry observation without rebuilding unrelated readers:
 
 - Read `favorites[id]`, `selected.contains(id)`, `map.entry(key)`, or `list.entry(index)` to subscribe to a single address (`entry.exists` distinguishes missing keys from a present `null`).
+- `LxMap.assign` preserves the destination map's key equality, including identity keys.
 - Full traversals (`iterator`, `forEach`, `map`, `where`) subscribe to the whole collection.
-- Collections borrow their elements (removing an item does not close it). After `close()`, void mutations no-op, boolean/map removals return `false`/`null`, and operations that must return a removed/updated value throw `StateError`.
+- Collections borrow their elements (removing an item does not close it). After `dispose()`, void mutations no-op, boolean/map removals return `false`/`null`, and operations that must return a removed/updated value throw `StateError`.
 
 ---
 
 ## Privacy, Disposal & Middleware
 
 - **Construction-time metadata & sensitivity propagation:** Create scalars with `.lxVar(name: 'label', isSensitive: true)` or `.lxVarNullable(...)` (and pass `name:` / `isSensitive:` to collection, stream, future, and computed constructors) so metadata is set before synchronous initialization observers run. Derived `LxComputed` values automatically inherit sensitivity from sensitive sources (set `isSensitive = false` explicitly if a derived projection like `isSignedIn` is safe to show), and derived streams inherit sensitivity at creation.
-- **Awaited closure & listener errors:** `await rx.close()` stops notifications and admission immediately, drains pending async work and subscriptions, and aggregates cleanup failures in `LxCleanupException`. Synchronous listener errors rethrow the first error to the writer after remaining listeners run (async completion listener errors go to the current `Zone`) unless an `onReactiveError` middleware handles them.
-- **Token-based middleware:** Register `LevitReactiveMiddleware` with one stable token per concern (`Lx.addMiddleware(monitor, token: #state_monitor)` / `Lx.removeMiddlewareByToken(#state_monitor)`). Worker statistics default off (`Lx.enableWatchMonitoring`).
+- **Awaited closure & listener errors:** `await rx.dispose()` stops notifications and admission immediately, drains pending async work and subscriptions, and aggregates cleanup failures in `LxCleanupException`. Synchronous listener errors rethrow the first error to the writer after remaining listeners run (async completion listener errors go to the current `Zone`) unless an `onReactiveError` middleware handles them.
+- **Token-based middleware:** Register `LevitReactiveMiddleware` with one stable token per concern (`Lx.addMiddleware(monitor, token: #state_monitor)` / `Lx.removeMiddlewareByToken(#state_monitor)`). Worker statistics default off (`Lx.enableWorkerStats`).

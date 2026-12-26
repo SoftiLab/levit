@@ -276,9 +276,9 @@ void main() {
         }
 
         if (asyncBuilder) {
-          scope.lazyPutAsync(() async => build(), tag: 'job', isFactory: true);
+          scope.putFactoryAsync(() async => build(), tag: 'job');
         } else {
-          scope.lazyPut(build, tag: 'job', isFactory: true);
+          scope.putFactory(build, tag: 'job');
         }
         expect(await child.findAsync<_Service>(tag: 'job'), same(healthy));
         if (asyncBuilder) {
@@ -312,7 +312,7 @@ void main() {
       final scope = LevitScope.root();
       final error = ArgumentError('rejected');
       final service = _Service(failure: error, close: () => scope.reset());
-      scope.lazyPut(() => service, isFactory: true);
+      scope.putFactory(() => service);
       expect(() => scope.find<_Service>(), throwsA(same(error)));
       await expectLater(
           scope.dispose().timeout(const Duration(seconds: 5)),
@@ -339,9 +339,9 @@ void main() {
           }
 
           if (path == 'async factory') {
-            parent.lazyPutAsync(() async => build(), isFactory: true);
+            parent.putFactoryAsync(() async => build());
           } else {
-            parent.lazyPut(build, isFactory: true);
+            parent.putFactory(build);
           }
           for (var attempt = 0; attempt < 3; attempt++) {
             if (path == 'find') {
@@ -371,7 +371,7 @@ void main() {
         () async {
       final scope = LevitScope.root();
       final service = _SelfRemovingService();
-      scope.lazyPut(() => service, isFactory: true);
+      scope.putFactory(() => service);
       expect(() => scope.find<_SelfRemovingService>(), throwsStateError);
       await expectLater(service.deletion, throwsStateError);
       await scope.waitForInitialization();
@@ -385,7 +385,7 @@ void main() {
         () async {
       final scope = LevitScope.root();
       final service = _Service();
-      scope.lazyPut(() => service, isFactory: true);
+      scope.putFactory(() => service);
       expect(scope.find<_Service>(), same(service));
       service.failure = StateError('duplicate');
       expect(() => scope.find<_Service>(), throwsStateError);
@@ -410,7 +410,7 @@ void main() {
           closing.complete();
           return close.future;
         });
-        scope.lazyPutAsync<_Service>(() async => service, isFactory: true);
+        scope.putFactoryAsync<_Service>(() async => service);
         await expectLater(scope.findAsync<_Service>(), throwsA(same(error)));
         expect(events, ['cancel', 'drain']);
         expect(() => scope.lazyPut(_Service.new), throwsStateError);
@@ -446,7 +446,7 @@ void main() {
       Future<bool>? deleting;
       final service = _WorkingService(StateError('hook'), [], gate,
           cancel: () => deleting = scope.delete<_Service>());
-      scope.lazyPut<_Service>(() => service, isFactory: true);
+      scope.putFactory<_Service>(() => service);
       expect(() => scope.find<_Service>(), throwsStateError);
       expect(deleting, isNotNull);
       expect(() => scope.lazyPut(_Service.new), throwsStateError);
@@ -463,7 +463,7 @@ void main() {
       final failure = StateError('close');
       final service =
           _Service(failure: StateError('init'), close: () => gate.future);
-      scope.lazyPut(() => service, isFactory: true);
+      scope.putFactory(() => service);
       expect(() => scope.find<_Service>(), throwsStateError);
       final expected = throwsA(isA<LevitDisposalException>().having(
           (e) => e.failures.single.error, 'cleanup error', same(failure)));
@@ -487,8 +487,7 @@ void main() {
       final failed = _WorkingService(failure, [], gate,
           cancel: () => throw errors[0], close: () => throw errors[2]);
       var attempts = 0;
-      scope.lazyPut<_Service>(() => ++attempts == 1 ? failed : _Service(),
-          isFactory: true);
+      scope.putFactory<_Service>(() => ++attempts == 1 ? failed : _Service());
       expect(() => scope.find<_Service>(), throwsA(same(failure)));
       expect(scope.describe().registrations.single.ownedInstances, 0);
       gate.completeError(errors[1]);
@@ -506,16 +505,29 @@ void main() {
     });
   });
 
+  test('sync and async registration preserve the same instantiated singleton',
+      () async {
+    final scope = LevitScope.root();
+    addTearDown(scope.dispose);
+    final original = scope.put(_Impl.new);
+    scope.lazyPut(_Impl.new);
+    final trigger = scope.lazyPutAsync(() async => _Impl());
+    expect(await trigger(), same(original));
+    expect(() => scope.putFactory(_Impl.new), throwsStateError);
+    expect(() => scope.putFactoryAsync(() async => _Impl()), throwsStateError);
+    expect(scope.find<_Impl>(), same(original));
+  });
+
   group('factory over aliased registration', () {
     test(
         'lazyPut with isFactory rejects replacing an aliased uninstantiated singleton',
         () async {
       final scope = LevitScope.root();
       scope.lazyPut<_Impl>(() => _Impl());
-      scope.bindExisting<_Port, _Impl>();
+      scope.alias<_Port, _Impl>();
 
       expect(
-        () => scope.lazyPut<_Impl>(() => _Impl(), isFactory: true),
+        () => scope.putFactory<_Impl>(() => _Impl()),
         throwsStateError,
       );
 
@@ -527,10 +539,10 @@ void main() {
         () async {
       final scope = LevitScope.root();
       scope.lazyPutAsync<_Impl>(() async => _Impl());
-      scope.bindExisting<_Port, _Impl>();
+      scope.alias<_Port, _Impl>();
 
       expect(
-        () => scope.lazyPutAsync<_Impl>(() async => _Impl(), isFactory: true),
+        () => scope.putFactoryAsync<_Impl>(() async => _Impl()),
         throwsStateError,
       );
 
@@ -544,9 +556,8 @@ void main() {
       var next = 0;
       final parent = LevitScope.root('parent');
       final child = parent.createScope('child');
-      parent.lazyPut(
+      parent.putFactory(
         () => Resource(++next, closed),
-        isFactory: true,
         permanent: true,
       );
       child.find<Resource>();
@@ -556,7 +567,7 @@ void main() {
       await parent.reset(); // Explicit permanence survives a non-forced reset.
       expect(closed, isEmpty);
       expect(
-        () => parent.lazyPut(() => Resource(3, closed), isFactory: true),
+        () => parent.putFactory(() => Resource(3, closed)),
         throwsStateError,
       );
       expect(() => parent.lazyPut(() => Resource(3, closed)), throwsStateError);
@@ -578,7 +589,7 @@ void main() {
           final closed = <int>[];
           final scope = LevitScope.root();
           final create = Completer<Resource>();
-          scope.lazyPutAsync(() => create.future, isFactory: true);
+          scope.putFactoryAsync(() => create.future);
           final result = scope.findAsync<Resource>();
           final rejected = expectLater(result, throwsStateError);
           var finished = false;
@@ -607,7 +618,7 @@ void main() {
         final closed = <int>[];
         final creates = List.generate(3, (_) => Completer<Resource>());
         var index = 0;
-        scope.lazyPutAsync(() => creates[index++].future, isFactory: true);
+        scope.putFactoryAsync(() => creates[index++].future);
         final first = scope.findAsync<Resource>();
         final duplicate = Resource(1, closed);
         creates[0].complete(duplicate);
@@ -634,13 +645,12 @@ void main() {
       final closed = <int>[];
       scope.put(() => Resource(0, closed));
       expect(
-        () => scope.lazyPutAsync(() async => Resource(1, closed),
-            isFactory: true),
+        () => scope.putFactoryAsync(() async => Resource(1, closed)),
         throwsStateError,
       );
       await scope.delete<Resource>();
       final creation = Completer<Resource>();
-      scope.lazyPutAsync(() => creation.future, isFactory: true);
+      scope.putFactoryAsync(() => creation.future);
       final result = scope.findAsync<Resource>();
       final rejected = expectLater(result, throwsStateError);
       final deleting = scope.delete<Resource>(force: true);
@@ -651,7 +661,7 @@ void main() {
       creation.complete(Resource(1, closed));
       await deleting;
       await rejected;
-      scope.lazyPutAsync(() async => Resource(2, closed), isFactory: true);
+      scope.putFactoryAsync(() async => Resource(2, closed));
       await scope.findAsync<Resource>();
       await scope.dispose();
       expect(closed, [0, 1, 2]);
@@ -660,7 +670,7 @@ void main() {
     test('failed pending creation does not strand removal', () async {
       final scope = LevitScope.root();
       final create = Completer<Resource>();
-      scope.lazyPutAsync(() => create.future, isFactory: true);
+      scope.putFactoryAsync(() => create.future);
       final failed = expectLater(
         scope.findAsync<Resource>(),
         throwsArgumentError,
@@ -678,8 +688,7 @@ void main() {
         final scope = LevitScope.root();
         scope.put(() => Resource(0, closed), tag: 'singleton');
         var id = 0;
-        scope.lazyPut(() => Resource(++id, closed, fail: true),
-            isFactory: true);
+        scope.putFactory(() => Resource(++id, closed, fail: true));
         scope.find<Resource>();
         scope.find<Resource>();
         await expectLater(
@@ -702,7 +711,7 @@ void main() {
         final scope = LevitScope.root();
         final closed = <int>[];
         final create = Completer<Resource>();
-        scope.lazyPutAsync(() => create.future, isFactory: true);
+        scope.putFactoryAsync(() => create.future);
         final rejected = expectLater(
           scope.findAsync<Resource>(),
           throwsStateError,
@@ -756,9 +765,8 @@ void main() {
       () async {
         final scope = LevitScope.root('factory_release');
         var count = 0;
-        scope.lazyPut<_DisposableItem>(
+        scope.putFactory<_DisposableItem>(
           () => _DisposableItem(failClose: ++count == 1),
-          isFactory: true,
         );
 
         final failing = scope.find<_DisposableItem>();
@@ -812,7 +820,7 @@ void main() {
 
       final scope = LevitScope.root()
         ..drainTimeout = const Duration(milliseconds: 50);
-      scope.lazyPut(_FactoryItem.new, isFactory: true);
+      scope.putFactory(_FactoryItem.new);
 
       final item = scope.find<_FactoryItem>();
       final stalled = Completer<void>();
@@ -841,11 +849,11 @@ void main() {
         () async {
       final scope = LevitScope.root();
       var count = 0;
-      scope.lazyPut<_FactoryItem>(() {
+      scope.putFactory<_FactoryItem>(() {
         count++;
         if (count == 2) return _FailingOnInitItem();
         return _FactoryItem();
-      }, isFactory: true);
+      });
 
       final first = scope.find<_FactoryItem>();
       expect(() => scope.find<_FactoryItem>(), throwsStateError);
@@ -926,7 +934,7 @@ void main() {
           } else {
             scope.lazyPut(build);
           }
-          scope.bindExisting<_Port5, _Service5>();
+          scope.alias<_Port5, _Service5>();
           if (asyncBuilder) {
             await expectLater(
                 child.findAsync<_Port5>(), throwsA(same(failure)));
@@ -978,9 +986,9 @@ void main() {
                 })
               : _Service5(),
           tag: tag);
-      scope.bindExisting<_Port5, _Service5>(sourceTag: tag);
-      scope.bindExisting<_Port5, _Service5>(sourceTag: tag, tag: 'second');
-      scope.bindExisting<_Port5, _Service5>(sourceTag: otherTag, tag: 'other');
+      scope.alias<_Port5, _Service5>(sourceTag: tag);
+      scope.alias<_Port5, _Service5>(sourceTag: tag, tag: 'second');
+      scope.alias<_Port5, _Service5>(sourceTag: otherTag, tag: 'other');
       await expectLater(
           scope.findAsync<_Service5>(tag: tag), throwsA(same(error)));
       final retry = scope.find<_Port5>();
@@ -998,8 +1006,8 @@ void main() {
       addTearDown(() => LevitScope.removeMiddleware(observer));
       final error = ArgumentError('attach');
       final failed = _Service5(attach: () {
-        scope.bindExisting<_Port5, _Service5>();
-        scope.bindExisting<_Port5, _Service5>(tag: 'second');
+        scope.alias<_Port5, _Service5>();
+        scope.alias<_Port5, _Service5>(tag: 'second');
         scope.find<_Port5>();
         throw error;
       });
@@ -1013,7 +1021,7 @@ void main() {
       expect(scope.findOrNull<_Port5>(), isNull);
       expect(await scope.findOrNullAsync<_Port5>(tag: 'second'), isNull);
       final next = scope.put(_Service5.new);
-      scope.bindExisting<_Port5, _Service5>();
+      scope.alias<_Port5, _Service5>();
       expect(scope.find<_Port5>(), same(next));
       await expectLater(
           scope.dispose(),
@@ -1098,7 +1106,7 @@ void main() {
           resource.closed = true;
         },
       );
-      final scope = LevitScope.root()..lazyPut(_Resource.new, isFactory: true);
+      final scope = LevitScope.root()..putFactory(_Resource.new);
       final instance = scope.find<_Resource>()..active = true;
       await expectLater(scope.delete<_Resource>(), throwsStateError);
       expect(scope.isRegistered<_Resource>(), isTrue);

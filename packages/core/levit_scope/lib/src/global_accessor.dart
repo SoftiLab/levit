@@ -158,13 +158,26 @@ class Ls {
     S Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
   }) {
     currentScope.lazyPut<S>(
       builder,
       tag: tag,
       permanent: permanent,
-      isFactory: isFactory,
+    );
+  }
+
+  /// {@macro levit_scope.put_factory}
+  ///
+  /// Delegates to [currentScope].
+  static void putFactory<S>(
+    S Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  }) {
+    currentScope.putFactory<S>(
+      builder,
+      tag: tag,
+      permanent: permanent,
     );
   }
 
@@ -175,24 +188,37 @@ class Ls {
     Future<S> Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
   }) {
     return currentScope.lazyPutAsync<S>(
       builder,
       tag: tag,
       permanent: permanent,
-      isFactory: isFactory,
     );
   }
 
-  /// {@macro levit_scope.bind_existing}
+  /// {@macro levit_scope.put_factory_async}
   ///
   /// Delegates to [currentScope].
-  static void bindExisting<Alias, Concrete extends Alias>({
+  static Future<S> Function() putFactoryAsync<S>(
+    Future<S> Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  }) {
+    return currentScope.putFactoryAsync<S>(
+      builder,
+      tag: tag,
+      permanent: permanent,
+    );
+  }
+
+  /// {@macro levit_scope.alias}
+  ///
+  /// Delegates to [currentScope].
+  static void alias<Alias, Concrete extends Alias>({
     Object? sourceTag,
     Object? tag,
   }) {
-    currentScope.bindExisting<Alias, Concrete>(sourceTag: sourceTag, tag: tag);
+    currentScope.alias<Alias, Concrete>(sourceTag: sourceTag, tag: tag);
   }
 
   /// {@macro levit_scope.find}
@@ -285,6 +311,11 @@ class Ls {
   }
 }
 
+// Only a live synchronous bridge needs the zone comparison.
+bool _crossesScopeBoundary(Zone self, Zone zone) =>
+    identical(zone, self) ||
+    !identical(Zone.current[LsSpi._zoneScopeKey], zone[LsSpi._zoneScopeKey]);
+
 R _scopeRunHandler<R>(
   Zone self,
   ZoneDelegate parent,
@@ -292,9 +323,9 @@ R _scopeRunHandler<R>(
   R Function() f,
 ) {
   final previousSync = Ls._syncScope;
-  final clearSync = identical(zone, self) ||
-      !identical(Zone.current[LsSpi._zoneScopeKey], zone[LsSpi._zoneScopeKey]);
-  if (clearSync) Ls._syncScope = null;
+  if (previousSync != null && _crossesScopeBoundary(self, zone)) {
+    Ls._syncScope = null;
+  }
   Ls._activeZoneScopeDepth++;
   try {
     return parent.run(zone, f);
@@ -312,9 +343,9 @@ R _scopeRunUnaryHandler<R, T>(
   T arg,
 ) {
   final previousSync = Ls._syncScope;
-  final clearSync = identical(zone, self) ||
-      !identical(Zone.current[LsSpi._zoneScopeKey], zone[LsSpi._zoneScopeKey]);
-  if (clearSync) Ls._syncScope = null;
+  if (previousSync != null && _crossesScopeBoundary(self, zone)) {
+    Ls._syncScope = null;
+  }
   Ls._activeZoneScopeDepth++;
   try {
     return parent.runUnary(zone, f, arg);
@@ -333,9 +364,9 @@ R _scopeRunBinaryHandler<R, T1, T2>(
   T2 arg2,
 ) {
   final previousSync = Ls._syncScope;
-  final clearSync = identical(zone, self) ||
-      !identical(Zone.current[LsSpi._zoneScopeKey], zone[LsSpi._zoneScopeKey]);
-  if (clearSync) Ls._syncScope = null;
+  if (previousSync != null && _crossesScopeBoundary(self, zone)) {
+    Ls._syncScope = null;
+  }
   Ls._activeZoneScopeDepth++;
   try {
     return parent.runBinary(zone, f, arg1, arg2);

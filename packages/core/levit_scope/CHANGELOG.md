@@ -1,3 +1,14 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Breaking
+
+- Replace `isFactory: true` on `lazyPut` / `lazyPutAsync` with first-class
+  `putFactory` and `putFactoryAsync` methods across `LevitScope` and `Ls`.
+- Rename `bindExisting` to `alias` (and middleware registration source
+  `'bindExisting'` to `'alias'`).
+
 ## 0.4.0
 
 The planned 0.3.1 release was skipped. Its changes are included here. See the

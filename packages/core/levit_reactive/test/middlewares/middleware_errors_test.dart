@@ -63,7 +63,7 @@ void main() {
     });
     tearDown(() async {
       Lx.clearMiddlewares();
-      await source.close();
+      await source.dispose();
     });
 
     void guarded(void Function() body) =>

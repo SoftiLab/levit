@@ -23,12 +23,12 @@ void main() {
     LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);
     addTearDown(LevitTaskTelemetry.detach);
     var loads = 0;
-    final map = LevitAsyncMap<String, String>(
+    final map = LxAsyncMap<String, String>(
       (_, __) {
         if (++loads == 3) throw StateError('private-failure');
         return 'private-result-$loads';
       },
-      metadata: const LevitTaskMetadata(sensitive: true),
+      metadata: const LevitTaskMeta(sensitive: true),
     );
     addTearDown(map.dispose);
     expect(await map.fetch('key'), 'private-result-1');
@@ -61,7 +61,7 @@ void main() {
       const rawKey = 'member-private@example.com';
       final map = LxSpi.runWithOwner(
         'catalog-feature',
-        () => LevitAsyncMap<String, int>((k, _) => 1, name: 'pages'),
+        () => LxAsyncMap<String, int>((k, _) => 1, name: 'pages'),
       );
       try {
         final view = map.entry(rawKey);
@@ -80,7 +80,7 @@ void main() {
           expect(json, contains('pages['));
         }
       } finally {
-        await map.close();
+        await map.dispose();
         Levit.disableAutoLinking();
       }
     },
@@ -124,7 +124,7 @@ void main() {
         isNot(contains('new-secret')),
       );
       expect(jsonEncode(LevitMonitor.snapshot), isNot(contains('new-secret')));
-      await value.close();
+      await value.dispose();
     },
   );
   test(
@@ -206,7 +206,7 @@ void main() {
       );
       await expectLater(monitor.close(), throwsA(isA<LevitMonitorException>()));
       expect(next.closed, isTrue);
-      await value.close();
+      await value.dispose();
     },
   );
   test(
@@ -250,17 +250,17 @@ void main() {
       expect(LevitMonitor.snapshot!['taskTrees'], isEmpty);
       expect(await engine.schedule((_) => 42), 42);
       await engine.dispose();
-      await value.close();
+      await value.dispose();
     },
   );
   test('worker statistics are opt in and restored on detach', () async {
-    Levit.enableWatchMonitoring = false;
+    Levit.enableWorkerStats = false;
     await LevitMonitor.attach(transport: _Sink());
-    expect(Levit.enableWatchMonitoring, isFalse);
+    expect(Levit.enableWorkerStats, isFalse);
     await LevitMonitor.attach(transport: _Sink(), enableWorkerStatistics: true);
-    expect(Levit.enableWatchMonitoring, isTrue);
+    expect(Levit.enableWorkerStats, isTrue);
     await LevitMonitor.detach();
-    expect(Levit.enableWatchMonitoring, isFalse);
+    expect(Levit.enableWorkerStats, isFalse);
   });
   test(
     'scope progress identifies pending initialization and unfinished cleanup',

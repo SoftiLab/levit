@@ -94,9 +94,9 @@ class LevitFanInBenchmark extends BenchmarkImplementation {
   @override
   Future<void> teardown() async {
     output.removeListener(listener);
-    await output.close();
+    await output.dispose();
     for (final input in inputs) {
-      await input.close();
+      await input.dispose();
     }
   }
 }

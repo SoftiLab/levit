@@ -25,7 +25,7 @@ class _TaskExecutionConfig {
   void Function(double progress)? onProgress;
   void Function()? onCancel;
   void Function(LevitTaskEvent event)? onEvent;
-  LevitTaskMetadata metadata;
+  LevitTaskMeta metadata;
 
   _TaskExecutionConfig({
     required this.task,
@@ -135,13 +135,41 @@ final class _ScheduledResult<T> implements Future<T> {
 }
 
 class _TaskGroup {
-  final Object key;
-  final ListQueue<_TaskExecution> outstanding = ListQueue<_TaskExecution>();
-  _TaskExecution? coalescedTail;
-
   _TaskGroup(this.key);
 
-  _TaskExecution? get latest => outstanding.isEmpty ? null : outstanding.last;
+  final Object key;
+  _TaskExecution? coalescedTail;
+
+  // Most keys have only one execution. Allocate a FIFO only on contention.
+  _TaskExecution? head;
+  ListQueue<_TaskExecution>? _waiting;
+
+  void add(_TaskExecution execution) {
+    if (head == null) {
+      head = execution;
+    } else {
+      (_waiting ??= ListQueue<_TaskExecution>()).add(execution);
+    }
+  }
+
+  void remove(_TaskExecution execution) {
+    final waiting = _waiting;
+    if (identical(head, execution)) {
+      head =
+          waiting != null && waiting.isNotEmpty ? waiting.removeFirst() : null;
+    } else {
+      waiting?.remove(execution);
+    }
+    if (identical(coalescedTail, execution)) coalescedTail = null;
+  }
+
+  List<_TaskExecution> snapshot() =>
+      [if (head case final first?) first, ...?_waiting];
+
+  _TaskExecution? get latest {
+    final waiting = _waiting;
+    return waiting != null && waiting.isNotEmpty ? waiting.last : head;
+  }
 }
 
 Queue<_TaskExecution> _queueForPriority({

@@ -57,10 +57,10 @@ class LevitAnimatedBenchmark extends _ProgressBar {
   void publish(double value) => progress.value = value;
 
   @override
-  Widget build(BuildContext context) => LBuilder(progress, render);
+  Widget build(BuildContext context) => LWatch.value(progress, render);
 
   @override
-  Future<void> teardown() async => progress.close();
+  Future<void> teardown() async => progress.dispose();
 }
 
 class VanillaAnimatedBenchmark extends _ProgressBar {

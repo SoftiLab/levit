@@ -35,8 +35,7 @@ class PhotoJob {
       stage == PhotoStage.optimizing;
 }
 
-class PhotoQueueController extends LevitController
-    with LevitReactiveTasksMixin {
+class PhotoQueueController extends LevitController with LevitTasksMixin {
   PhotoQueueController(this.repo, this.resizer);
   final WorkRepository repo;
   final PhotoResizer resizer;

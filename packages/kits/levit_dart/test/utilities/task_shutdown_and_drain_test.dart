@@ -5,8 +5,7 @@ import 'package:levit_dart/tasks.dart';
 import 'package:levit_dart/utilities.dart';
 import 'package:test/test.dart';
 
-class _ReactiveTaskController extends LevitController
-    with LevitReactiveTasksMixin {}
+class _ReactiveTaskController extends LevitController with LevitTasksMixin {}
 
 class _CancelOnQueuedMiddleware extends LevitTaskMiddleware {
   final LevitTaskEngine engine;
@@ -44,7 +43,7 @@ class _CorruptCacheProvider implements LevitTaskCacheProvider {
 FutureOr<void> _noopIsolateLoop() {}
 
 class _ReactiveTasksAsyncMapController extends LevitController
-    with LevitReactiveTasksMixin {
+    with LevitTasksMixin {
   late final items = lxAsyncMap<int, int>((key, _) async => key * 2);
 }
 
@@ -71,7 +70,7 @@ class _CountingLoopService implements LevitLoopService {
   Future<void> stop() async {
     stopCalls++;
     await stopGate.future;
-    await _status.close();
+    await _status.dispose();
   }
 }
 
@@ -94,15 +93,15 @@ class _FailingWriteCache implements LevitTaskCacheProvider {
 class _LazyClosingTasksController extends LevitController
     with LevitTasksMixin {}
 
-class Owner extends LevitController with LevitReactiveTasksMixin {}
+class Owner extends LevitController with LevitTasksMixin {}
 
 class PlainOwner extends LevitController with LevitTasksMixin {}
 
 class TimeFirstOwner extends LevitController
-    with LevitTimeMixin, LevitReactiveTasksMixin {}
+    with LevitTimeMixin, LevitTasksMixin {}
 
 class TasksFirstOwner extends LevitController
-    with LevitReactiveTasksMixin, LevitTimeMixin {}
+    with LevitTasksMixin, LevitTimeMixin {}
 
 class LoopFirstOwner extends LevitController
     with LevitLoopMixin, LevitTasksMixin {}
@@ -123,7 +122,7 @@ class ProbeService implements LevitLoopService {
   @override
   Future<void> stop() async {
     stopped = true;
-    await status.close();
+    await status.dispose();
   }
 }
 
@@ -183,7 +182,7 @@ void main() {
     );
 
     test(
-      'LevitTaskConflictPolicy.restart preserves running task when queue is at maxPending',
+      'LevitTaskPolicy.restart preserves running task when queue is at maxPending',
       () async {
         final engine = LevitTaskEngine(maxConcurrent: 1, maxPending: 1);
         final started = Completer<void>();
@@ -203,7 +202,7 @@ void main() {
           () => engine.submit<int>(
             (_) => 3,
             id: 'job',
-            conflictPolicy: LevitTaskConflictPolicy.restart,
+            conflictPolicy: LevitTaskPolicy.restart,
           ),
           throwsA(isA<LevitTaskQueueFullException>()),
         );
@@ -271,11 +270,11 @@ void main() {
     });
 
     test(
-      'LevitAsyncMap.isFresh is true during LxSuccess notification and false while closing',
+      'LxAsyncMap.isFresh is true during LxSuccess notification and false while closing',
       () async {
         final gate = Completer<int>();
-        late LevitAsyncMap<String, int> map;
-        map = LevitAsyncMap<String, int>((_, __) => gate.future);
+        late LxAsyncMap<String, int> map;
+        map = LxAsyncMap<String, int>((_, __) => gate.future);
 
         bool? freshInsideListener;
         final entry = map.entry('k');
@@ -296,7 +295,7 @@ void main() {
     );
 
     test(
-      'LevitReactiveTasksMixin does not leave isBusy true on synchronous cancel during submit',
+      'LevitTasksMixin does not leave isBusy true on synchronous cancel during submit',
       () async {
         final scope = LevitScope.root('sync_cancel');
         final controller = scope.put(_ReactiveTaskController.new);
@@ -508,7 +507,7 @@ void main() {
     );
 
     test(
-      'lxAsyncMap shares LevitReactiveTasksMixin.taskEngine, isFresh does not track reactives, and invalidateAll visits every key',
+      'lxAsyncMap shares LevitTasksMixin.taskEngine, isFresh does not track reactives, and invalidateAll visits every key',
       () async {
         final scope = LevitScope.root('reactive_tasks_map');
         final controller = scope.put(_ReactiveTasksAsyncMapController.new);
@@ -527,12 +526,12 @@ void main() {
         await controller.items.refresh(3);
         expect(recomputes, 1);
         probe.removeListener(noop);
-        await probe.close();
+        await probe.dispose();
 
         // invalidateAll attempts all keys even if the first active key throws.
         var failKey1 = false;
         var key2Loads = 0;
-        final map = LevitAsyncMap<int, int>((key, _) async {
+        final map = LxAsyncMap<int, int>((key, _) async {
           if (key == 1 && failKey1) throw StateError('key1 failed');
           if (key == 2) key2Loads++;
           return key;
@@ -551,7 +550,7 @@ void main() {
 
         e1.removeListener(noop);
         e2.removeListener(noop);
-        await map.close();
+        await map.dispose();
         await scope.dispose();
       },
     );
@@ -582,7 +581,7 @@ void main() {
             (_) async => 2,
             id: 'work',
             group: subGroup,
-            conflictPolicy: LevitTaskConflictPolicy.reject,
+            conflictPolicy: LevitTaskPolicy.reject,
             onEvent: rejectEvents.add,
           ),
           throwsA(isA<LevitTaskConflictException>()),
@@ -597,7 +596,7 @@ void main() {
           (_) async => 3,
           id: 'work',
           group: subGroup,
-          conflictPolicy: LevitTaskConflictPolicy.drop,
+          conflictPolicy: LevitTaskPolicy.drop,
           onEvent: dropEvents.add,
         );
         await expectLater(
@@ -634,7 +633,7 @@ void main() {
             (_) async => 6,
             id: 'work',
             group: subGroup,
-            conflictPolicy: LevitTaskConflictPolicy.restart,
+            conflictPolicy: LevitTaskPolicy.restart,
             onEvent: restartFullEvents.add,
           ),
           throwsA(isA<LevitTaskQueueFullException>()),
@@ -728,7 +727,7 @@ void main() {
           final countdown = timeOwner?.startCountdown(
             duration: const Duration(hours: 1),
           );
-          final engine = controller is LevitReactiveTasksMixin
+          final engine = controller is LevitTasksMixin
               ? controller.taskEngine
               : (controller as LevitTasksMixin).taskEngine;
           final release = Completer<void>();

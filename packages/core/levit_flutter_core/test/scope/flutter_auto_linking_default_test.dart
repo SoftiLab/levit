@@ -20,7 +20,7 @@ void main() {
       LevitAutoLinkSpi.resetAutoLinkingPreference();
 
       late _AutoLinkedController controller;
-      final lifecycle = LevitScopeLifecycleController();
+      final lifecycle = LScopeController();
 
       await tester.pumpWidget(
         Directionality(
@@ -39,24 +39,24 @@ void main() {
       expect(controller.count.isDisposed, isFalse);
 
       await tester.pumpWidget(const SizedBox.shrink());
-      await lifecycle.close();
+      await lifecycle.dispose();
 
       expect(controller.count.isDisposed, isTrue);
     });
 
     testWidgets(
-      'LAsyncScope enables auto-linking automatically on first mount',
+      'LScope.async enables auto-linking automatically on first mount',
       (tester) async {
         Levit.disableAutoLinking();
         LevitAutoLinkSpi.resetAutoLinkingPreference();
 
         late _AutoLinkedController controller;
-        final lifecycle = LevitScopeLifecycleController();
+        final lifecycle = LScopeController();
 
         await tester.pumpWidget(
           Directionality(
             textDirection: TextDirection.ltr,
-            child: LAsyncScope(
+            child: LScope.async(
               lifecycle: lifecycle,
               configure: (scope) async {
                 controller = scope.put(() => _AutoLinkedController());
@@ -69,7 +69,7 @@ void main() {
 
         expect(Levit.isAutoLinkingEnabled, isTrue);
         await tester.pumpWidget(const SizedBox.shrink());
-        await lifecycle.close();
+        await lifecycle.dispose();
 
         expect(controller.count.isDisposed, isTrue);
       },
@@ -80,7 +80,7 @@ void main() {
       expect(Levit.isAutoLinkingEnabled, isFalse);
 
       late _AutoLinkedController controller;
-      final lifecycle = LevitScopeLifecycleController();
+      final lifecycle = LScopeController();
 
       await tester.pumpWidget(
         Directionality(
@@ -98,10 +98,10 @@ void main() {
       expect(Levit.isAutoLinkingEnabled, isFalse);
 
       await tester.pumpWidget(const SizedBox.shrink());
-      await lifecycle.close();
+      await lifecycle.dispose();
 
       expect(controller.count.isDisposed, isFalse);
-      await controller.count.close();
+      await controller.count.dispose();
     });
   });
 }

@@ -534,7 +534,7 @@ class LevitScopeDisposeEvent extends LevitDependencyEvent {
 /// {@category Middleware & Monitoring}
 class LevitDependencyRegisterEvent extends LevitDependencyEvent {
   /// Registration source (for example `'put'`, `'lazyPut'`, `'putFactory'`,
-  /// `'lazyPutAsync'`, `'putFactoryAsync'`, or `'bindExisting'`).
+  /// `'lazyPutAsync'`, `'putFactoryAsync'`, or `'alias'`).
   final String source;
 
   /// Creates a dependency registration event.

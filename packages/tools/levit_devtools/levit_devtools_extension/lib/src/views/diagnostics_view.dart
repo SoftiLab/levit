@@ -49,7 +49,7 @@ class DiagnosticsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final diagnostics = context.levit.find<DiagnosticsController>();
 
-    return LBuilder<String?>(
+    return LWatch.value<String?>(
       diagnostics.findingSelection,
       (selected) => InspectorSplit(
         showDetail: selected != null,
@@ -77,7 +77,7 @@ class _FindingsListPane extends StatelessWidget {
         Text('Diagnostics', style: Theme.of(context).textTheme.titleLarge),
         const ComparisonControls(),
         const Divider(),
-        LBuilder<LevitDiagnosticSeverity?>(
+        LWatch.value<LevitDiagnosticSeverity?>(
           diagnostics.severity,
           (severity) => DropdownButton<String>(
             isExpanded: true,
@@ -93,7 +93,7 @@ class _FindingsListPane extends StatelessWidget {
         Row(
           children: [
             const Expanded(child: Text('Listener threshold')),
-            LBuilder<int>(
+            LWatch.value<int>(
               preferences.highListenerThreshold,
               (threshold) => DropdownButton<int>(
                 value: threshold,

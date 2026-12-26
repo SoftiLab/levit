@@ -162,7 +162,7 @@ void main() {
   );
 
   testWidgets(
-    'unnamed LAsyncRouteScope without route settings name uses unique fallback',
+    'unnamed LRouteScope.async without route settings name uses unique fallback',
     (tester) async {
       final logs = <String>[];
       late String capturedScopeName;
@@ -178,7 +178,7 @@ void main() {
                     onPressed: () {
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => LAsyncRouteScope(
+                          builder: (_) => LRouteScope.async(
                             configure: (scope) async {
                               capturedScopeName = scope.name;
                             },
@@ -203,7 +203,7 @@ void main() {
       );
 
       expect(find.text('async-route-fallback'), findsOneWidget);
-      expect(capturedScopeName.startsWith('LAsyncRouteScope@'), isTrue);
+      expect(capturedScopeName.startsWith('LRouteScope@'), isTrue);
       expect(
         logs.any((l) => l.contains('has the same name as ancestor')),
         isFalse,

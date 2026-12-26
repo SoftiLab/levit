@@ -1,3 +1,25 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Breaking
+
+- Scope replacement waits for initialization and teardown by default. Set a
+  finite `LScopeController.replacementTimeout` to permit overlap. The separate
+  cleanup limit remains 30 seconds per step.
+- Cancelled tasks retain their slots until exit by default. Set a finite
+  `LevitTaskEngine.cancellationGrace` to let waiting work overlap them.
+- Re-export the `0.5.0` Flutter widget consolidation (`LScope.async`,
+  `LRouteScope.async`, `LView.async`, `LWatch.value` / `select` / `status`,
+  `LLocalState`, `LScopeController`), lookup-only `context.levit`, single lazy
+  `LevitTasksMixin`, `LxAsyncMap`, `LevitTaskPolicy`, `LevitTaskMeta`, and
+  `dispose()`.
+- Rename `package:levit_flutter/levit_testing.dart` to
+  `package:levit_flutter/testing.dart` and update `closeScopeLifecycleInTest`
+  to take `LScopeController`.
+
+Requires `levit_dart` and `levit_flutter_core` at `^0.5.0`.
+
 ## 0.4.0
 
 The planned 0.3.1 release was skipped. Its changes are included here. See the

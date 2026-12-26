@@ -45,7 +45,7 @@ void main() {
       expect(combined, isNot(contains('secret-frame')));
       expect(combined, isNot(contains('SecretWidget')));
 
-      await secret.close();
+      await secret.dispose();
     },
   );
 

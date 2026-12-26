@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:levit_dart_core/levit_testing.dart';
+import 'package:levit_dart_core/testing.dart';
 import 'package:test/test.dart';
 
 class _Reader extends LevitController {
@@ -136,7 +136,7 @@ void main() {
           LxVar<int>(1),
           dispose: (value) async {
             order.add('custom-rx-was-disposed:${value.isDisposed}');
-            await value.close();
+            await value.dispose();
             reactiveClosed = true;
           },
         );
@@ -222,7 +222,7 @@ void main() {
           (ref) async => (
             ref.findStore(a),
             ref.findStore(a, localOnly: true),
-            await ref.findAsyncStore(b, tag: 'variant', localOnly: true),
+            await ref.findStoreAsync(b, tag: 'variant', localOnly: true),
           ),
         );
         final values = await combined.findIn(child);
@@ -244,7 +244,7 @@ void main() {
         });
         harness.run(() => store.find());
         var done = false;
-        final closing = harness.close().then((_) => done = true);
+        final closing = harness.dispose().then((_) => done = true);
         await Future<void>.delayed(Duration.zero);
         expect(done, isFalse);
         gate.complete();
@@ -256,7 +256,7 @@ void main() {
           return 1;
         });
         failure.findIn(broken.scope);
-        await expectLater(broken.close(), throwsA(isA<LevitTestException>()));
+        await expectLater(broken.dispose(), throwsA(isA<LevitTestException>()));
       },
     );
   });
@@ -272,15 +272,15 @@ void main() {
         late final LevitAsyncStore<int> first, second;
         first = LevitStore.async((ref) async {
           await ready.future;
-          return 1 + await ref.findAsyncStore(second);
+          return 1 + await ref.findStoreAsync(second);
         });
         second = LevitStore.async((ref) async {
           await ready.future;
-          return ref.findAsyncStore(first);
+          return ref.findStoreAsync(first);
         });
         final lookups = [
-          scope.findAsyncStore(first),
-          if (concurrent) scope.findAsyncStore(second)
+          scope.findStoreAsync(first),
+          if (concurrent) scope.findStoreAsync(second)
         ];
         ready.complete();
         await expectLater(
@@ -298,10 +298,10 @@ void main() {
       });
       second = LevitStore.async((ref) async {
         await Future<void>.value();
-        return ref.findAsyncStore(first);
+        return ref.findStoreAsync(first);
       });
       await expectLater(
-          scope.findAsyncStore(first).timeout(limit), throwsStateError);
+          scope.findStoreAsync(first).timeout(limit), throwsStateError);
       await scope.dispose().timeout(limit);
     });
 
@@ -310,9 +310,9 @@ void main() {
       final ready = Completer<int>();
       final shared = LevitStore.async((_) => ready.future);
       final readers = List.generate(2,
-          (_) => LevitStore.async((ref) async => ref.findAsyncStore(shared)));
+          (_) => LevitStore.async((ref) async => ref.findStoreAsync(shared)));
       final results =
-          Future.wait(readers.map((store) => scope.findAsyncStore(store)));
+          Future.wait(readers.map((store) => scope.findStoreAsync(store)));
       ready.complete(42);
       expect(await results, [42, 42]);
       await scope.dispose();
@@ -376,7 +376,7 @@ void main() {
         return 1;
       });
 
-      await scope.findAsyncStore(session);
+      await scope.findStoreAsync(session);
       await scope.dispose();
 
       expect(closed, ['session', 'repository', 'database']);

@@ -30,7 +30,7 @@ sealed class LxStatus<T> {
   final bool hasLastValue;
 
   /// Returns `true` if the status is [LxWaiting].
-  bool get isLoading => this is LxWaiting<T>;
+  bool get isWaiting => this is LxWaiting<T>;
 
   /// Returns `true` if the status is [LxError].
   bool get hasError => this is LxError<T>;
@@ -56,7 +56,7 @@ sealed class LxStatus<T> {
   /// Pattern-matches this status into a value of type [R].
   ///
   /// When [onIdle] is omitted, [LxIdle] falls back to [onWaiting], matching
-  /// `LStatusBuilder` behavior.
+  /// `LWatch.status` behavior.
   R when<R>({
     required R Function(T value) onSuccess,
     required R Function() onWaiting,
@@ -281,9 +281,6 @@ extension LxStatusReactiveExtensions<T> on LxReadable<LxStatus<T>> {
   /// Returns `true` if the status is [LxError].
   bool get isError => value is LxError<T>;
 
-  /// Alias for [isWaiting].
-  bool get isLoading => isWaiting;
-
   /// Returns the [LxStatus.lastValue] (the most recent successful value).
   T? get lastValue => value.lastValue;
 
@@ -379,7 +376,7 @@ extension LxStatusReactiveExtensions<T> on LxReadable<LxStatus<T>> {
   /// Creates an [LxWorker] dispatching callbacks by [LxStatus] variant.
   ///
   /// The caller owns the returned [LxWorker] and must `own(...)` or call
-  /// [LxWorker.close] when no longer needed.
+  /// [LxWorker.dispose] when no longer needed.
   LxWorker<LxStatus<T>> listen(
     void Function(T value) onSuccess, {
     void Function()? onIdle,

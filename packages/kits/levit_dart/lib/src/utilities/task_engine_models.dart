@@ -17,7 +17,7 @@ enum LevitTaskPriority {
 /// Defines what happens when a logical task ID already has pending work.
 ///
 /// {@category Tasks & Concurrency}
-enum LevitTaskConflictPolicy {
+enum LevitTaskPolicy {
   /// Synchronously rejects the new submission with a
   /// [LevitTaskConflictException].
   reject,
@@ -72,14 +72,14 @@ enum LevitTaskOutcome {
   cancelled,
 
   /// Execution was replaced by a newer submission under
-  /// [LevitTaskConflictPolicy.restart].
+  /// [LevitTaskPolicy.restart].
   superseded,
 
-  /// Submission was ignored under [LevitTaskConflictPolicy.drop].
+  /// Submission was ignored under [LevitTaskPolicy.drop].
   dropped,
 
   /// Submission was rejected synchronously under
-  /// [LevitTaskConflictPolicy.reject] or when [LevitTaskEngine.maxPending]
+  /// [LevitTaskPolicy.reject] or when [LevitTaskEngine.maxPending]
   /// queue capacity was exceeded ([LevitTaskQueueFullException]).
   rejected,
 
@@ -144,7 +144,7 @@ enum LevitTaskSkipReason {
   /// Superseded by a newer submission for the same logical task ID.
   superseded,
 
-  /// Ignored under [LevitTaskConflictPolicy.drop].
+  /// Ignored under [LevitTaskPolicy.drop].
   dropped,
 }
 
@@ -197,7 +197,7 @@ class LevitTaskCancelledException implements Exception {
 /// Stable, low-cardinality metadata attached to task executions.
 ///
 /// {@category Tasks & Concurrency}
-class LevitTaskMetadata {
+class LevitTaskMeta {
   /// A stable human-readable operation name.
   final String? debugName;
 
@@ -214,7 +214,7 @@ class LevitTaskMetadata {
   final Map<String, Object?> attributes;
 
   /// Creates task metadata.
-  const LevitTaskMetadata({
+  const LevitTaskMeta({
     this.debugName,
     this.category,
     this.blocksUserInteraction = false,
@@ -223,7 +223,7 @@ class LevitTaskMetadata {
   });
 
   /// Empty task metadata.
-  static const none = LevitTaskMetadata();
+  static const none = LevitTaskMeta();
 }
 
 class _LevitTaskCancellation {
@@ -521,7 +521,7 @@ class LevitTaskEvent {
   final LevitTaskPhase phase;
 
   /// Low-cardinality task metadata.
-  final LevitTaskMetadata metadata;
+  final LevitTaskMeta metadata;
 
   /// Assigned scheduling priority.
   final LevitTaskPriority priority;
@@ -582,7 +582,7 @@ class LevitTaskEvent {
   /// Creates a structured [LevitTaskEvent].
   ///
   /// When omitted, [executionId] defaults to [taskId], [phase] is inferred
-  /// from [type], [metadata] defaults to [LevitTaskMetadata.none], [timestamp]
+  /// from [type], [metadata] defaults to [LevitTaskMeta.none], [timestamp]
   /// defaults to `DateTime.now()`, and [queuedAt] defaults to
   /// `timestamp ?? DateTime.now()`.
   LevitTaskEvent({
@@ -595,7 +595,7 @@ class LevitTaskEvent {
     String? executionId,
     this.ownerPath = '?',
     LevitTaskPhase? phase,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     this.priority = LevitTaskPriority.normal,
     this.attempt = 0,
     this.maxRetries = 0,
@@ -616,7 +616,7 @@ class LevitTaskEvent {
     DateTime? timestamp,
   })  : executionId = executionId ?? taskId,
         phase = phase ?? _phaseForEvent(type),
-        metadata = metadata ?? LevitTaskMetadata.none,
+        metadata = metadata ?? LevitTaskMeta.none,
         timestamp = timestamp ?? DateTime.now(),
         queuedAt = queuedAt ?? timestamp ?? DateTime.now();
 
@@ -808,17 +808,17 @@ enum LevitTaskSubmissionDisposition {
   /// Admitted as a fresh independent execution.
   admitted,
 
-  /// Attached to an existing in-flight execution under [LevitTaskConflictPolicy.join].
+  /// Attached to an existing in-flight execution under [LevitTaskPolicy.join].
   joined,
 
-  /// Ignored under [LevitTaskConflictPolicy.drop].
+  /// Ignored under [LevitTaskPolicy.drop].
   dropped,
 
-  /// Replaced prior outstanding execution(s) under [LevitTaskConflictPolicy.restart].
+  /// Replaced prior outstanding execution(s) under [LevitTaskPolicy.restart].
   restarted,
 
   /// Replaced an already-queued trailing execution under
-  /// [LevitTaskConflictPolicy.coalesceLatest].
+  /// [LevitTaskPolicy.coalesceLatest].
   ///
   /// The first trailing submission queued behind a running execution receives
   /// [admitted]; subsequent submissions that overwrite that queued trailing
@@ -927,7 +927,7 @@ class LevitTaskExecutionSummary {
   final LevitTaskPhase phase;
 
   /// Stable task metadata.
-  final LevitTaskMetadata metadata;
+  final LevitTaskMeta metadata;
 
   /// Assigned scheduling priority.
   final LevitTaskPriority priority;
@@ -1154,7 +1154,7 @@ class LevitTaskTracker extends LevitTaskMiddleware implements LevitDisposable {
 
   /// Reactive flag that is `true` while any non-completed tracked execution
   /// has `metadata.blocksUserInteraction == true`.
-  late final LxComputed<bool> hasBlockingTasks = (() {
+  late final LxComputed<bool> hasBlockingTasks = LxComputed<bool>(() {
     final summaries = executions.value;
     if (summaries is _TaskExecutions) return summaries._blocking != 0;
     return summaries.values.any(
@@ -1162,7 +1162,7 @@ class LevitTaskTracker extends LevitTaskMiddleware implements LevitDisposable {
           summary.phase != LevitTaskPhase.completed &&
           summary.metadata.blocksUserInteraction,
     );
-  }).lx.named('hasBlockingTasks');
+  }).named('hasBlockingTasks');
 
   bool _attached = false;
   bool _disposed = false;
@@ -1240,8 +1240,8 @@ class LevitTaskTracker extends LevitTaskMiddleware implements LevitDisposable {
     _disposed = true;
     if (_attached) LevitTaskMiddleware.remove(this);
     _attached = false;
-    hasBlockingTasks.close();
-    executions.close();
+    hasBlockingTasks.dispose();
+    executions.dispose();
   }
 }
 
@@ -1383,7 +1383,7 @@ class LevitTaskDetails {
   final LevitTaskPhase phase;
 
   /// Stable task metadata.
-  final LevitTaskMetadata metadata;
+  final LevitTaskMeta metadata;
 
   /// Scheduling priority.
   final LevitTaskPriority priority;
@@ -1429,7 +1429,7 @@ class LevitTaskDetails {
     this.deadline,
     this.cancellationReason,
     this.phase = LevitTaskPhase.completed,
-    this.metadata = LevitTaskMetadata.none,
+    this.metadata = LevitTaskMeta.none,
     this.priority = LevitTaskPriority.normal,
     this.attempt = 0,
     this.outcome,
@@ -1453,7 +1453,7 @@ class LevitTaskDetails {
     DateTime? deadline,
     LevitTaskCancellationReason? cancellationReason,
     LevitTaskPhase? phase,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     LevitTaskPriority? priority,
     int? attempt,
     LevitTaskOutcome? outcome,

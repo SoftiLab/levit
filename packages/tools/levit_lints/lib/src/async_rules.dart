@@ -191,8 +191,8 @@ class _GlobalLookupVisitor extends SimpleAstVisitor<void> {
 ///
 /// Checks resolved calls on `Levit` (`delete`, `reset`, `runInScope`),
 /// `LevitScope`, `LevitScopeDisposable`, `LevitDisposable`, `LevitDrainable`,
-/// `LevitController`, `LevitScopeLifecycleController`, `LxReactive`, `LxBase`,
-/// `LxVar`, `LxWorker`, `LevitAsyncMap`, `LevitLoopService`,
+/// `LevitController`, `LScopeController`, `LxReactive`, `LxBase`,
+/// `LxVar`, `LxWorker`, `LxAsyncMap`, `LevitLoopService`,
 /// `LevitLoopEngine`, `LevitTaskEngine`, and `LevitTaskGroup`.
 ///
 /// `super.*` lifecycle invocations are intentionally excluded here and handled
@@ -202,7 +202,7 @@ class _GlobalLookupVisitor extends SimpleAstVisitor<void> {
 /// **Bad:**
 /// ```dart
 /// void shutdown(LevitScope scope, LxWorker worker) {
-///   worker.close();
+///   worker.dispose();
 ///   scope.dispose();
 /// }
 /// ```
@@ -210,7 +210,7 @@ class _GlobalLookupVisitor extends SimpleAstVisitor<void> {
 /// **Good:**
 /// ```dart
 /// Future<void> shutdown(LevitScope scope, LxWorker worker) async {
-///   await worker.close();
+///   await worker.dispose();
 ///   await scope.dispose();
 /// }
 /// ```
@@ -274,23 +274,22 @@ class _DiscardedFutureVisitor extends SimpleAstVisitor<void> {
       'LevitDisposable': {'dispose'},
       'LevitDrainable': {'drain'},
       'LevitController': {'onClose', 'onBeforeClose'},
-      'LevitScopeLifecycleController': {'close', 'replace', 'retry'},
-      'LxReactive': {'close'},
-      'LxBase': {'close'},
+      'LScopeController': {'dispose', 'replace', 'retry'},
+      'LxReactive': {'dispose'},
+      'LxBase': {'dispose'},
       'LxVar': {'unbind', 'drain'},
-      'LxWorker': {'close'},
+      'LxWorker': {'dispose'},
       'LevitLoopService': {'stop', 'drain'},
       'LevitLoopEngine': {'stopService', 'stopAllServices', 'dispose', 'drain'},
       'LevitTaskEngine': {'dispose', 'drain'},
       'LevitTaskGroup': {'dispose', 'drain'},
-      'LevitAsyncMap': {
+      'LxAsyncMap': {
         'fetch',
         'refresh',
         'evict',
         'invalidate',
         'invalidateAll',
         'drain',
-        'close',
         'dispose',
       },
     };

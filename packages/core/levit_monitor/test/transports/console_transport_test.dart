@@ -19,7 +19,7 @@ void main() {
 
       final rx = 0.lx.named('counter');
       final anon = 1.lx;
-      final computed = (() => rx.value * 2).lx.named('doubled');
+      final computed = LxComputed(() => rx.value * 2).named('doubled');
       final change = LevitReactiveChange<int>(
         timestamp: DateTime.now(),
         valueType: int,
@@ -156,9 +156,9 @@ void main() {
       expect(joined, contains('\x1B[0m'));
 
       await transport.close();
-      await rx.close();
-      await anon.close();
-      await computed.close();
+      await rx.dispose();
+      await anon.dispose();
+      await computed.dispose();
     });
 
     test(
@@ -261,7 +261,7 @@ void main() {
             sessionId: 's', level: LevitLogLevel.error, data: 'after-close'),
       );
       expect(lines, hasLength(13));
-      await rx.close();
+      await rx.dispose();
     });
 
     test('obfuscates sensitive values and listener contexts', () async {
@@ -310,7 +310,7 @@ void main() {
       expect(output, isNot(contains('SecretWidget')));
 
       await transport.close();
-      await secret.close();
+      await secret.dispose();
     });
 
     test(

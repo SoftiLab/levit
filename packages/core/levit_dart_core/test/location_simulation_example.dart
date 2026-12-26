@@ -67,7 +67,7 @@ class LocationController extends LevitController {
 
     /// Declarative derived state.
     /// Automatically tracks `wayPoints` — no manual wiring.
-    distance = (() {
+    distance = LxComputed(() {
       var total = 0.0;
 
       for (int i = 0; i < wayPoints.length - 1; i++) {
@@ -79,7 +79,7 @@ class LocationController extends LevitController {
 
       print('Computed distance: $total');
       return total;
-    }).lx;
+    });
 
     /// Side effect:
     /// - sample location every second

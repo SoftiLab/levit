@@ -198,7 +198,7 @@ void main() {
       test('LevitReactiveGraphChangeEvent serialization', () {
         final dep1 = 0.lx.named('dep1');
         final dep2 = 1.lx.named('dep2');
-        final computed = (() => dep1.value + dep2.value).lx.named('sum');
+        final computed = LxComputed(() => dep1.value + dep2.value).named('sum');
 
         final event = LevitReactiveGraphChangeEvent(
           sessionId: 'test',

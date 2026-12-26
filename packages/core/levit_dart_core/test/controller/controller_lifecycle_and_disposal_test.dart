@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:levit_dart_core/levit_testing.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:levit_dart_core/testing.dart';
 import 'package:levit_scope/spi.dart';
 import 'package:test/test.dart';
 
@@ -37,7 +38,7 @@ class CustomReactive implements LxReactive<int> {
   set value(int v) {}
 
   @override
-  Future<void> close() async {}
+  Future<void> dispose() async {}
 
   @override
   void refresh() {}
@@ -62,7 +63,7 @@ class ThrowingReactive implements LxReactive<int> {
   int get value => 0;
 
   @override
-  Future<void> close() async {
+  Future<void> dispose() async {
     if (throwOnClose) {
       throw StateError('close fail');
     }
@@ -242,7 +243,7 @@ void main() {
 
         await controller.onClose();
 
-        expect(() => future.close(), returnsNormally);
+        expect(() => future.dispose(), returnsNormally);
       });
 
       test('calls Function on close', () async {
@@ -288,7 +289,7 @@ void main() {
 
         await controller.onClose();
 
-        expect(() => stream.close(), returnsNormally);
+        expect(() => stream.dispose(), returnsNormally);
         streamController.close();
       });
 
@@ -302,7 +303,7 @@ void main() {
         await controller.onClose();
 
         await Future.delayed(Duration.zero);
-        expect(() => computed.close(), returnsNormally);
+        expect(() => computed.dispose(), returnsNormally);
       });
     });
   });
@@ -525,13 +526,13 @@ void main() {
     test('failed factory controllers release owned and auto-linked resources',
         () async {
       final harness = LevitTestScope();
-      addTearDown(harness.close);
+      addTearDown(harness.dispose);
       final editors = <_Editor>[];
-      harness.lazyPut(() {
+      harness.putFactory(() {
         final editor = _Editor();
         editors.add(editor);
         return editor;
-      }, isFactory: true);
+      });
       for (var i = 0; i < 3; i++) {
         expect(() => harness.find<_Editor>(), throwsStateError);
       }
@@ -541,7 +542,7 @@ void main() {
         expect(editor.draft.isDisposed, isTrue);
         expect(editor.releases, 1);
       }
-      await harness.close();
+      await harness.dispose();
       expect(editors.map((editor) => editor.releases), [1, 1, 1]);
     });
   });
@@ -549,24 +550,28 @@ void main() {
   group('timed out drain closes owned resources', () {
     test(
       'timed-out controller drain closes sibling owned resources without a second timeout',
-      () async {
-        final scope = Levit.createScope('stuck-drain')
-          ..drainTimeout = const Duration(milliseconds: 60);
-        final controller = scope.put(_StuckDrainController.new);
+      () {
+        fakeAsync((clock) {
+          final scope = Levit.createScope('stuck-drain')
+            ..drainTimeout = const Duration(milliseconds: 60);
+          final controller = scope.put(_StuckDrainController.new);
 
-        final sw = Stopwatch()..start();
-        await expectLater(
-          scope.dispose(),
-          throwsA(isA<LevitDisposalException>()),
-        );
-        sw.stop();
+          LevitDisposalException? failure;
+          unawaited(scope.dispose().onError<LevitDisposalException>((error, _) {
+            failure = error;
+          }));
+          clock.elapse(const Duration(milliseconds: 59));
+          expect(failure, isNull);
+          expect(controller.abandonableChild.abandoned, isFalse);
+          expect(controller.siblingClosed, isFalse);
 
-        // Should finish after one drainTimeout, not two, and close all owned resources.
-        expect(sw.elapsedMilliseconds, lessThan(115));
-        expect(controller.abandonableChild.abandoned, isTrue);
-        expect(controller.abandonableChild.disposed, isTrue);
-        expect(controller.siblingClosed, isTrue);
-        expect(controller.state.isDisposed, isTrue);
+          clock.elapse(const Duration(milliseconds: 1));
+          expect(failure?.failures.single.error, isA<TimeoutException>());
+          expect(controller.abandonableChild.abandoned, isTrue);
+          expect(controller.abandonableChild.disposed, isTrue);
+          expect(controller.siblingClosed, isTrue);
+          expect(controller.state.isDisposed, isTrue);
+        });
       },
     );
   });

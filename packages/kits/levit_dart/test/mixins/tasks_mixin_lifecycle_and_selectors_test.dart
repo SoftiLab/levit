@@ -1,15 +1,15 @@
 import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
-import 'package:levit_dart/levit_testing.dart';
+import 'package:levit_dart/testing.dart';
 import 'package:levit_dart/tasks.dart';
 import 'package:levit_dart/utilities.dart';
 import 'package:test/test.dart';
 
-class _CheckoutController extends LevitController with LevitReactiveTasksMixin {
+class _CheckoutController extends LevitController with LevitTasksMixin {
   Future<String> submit(
     Completer<String> gate, {
-    LevitTaskConflictPolicy policy = LevitTaskConflictPolicy.reject,
+    LevitTaskPolicy policy = LevitTaskPolicy.reject,
   }) {
     return runTask<String>(
       (ctx) => Future.any<String>([
@@ -21,7 +21,7 @@ class _CheckoutController extends LevitController with LevitReactiveTasksMixin {
       ]),
       id: 'checkout',
       conflictPolicy: policy,
-      metadata: const LevitTaskMetadata(
+      metadata: const LevitTaskMeta(
         category: 'payments',
         blocksUserInteraction: true,
       ),
@@ -45,10 +45,9 @@ class Session extends LevitController with LevitTasksMixin {
   }
 }
 
-class OrphanController extends LevitController with LevitReactiveTasksMixin {}
+class OrphanController extends LevitController with LevitTasksMixin {}
 
-class _ReactiveTaskController extends LevitController
-    with LevitReactiveTasksMixin {
+class _ReactiveTaskController extends LevitController with LevitTasksMixin {
   final events = <LevitTaskEvent>[];
   @override
   void Function(LevitTaskEvent) get onTaskEvent => events.add;
@@ -58,12 +57,11 @@ class _ReactiveTaskController extends LevitController
 }
 
 class _OverlappingTasksController extends LevitController
-    with LevitReactiveTasksMixin {}
+    with LevitTasksMixin {}
 
 class _PlainTaskController extends LevitController with LevitTasksMixin {}
 
-class _ReactiveTaskController5 extends LevitController
-    with LevitReactiveTasksMixin {}
+class _ReactiveTaskController5 extends LevitController with LevitTasksMixin {}
 
 class _StuckTaskController extends LevitController with LevitTasksMixin {
   bool siblingDisposed = false;
@@ -83,7 +81,7 @@ class _StuckTaskController extends LevitController with LevitTasksMixin {
   }
 }
 
-class _Jobs extends LevitController with LevitReactiveTasksMixin {
+class _Jobs extends LevitController with LevitTasksMixin {
   _Jobs(this.autoCleanupDelay);
   @override
   final Duration? autoCleanupDelay;
@@ -93,13 +91,12 @@ class _Jobs extends LevitController with LevitReactiveTasksMixin {
 
 class _BasicTasksController extends LevitController with LevitTasksMixin {}
 
-class _ReactiveTasksController extends LevitController
-    with LevitReactiveTasksMixin {}
+class _ReactiveTasksController extends LevitController with LevitTasksMixin {}
 
 class TestTasksController extends LevitController with LevitTasksMixin {}
 
 class TestReactiveTasksController extends LevitController
-    with LevitReactiveTasksMixin {}
+    with LevitTasksMixin {}
 
 class _TimeController extends LevitController with LevitTimeMixin {}
 
@@ -134,7 +131,7 @@ void main() {
           Future<String>.sync(
             () => controller.submit(
               Completer<String>(),
-              policy: LevitTaskConflictPolicy.drop,
+              policy: LevitTaskPolicy.drop,
             ),
           ),
           throwsA(isA<LevitTaskDroppedException>()),
@@ -143,7 +140,7 @@ void main() {
         final secondGate = Completer<String>();
         final second = controller.submit(
           secondGate,
-          policy: LevitTaskConflictPolicy.restart,
+          policy: LevitTaskPolicy.restart,
         );
 
         await expectLater(first, throwsA(isA<LevitTaskSupersededException>()));
@@ -230,7 +227,7 @@ void main() {
           },
           id: 'sync',
           weight: 2,
-          metadata: const LevitTaskMetadata(
+          metadata: const LevitTaskMeta(
             category: 'sync',
             blocksUserInteraction: true,
           ),
@@ -269,7 +266,7 @@ void main() {
         final replacement = controller.runTask(
           (_) => 'new',
           id: 'search',
-          conflictPolicy: LevitTaskConflictPolicy.restart,
+          conflictPolicy: LevitTaskPolicy.restart,
         );
 
         expect(await replacement, 'new');
@@ -458,7 +455,7 @@ void main() {
         'LevitTasksMixin.runLatestOrNull returns result, null on supersede, and rethrows real errors',
         () async {
           final testScope = LevitTestScope(name: 'tasks_run_latest_or_null');
-          addTearDown(testScope.close);
+          addTearDown(testScope.dispose);
           final controller = testScope.put(_PlainTaskController.new);
 
           final direct = await controller.runLatestOrNull<int>(
@@ -499,12 +496,12 @@ void main() {
       );
 
       test(
-        'LevitReactiveTasksMixin.runLatestOrNull returns result, null on supersede, and rethrows real errors',
+        'LevitTasksMixin.runLatestOrNull returns result, null on supersede, and rethrows real errors',
         () async {
           final testScope = LevitTestScope(
             name: 'reactive_tasks_run_latest_or_null',
           );
-          addTearDown(testScope.close);
+          addTearDown(testScope.dispose);
           final controller = testScope.put(_ReactiveTaskController5.new);
 
           final direct = await controller.runLatestOrNull<String>(
@@ -549,23 +546,27 @@ void main() {
   group('stuck task teardown closes sibling resources', () {
     test(
       'non-cooperative stuck task times out once and still closes sibling controller resources',
-      () async {
-        final scope = Levit.createScope('stuck-task')
-          ..drainTimeout = const Duration(milliseconds: 60);
-        final controller = scope.put(_StuckTaskController.new);
-        controller.startHungWork();
-        await Future<void>.delayed(Duration.zero);
+      () {
+        fakeAsync((clock) {
+          final scope = Levit.createScope('stuck-task')
+            ..drainTimeout = const Duration(milliseconds: 60);
+          final controller = scope.put(_StuckTaskController.new);
+          controller.startHungWork();
+          clock.flushMicrotasks();
 
-        final sw = Stopwatch()..start();
-        await expectLater(
-          scope.dispose(),
-          throwsA(isA<LevitDisposalException>()),
-        );
-        sw.stop();
+          LevitDisposalException? failure;
+          unawaited(scope.dispose().onError<LevitDisposalException>((error, _) {
+            failure = error;
+          }));
+          clock.elapse(const Duration(milliseconds: 59));
+          expect(failure, isNull);
+          expect(controller.siblingDisposed, isFalse);
 
-        expect(sw.elapsedMilliseconds, lessThan(115));
-        expect(controller.siblingDisposed, isTrue);
-        expect(controller.counter.isDisposed, isTrue);
+          clock.elapse(const Duration(milliseconds: 1));
+          expect(failure?.failures.single.error, isA<TimeoutException>());
+          expect(controller.siblingDisposed, isTrue);
+          expect(controller.counter.isDisposed, isTrue);
+        });
       },
     );
 
@@ -633,7 +634,7 @@ void main() {
       final gate = Completer<int>();
       final first = jobs.runTask((_) => gate.future, id: 'save');
       Future<int> queue(int value) => jobs.runTask((_) => value,
-          id: 'save', conflictPolicy: LevitTaskConflictPolicy.coalesceLatest);
+          id: 'save', conflictPolicy: LevitTaskPolicy.coalesceLatest);
       final pending = queue(2);
       await jobs.taskGroup.runGroup(
           (group) => jobs.runTask((_) => 3, id: 'save', group: group));
@@ -826,7 +827,7 @@ void main() {
       );
     });
 
-    group('LevitReactiveTasksMixin conflict-policy helpers', () {
+    group('LevitTasksMixin conflict-policy helpers', () {
       test(
         'forwards conflict policies and reactive weight tracking across helpers',
         () async {
@@ -920,7 +921,7 @@ void main() {
       });
     });
 
-    group('LevitReactiveTasksMixin taskEngine access', () {
+    group('LevitTasksMixin taskEngine access', () {
       test(
         'lazy-inits engine before onInit for manual test construction',
         () async {

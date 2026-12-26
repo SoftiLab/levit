@@ -140,7 +140,7 @@ void main() {
     final joined = engine.submit(
       (_) => 2,
       id: 'next',
-      conflictPolicy: LevitTaskConflictPolicy.join,
+      conflictPolicy: LevitTaskPolicy.join,
     );
     expect(joined.executionId, queued.executionId);
     expect(
@@ -150,7 +150,7 @@ void main() {
     final dropped = engine.submit(
       (_) => 4,
       id: 'next',
-      conflictPolicy: LevitTaskConflictPolicy.drop,
+      conflictPolicy: LevitTaskPolicy.drop,
     );
     expect(await dropped.outcome, isA<LevitTaskDropped<int>>());
     release.complete();
@@ -208,7 +208,7 @@ void main() {
       final second = engine.submit(
         (_) => 2,
         id: 'same',
-        conflictPolicy: LevitTaskConflictPolicy.restart,
+        conflictPolicy: LevitTaskPolicy.restart,
       );
       expect(await first.outcome, isA<LevitTaskSuperseded<int>>());
       expect(await second.result, 2);
@@ -279,12 +279,12 @@ void main() {
       final tail = engine.submit(
         (_) => 1,
         id: 'upload',
-        conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+        conflictPolicy: LevitTaskPolicy.coalesceLatest,
       );
       final latest = engine.submit(
         (_) => 2,
         id: 'upload',
-        conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+        conflictPolicy: LevitTaskPolicy.coalesceLatest,
       );
       expect(engine.pendingCount, 1);
       expect(latest.executionId, tail.executionId);

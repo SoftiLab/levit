@@ -46,6 +46,19 @@ void main() {
     });
   });
 
+  test(
+      'a tagged factory belongs to the active scope and creates a value per lookup',
+      () async {
+    final scope = LevitScope.root('feature');
+    addTearDown(scope.dispose);
+    scope.run(() {
+      Ls.putFactory(Service.new, tag: 'item');
+      expect(Ls.find<Service>(tag: 'item'),
+          isNot(same(Ls.find<Service>(tag: 'item'))));
+    });
+    expect(Ls.findOrNull<Service>(tag: 'item'), isNull);
+  });
+
   group('ls lazy put proxy', () {
     test('Ls.lazyPut proxies', () async {
       await Ls.reset(force: true);
@@ -129,7 +142,7 @@ void main() {
       test('Ls.lazyPutAsync registers an async factory', () async {
         Future<Service> builder() async => Service();
 
-        Ls.lazyPutAsync(builder, isFactory: true);
+        Ls.putFactoryAsync(builder);
 
         final s1 = await Ls.findAsync<Service>();
         final s2 = await Ls.findAsync<Service>();

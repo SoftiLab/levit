@@ -16,6 +16,8 @@ import 'package:levit_dart_core/spi.dart';
 
 import 'utilities/isolate_bridge.dart';
 
+part 'mixins/task_history.dart';
+part 'mixins/task_projections.dart';
 part 'mixins/tasks_mixin.dart';
 part 'mixins/time_mixin.dart';
 part 'mixins/execution_loop_mixin.dart';

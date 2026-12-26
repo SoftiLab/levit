@@ -54,7 +54,7 @@ void main() {
     testWidgets(
       'disposes owned ChangeNotifier resources without a callback on LScope unmount',
       (tester) async {
-        final lifecycle = LevitScopeLifecycleController();
+        final lifecycle = LScopeController();
         late _FormController controller;
 
         await tester.pumpWidget(
@@ -71,7 +71,7 @@ void main() {
         );
 
         await tester.pumpWidget(const SizedBox.shrink());
-        await lifecycle.close();
+        await lifecycle.dispose();
 
         expect(controller.notifier.disposed, isTrue);
         expect(

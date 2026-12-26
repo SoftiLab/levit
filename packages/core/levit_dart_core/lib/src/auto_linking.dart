@@ -113,7 +113,7 @@ class _AutoLinkScope {
     final failures = <LevitDisposalFailure>[];
     for (final reactive in captured.reversed) {
       try {
-        await reactive.close();
+        await reactive.dispose();
       } catch (error, stackTrace) {
         failures.add(
           LevitDisposalFailure(

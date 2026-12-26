@@ -19,7 +19,8 @@ void main() {
                   built();
                   return Text('${source.value}');
                 }),
-            'LBuilder': (source, built) => LBuilder<Object?>(source, (value) {
+            'LWatch.value': (source, built) =>
+                LWatch.value<Object?>(source, (value) {
                   built();
                   return Text('$value');
                 }),
@@ -137,8 +138,9 @@ void main() {
         final parity = LxComputed(() => count.value.isEven);
         var builds = 0;
         await tester.pumpWidget(_app(create(parity, () => builds++)));
-        final element = tester.element(find
-            .byWidgetPredicate((w) => w is LWatch || w is LBuilder<Object?>));
+        final element = tester.element(find.byWidgetPredicate((w) =>
+            w is LWatch ||
+            w.runtimeType.toString().startsWith('_LValueWatch')));
 
         element.markNeedsBuild();
         count.value = 2;
@@ -185,13 +187,13 @@ void main() {
     });
   }
 
-  testWidgets('LStatusBuilder skips an equal status of a computed value',
+  testWidgets('LWatch.status skips an equal status of a computed value',
       (tester) async {
     final count = 0.lx;
     final status =
         LxComputed<LxStatus<bool>>(() => LxSuccess(count.value >= 2));
     var builds = 0;
-    await tester.pumpWidget(_app(LStatusBuilder<bool>(
+    await tester.pumpWidget(_app(LWatch.status<bool>(
       status,
       onSuccess: (value) {
         builds++;

@@ -15,8 +15,8 @@ It powers [`levit_devtools`](https://pub.dev/packages/levit_devtools), [`levit_m
 
 ```yaml
 dependencies:
-  levit: ^0.4.0
-  levit_monitor: ^0.4.0
+  levit: ^0.5.0
+  levit_monitor: ^0.5.0
 ```
 
 ```dart
@@ -34,6 +34,8 @@ Future<void> main() async {
 ```
 
 Pipeline: runtime event → filter → redaction & immutable JSON envelope capture → bounded transport queue.
+
+Returning `false` from a write filter still allows a separately accepted batch to include the write. If the filter throws, the monitor drops that write from the batch too and reports the failure on flush or detach.
 
 ---
 

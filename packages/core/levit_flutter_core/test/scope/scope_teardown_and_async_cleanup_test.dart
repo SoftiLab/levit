@@ -67,13 +67,13 @@ void main() {
 
   group('Scope teardown and stuck cleanup contracts', () {
     testWidgets(
-      'unmounting LAsyncScope during stuck configure finishes within drainTimeout and disposes registered services',
+      'unmounting LScope.async during stuck configure finishes within drainTimeout and disposes registered services',
       (tester) async {
-        final lifecycle = LevitScopeLifecycleController();
+        final lifecycle = LScopeController();
         var serviceDisposed = false;
 
         await tester.pumpWidget(
-          LAsyncScope(
+          LScope.async(
             lifecycle: lifecycle,
             configure: (scope) async {
               scope.drainTimeout = const Duration(milliseconds: 200);
@@ -86,7 +86,7 @@ void main() {
         await tester.pump();
 
         var closedCompleted = false;
-        unawaited(lifecycle.closed.then((_) => closedCompleted = true));
+        unawaited(lifecycle.disposed.then((_) => closedCompleted = true));
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 250));
@@ -131,9 +131,9 @@ void main() {
     });
 
     testWidgets(
-      'LevitScopeLifecycleController.close rejects inside scope initialization',
+      'LScopeController.close rejects inside scope initialization',
       (tester) async {
-        final lifecycle = LevitScopeLifecycleController();
+        final lifecycle = LScopeController();
         Object? caughtError;
 
         await tester.pumpWidget(
@@ -141,7 +141,7 @@ void main() {
             lifecycle: lifecycle,
             configure: (scope) {
               unawaited(
-                lifecycle.close().catchError((Object error) {
+                lifecycle.dispose().catchError((Object error) {
                   caughtError = error;
                 }),
               );
@@ -154,14 +154,14 @@ void main() {
         expect(caughtError, isA<StateError>());
 
         await tester.pumpWidget(const SizedBox());
-        await lifecycle.close();
+        await lifecycle.dispose();
       },
     );
 
     testWidgets(
       'unmounting LScope from inside its own initialization zone still cancels and disposes the scope',
       (tester) async {
-        final lifecycle = LevitScopeLifecycleController();
+        final lifecycle = LScopeController();
         var disposed = false;
         late LevitScope capturedScope;
         late _ClosingService service;
@@ -179,7 +179,7 @@ void main() {
         await tester.pump();
 
         var closedCompleted = false;
-        unawaited(lifecycle.closed.then((_) => closedCompleted = true));
+        unawaited(lifecycle.disposed.then((_) => closedCompleted = true));
 
         await capturedScope.runInitialization(() async {
           await tester.pumpWidget(const SizedBox());

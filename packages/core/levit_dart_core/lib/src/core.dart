@@ -30,12 +30,12 @@ class Levit {
     Lx.captureStackTrace = value;
   }
 
-  /// Whether to monitor performance metrics for [LxWorker].
-  static bool get enableWatchMonitoring => Lx.enableWatchMonitoring;
+  /// Whether to collect performance statistics for [LxWorker].
+  static bool get enableWorkerStats => Lx.enableWorkerStats;
 
-  /// Sets whether performance metrics are collected for [LxWorker] instances.
-  static set enableWatchMonitoring(bool value) {
-    Lx.enableWatchMonitoring = value;
+  /// Sets whether performance statistics are collected for [LxWorker] instances.
+  static set enableWorkerStats(bool value) {
+    Lx.enableWorkerStats = value;
   }
 
   /// Executes [callback] in a synchronous batch.
@@ -136,35 +136,46 @@ class Levit {
     return Ls.put<S>(builder, tag: tag, permanent: permanent);
   }
 
-  /// Registers a lazy dependency builder.
+  /// Registers a lazy singleton dependency builder.
   ///
   /// The [builder] runs only when the dependency is first requested.
   ///
-  /// * If [isFactory] is `true`, [builder] runs on every request and the
-  ///   registering scope owns any disposable results.
   /// * If [permanent] is `true`, registration survives a *non-forced* [reset].
   ///   Scope disposal always force-clears permanent registrations.
   static void lazyPut<S>(
     S Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
   }) {
     _ensureDefaultAutoLinking();
     Ls.lazyPut<S>(
       builder,
       tag: tag,
       permanent: permanent,
-      isFactory: isFactory,
     );
   }
 
-  /// Registers an asynchronous lazy dependency builder.
+  /// Registers a factory dependency builder that runs on every lookup.
+  ///
+  /// Disposable results belong to the registering scope and close in reverse
+  /// creation order on removal.
+  static void putFactory<S>(
+    S Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  }) {
+    _ensureDefaultAutoLinking();
+    Ls.putFactory<S>(
+      builder,
+      tag: tag,
+      permanent: permanent,
+    );
+  }
+
+  /// Registers an asynchronous lazy singleton dependency builder.
   ///
   /// Retrieve the instance using [findAsync].
   /// - [tag]: Optional key qualifier.
-  /// - [isFactory]: When `true`, runs [builder] on every [findAsync] call and
-  ///   tracks disposable results in the registering scope.
   /// - [permanent]: When `true`, survives a *non-forced* [reset] only (scope
   ///   disposal always force-clears permanent registrations).
   ///
@@ -174,14 +185,33 @@ class Levit {
     Future<S> Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
   }) {
     _ensureDefaultAutoLinking();
     return Ls.lazyPutAsync<S>(
       builder,
       tag: tag,
       permanent: permanent,
-      isFactory: isFactory,
+    );
+  }
+
+  /// Registers an asynchronous factory dependency builder that runs on every
+  /// [findAsync] lookup.
+  ///
+  /// Disposable results belong to the registering scope and close in reverse
+  /// creation order on removal.
+  ///
+  /// Returns a convenience trigger function equivalent to
+  /// `() => Levit.findAsync<S>(tag: tag)`.
+  static Future<S> Function() putFactoryAsync<S>(
+    Future<S> Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  }) {
+    _ensureDefaultAutoLinking();
+    return Ls.putFactoryAsync<S>(
+      builder,
+      tag: tag,
+      permanent: permanent,
     );
   }
 
@@ -195,13 +225,13 @@ class Levit {
   ///
   /// ```dart
   /// Levit.put(() => HttpUsersRepository());
-  /// Levit.bindExisting<UsersRepository, HttpUsersRepository>();
+  /// Levit.alias<UsersRepository, HttpUsersRepository>();
   /// ```
-  static void bindExisting<Alias, Concrete extends Alias>({
+  static void alias<Alias, Concrete extends Alias>({
     Object? sourceTag,
     Object? tag,
   }) {
-    Ls.bindExisting<Alias, Concrete>(sourceTag: sourceTag, tag: tag);
+    Ls.alias<Alias, Concrete>(sourceTag: sourceTag, tag: tag);
   }
 
   /// Finds a registered instance of type [S] (qualified by [tag]) in
@@ -253,7 +283,7 @@ class Levit {
   ///
   /// Disposes [LevitScopeDisposable] (`onClose`), [LevitDisposable] (`dispose`),
   /// and disposable factory results owned by this registration. Removing an
-  /// alias created by [bindExisting] removes only the alias without disposing
+  /// alias created by [alias] removes only the alias without disposing
   /// the canonical instance.
   ///
   /// If [force] is `true`, deletes even if the dependency was marked as `permanent`.
@@ -607,12 +637,6 @@ extension LxNamingExtension<R extends LxReactive> on R {
   /// Associates this reactive object with an owner ID for diagnostics.
   R ownedBy(String ownerId) {
     this.ownerId = ownerId;
-    return this;
-  }
-
-  /// Marks this object as containing sensitive data (redacted in logs).
-  R sensitive() {
-    this.isSensitive = true;
     return this;
   }
 }

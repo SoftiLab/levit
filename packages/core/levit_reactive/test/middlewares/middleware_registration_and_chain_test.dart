@@ -501,28 +501,28 @@ void main() {
       test('onInit/onDispose for Lx', () {
         final rx = 0.lx;
         expect(obs.initCount, 1);
-        rx.close();
+        rx.dispose();
         expect(mw.disposeCount, 1);
       });
 
       test('onInit/onDispose for LxComputed', () {
         final rx = LxComputed(() => 1);
         expect(obs.initCount, 1);
-        rx.close();
+        rx.dispose();
         expect(mw.disposeCount, 1);
       });
 
       test('onInit/onDispose for LxStream', () {
         final rx = LxStream.idle();
         expect(obs.initCount, 1);
-        rx.close();
+        rx.dispose();
         expect(mw.disposeCount, 1);
       });
 
       test('onInit/onDispose for LxFuture', () {
         final rx = LxFuture.idle();
         expect(obs.initCount, 1);
-        rx.close();
+        rx.dispose();
         expect(mw.disposeCount, 1);
       });
     });

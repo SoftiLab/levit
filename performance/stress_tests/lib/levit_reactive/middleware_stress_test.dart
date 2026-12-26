@@ -72,7 +72,7 @@ void main() {
       for (final m in middlewares) {
         Levit.removeStateMiddleware(m);
       }
-      source.close();
+      source.dispose();
     });
   });
 }

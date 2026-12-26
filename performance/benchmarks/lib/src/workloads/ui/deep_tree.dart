@@ -61,7 +61,7 @@ class LevitDeepTree extends _DeepTree {
       buildDeepTree(100, LWatch(() => render(counter.value)));
 
   @override
-  Future<void> teardown() async => counter.close();
+  Future<void> teardown() async => counter.dispose();
 }
 
 class VanillaDeepTree extends _DeepTree {

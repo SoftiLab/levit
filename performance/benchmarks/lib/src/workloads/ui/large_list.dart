@@ -119,13 +119,13 @@ class LevitLargeList extends _LargeListBase {
 
   @override
   Widget build(BuildContext context) {
-    return LBuilder(version, (_) => buildList());
+    return LWatch.value(version, (_) => buildList());
   }
 
   @override
   Future<void> teardown() async {
     await super.teardown();
-    await version.close();
+    await version.dispose();
   }
 }
 

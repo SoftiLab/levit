@@ -15,7 +15,7 @@ void main() {
       expect(list.length, 5000000);
       print('Assigned 5M items to LxList in ${sw.elapsedMilliseconds}ms');
 
-      list.close();
+      list.dispose();
     });
 
     test('LxList Mutation Burst - 500k random ops', () {
@@ -44,7 +44,7 @@ void main() {
         warmList.removeAt(0);
         warmList[0] = i;
       }
-      warmList.close();
+      warmList.dispose();
       final warmPlain = List.generate(10000, (i) => i);
       for (var i = 0; i < 3000; i++) {
         warmPlain.add(i);
@@ -69,7 +69,7 @@ void main() {
       );
 
       expect(list.length, plain.length);
-      list.close();
+      list.dispose();
     });
 
     test('LxMap Bulk Insert - 1M entries', () {
@@ -103,7 +103,7 @@ void main() {
       sw.stop();
       print('Cleared $count entries in ${sw.elapsedMicroseconds}us');
 
-      map.close();
+      map.dispose();
     });
 
     test('LxMap Update Flood - 100k key updates', () {
@@ -129,7 +129,7 @@ void main() {
         'Updated $keyCount keys in ${sw.elapsedMilliseconds}ms ($notifyCount notifications)',
       );
 
-      map.close();
+      map.dispose();
     });
 
     test('Collection Computed Propagation', () {
@@ -154,8 +154,8 @@ void main() {
       );
       print('Compute notifications: $computeCount');
 
-      list.close();
-      sum.close();
+      list.dispose();
+      sum.dispose();
     });
   });
 }

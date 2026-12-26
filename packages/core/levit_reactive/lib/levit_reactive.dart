@@ -24,8 +24,8 @@
 /// final count = 0.lx;
 /// final doubled = LxComputed(() => count() * 2);
 /// count.value = 3; // doubled() == 6
-/// await doubled.close();
-/// await count.close();
+/// await doubled.dispose();
+/// await count.dispose();
 /// ```
 ///
 /// Cross-package runtime integration hooks live in

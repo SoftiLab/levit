@@ -66,7 +66,7 @@ void main() {
         });
         expect(await results.wait, '3/30');
         expect(requests, ['2/20', '3/30']);
-        await results.close();
+        await results.dispose();
       });
     }
 
@@ -87,7 +87,7 @@ void main() {
 
       expect(await page.wait, 'user 2 team 2');
       expect(runs, 1);
-      await page.close();
+      await page.dispose();
     });
 
     test('a value listener still hears a status queued with a rerun', () async {
@@ -112,7 +112,7 @@ void main() {
       expect(statuses.first, isA<LxWaiting<int>>());
       expect(statuses.last, isA<LxSuccess<int>>());
       expect(sum.status.valueOrNull, 4);
-      await sum.close();
+      await sum.dispose();
     });
 
     test('reattaching after an abandoned run starts a new exclusive run',
@@ -142,7 +142,7 @@ void main() {
       expect(gates, hasLength(3));
       gates[2].complete(3);
       expect(await result.wait, 3);
-      await result.close();
+      await result.dispose();
     });
   });
 
@@ -161,8 +161,8 @@ void main() {
         expect(result, 20);
         expect(computed.hasListener, isFalse);
 
-        await computed.close();
-        await source.close();
+        await computed.dispose();
+        await source.dispose();
       });
 
       test('returns current settled value immediately while active', () async {
@@ -187,8 +187,8 @@ void main() {
         expect(runs, 2);
 
         computed.removeListener(listener);
-        await computed.close();
-        await source.close();
+        await computed.dispose();
+        await source.dispose();
       });
 
       test('resolves to latest result across rapid invalidations', () async {
@@ -213,8 +213,8 @@ void main() {
         expect(await pending, 'fresh-2');
 
         computed.removeListener(listener);
-        await computed.close();
-        await source.close();
+        await computed.dispose();
+        await source.dispose();
       });
 
       test(
@@ -243,8 +243,8 @@ void main() {
           expect(calls, 2);
 
           computed.removeListener(listener);
-          await computed.close();
-          await source.close();
+          await computed.dispose();
+          await source.dispose();
         },
       );
 
@@ -266,8 +266,8 @@ void main() {
         await expectLater(computed.wait, throwsA(isA<ArgumentError>()));
 
         computed.removeListener(listener);
-        await computed.close();
-        await mode.close();
+        await computed.dispose();
+        await mode.dispose();
       });
 
       test(
@@ -288,7 +288,7 @@ void main() {
 
           computed.addListener(listener);
           final closedWait = computed.wait;
-          final closeFuture = computed.close();
+          final closeFuture = computed.dispose();
           await expectLater(closedWait, throwsA(isA<LxCancelledException>()));
           await expectLater(
               computed.wait, throwsA(isA<LxCancelledException>()));
@@ -301,7 +301,7 @@ void main() {
       test('returns final settled value when waited after close', () async {
         final computed = LxComputed.async(() async => 42);
         expect(await computed.wait, 42);
-        await computed.close();
+        await computed.dispose();
         expect(await computed.wait, 42);
       });
     });
@@ -555,11 +555,11 @@ void main() {
         expect(c.value.lastValue, 10);
       });
 
-      test('lxStatic extension creates static async computed', () async {
+      test('staticDeps creates static async computed', () async {
         final a = 10.lx;
 
         // Async function
-        final c = (() async => a.value * 2).lxStatic;
+        final c = LxComputed.async(() async => a.value * 2, staticDeps: true);
         c.addListener(() {});
 
         await Future.delayed(Duration.zero);
@@ -655,9 +655,9 @@ void main() {
         expect(outer.value, 21);
 
         outer.removeListener(noop);
-        await outer.close();
-        await middle.close();
-        await source.close();
+        await outer.dispose();
+        await middle.dispose();
+        await source.dispose();
       },
     );
 
@@ -710,8 +710,8 @@ void main() {
         await Future<void>.delayed(Duration.zero);
 
         expect(reported, [isStateError, isStateError]);
-        await computed.close();
-        await trigger.close();
+        await computed.dispose();
+        await trigger.dispose();
       },
     );
 
@@ -752,8 +752,8 @@ void main() {
         trigger.value = 5;
         expect(await computed.wait, 15);
 
-        await computed.close();
-        await trigger.close();
+        await computed.dispose();
+        await trigger.dispose();
       },
     );
 
@@ -771,7 +771,7 @@ void main() {
         );
         expect(() => computed.wait, throwsStateError);
         expect(computed.hasListener, isFalse);
-        await computed.close();
+        await computed.dispose();
       },
     );
 
@@ -805,7 +805,7 @@ void main() {
         expect(emitted, [2]);
 
         await sub.cancel();
-        await s.close();
+        await s.dispose();
         await c1.close();
         await c2.close();
       },
@@ -826,7 +826,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
 
         expect(successEvents, 1);
-        await lxFuture.close();
+        await lxFuture.dispose();
       },
     );
 
@@ -853,8 +853,8 @@ void main() {
         source.value = 1;
         expect(source.value, 300);
 
-        await worker.close();
-        await source.close();
+        await worker.dispose();
+        await source.dispose();
       },
     );
   });

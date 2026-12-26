@@ -41,7 +41,7 @@ class DashboardPage extends StatelessWidget {
                   children: [
                     RunBar(narrow: narrow),
                     Expanded(
-                      child: LBuilder(
+                      child: LWatch.value(
                         controller.activeBenchmarkWidget,
                         (workload) => workload == null
                             ? ResultsSheet(narrow: narrow)

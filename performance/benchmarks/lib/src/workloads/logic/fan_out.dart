@@ -70,9 +70,9 @@ class LevitFanOutBenchmark extends FanOutWork {
   @override
   Future<void> teardown() async {
     for (final dependent in dependents) {
-      await dependent.close();
+      await dependent.dispose();
     }
-    await source.close();
+    await source.dispose();
   }
 }
 

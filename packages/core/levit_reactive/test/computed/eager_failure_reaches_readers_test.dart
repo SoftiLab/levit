@@ -287,7 +287,7 @@ void main() {
         return source();
       });
       final worker = LxWorker(computed, (_) {});
-      addTearDown(worker.close);
+      addTearDown(worker.dispose);
 
       _expectOriginalStackTrace(() => source.value = 1);
     });
@@ -299,7 +299,7 @@ void main() {
         return source();
       }, staticDeps: true);
       final worker = LxWorker(computed, (_) {});
-      addTearDown(worker.close);
+      addTearDown(worker.dispose);
 
       _expectOriginalStackTrace(() => source.value = 1);
     });

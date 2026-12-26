@@ -1,10 +1,10 @@
 part of '../levit_flutter_core.dart';
 
-/// Gateway for resolving and registering dependencies from a [BuildContext].
+/// Read-only gateway for resolving dependencies from a [BuildContext].
 ///
-/// Accessed via `context.levit`. Proxies calls to the nearest [LScope] in the
+/// Accessed via `context.levit`. Proxies lookups to the nearest [LScope] in the
 /// widget tree without subscribing the widget to rebuilds. Register shared
-/// dependencies in the owning scope’s configure callback. When there is no
+/// dependencies in the owning scope's `configure` callback. When there is no
 /// widget scope, lookup uses [Levit.currentScope] (the active zone or root scope).
 ///
 /// ```dart
@@ -64,7 +64,7 @@ class LevitContext {
   ///
   /// Inherits an ancestor store instance by default; pass `localOnly: true` to
   /// create or reuse an instance exclusively in the nearest scope.
-  Future<T> findAsyncStore<T>(
+  Future<T> findStoreAsync<T>(
     LevitAsyncStore<T> store, {
     Object? tag,
     bool localOnly = false,
@@ -93,75 +93,9 @@ class LevitContext {
   /// instantiated in the nearest scope or an ancestor scope.
   bool isAsyncStoreInstantiated<T>(LevitAsyncStore<T> store, {Object? tag}) =>
       store.isInstantiatedIn(_scope, tag: tag);
-
-  /// Instantiates and registers a dependency via [LevitScope.put] (forwarding
-  /// [tag] and [permanent]).
-  ///
-  /// Registers within the nearest [LScope] if available; otherwise uses
-  /// [Levit.currentScope].
-  S put<S>(S Function() builder, {Object? tag, bool permanent = false}) {
-    final scope = _ScopeProvider.of(_context);
-    if (scope != null) {
-      return scope.put<S>(builder, tag: tag, permanent: permanent);
-    }
-    return Levit.put<S>(builder, tag: tag, permanent: permanent);
-  }
-
-  /// Registers a lazy [builder] via [LevitScope.lazyPut] (forwarding [tag],
-  /// [permanent], and [isFactory]) in the nearest [LScope] or
-  /// [Levit.currentScope].
-  void lazyPut<S>(
-    S Function() builder, {
-    Object? tag,
-    bool permanent = false,
-    bool isFactory = false,
-  }) {
-    final scope = _ScopeProvider.of(_context);
-    if (scope != null) {
-      scope.lazyPut<S>(
-        builder,
-        tag: tag,
-        permanent: permanent,
-        isFactory: isFactory,
-      );
-    } else {
-      Levit.lazyPut<S>(
-        builder,
-        tag: tag,
-        permanent: permanent,
-        isFactory: isFactory,
-      );
-    }
-  }
-
-  /// Registers an asynchronous lazy [builder] via [LevitScope.lazyPutAsync]
-  /// (forwarding [tag], [permanent], and [isFactory]) in the nearest [LScope]
-  /// or [Levit.currentScope].
-  Future<S> Function() lazyPutAsync<S>(
-    Future<S> Function() builder, {
-    Object? tag,
-    bool permanent = false,
-    bool isFactory = false,
-  }) {
-    final scope = _ScopeProvider.of(_context);
-    if (scope != null) {
-      return scope.lazyPutAsync<S>(
-        builder,
-        tag: tag,
-        permanent: permanent,
-        isFactory: isFactory,
-      );
-    }
-    return Levit.lazyPutAsync<S>(
-      builder,
-      tag: tag,
-      permanent: permanent,
-      isFactory: isFactory,
-    );
-  }
 }
 
-/// Extensions to access Levit dependency injection directly from [BuildContext].
+/// Extensions to access Levit dependency resolution directly from [BuildContext].
 ///
 /// ```dart
 /// final cart = context.levit.find<CartController>();
@@ -169,6 +103,6 @@ class LevitContext {
 ///
 /// {@category Flutter Widgets & Interop}
 extension LevitBuildContextExtension on BuildContext {
-  /// A [LevitContext] to interact with the nearest active [LevitScope].
+  /// A [LevitContext] to resolve dependencies from the nearest active [LevitScope].
   LevitContext get levit => LevitContext(this);
 }

@@ -26,6 +26,7 @@ Future<void> pump() => Future.delayed(Duration.zero);
 /// Test middleware to capture dependency graph changes
 class DepGraphCapture extends LevitReactiveMiddleware {
   LxReactive? lastTarget;
+  bool? sensitiveAtNotification;
   List<LxReactive>? lastReactives;
 
   @override
@@ -34,6 +35,7 @@ class DepGraphCapture extends LevitReactiveMiddleware {
         dependencies,
       ) {
         lastTarget = computed;
+        sensitiveAtNotification = computed.isSensitive;
         lastReactives = dependencies;
       };
 }
@@ -52,10 +54,27 @@ class DepGraphCapture14 extends LevitReactiveMiddleware {
 }
 
 class _MockObserver implements LevitReactiveObserver {
+  final sources = <LevitReactiveNotifier>[];
   @override
-  void addNotifier(LevitReactiveNotifier notifier) {}
+  void addNotifier(LevitReactiveNotifier notifier) => sources.add(notifier);
   @override
   void addReactive(LxReactive reactive) {}
+}
+
+class _OverrideObserver extends _MockObserver
+    implements LevitReactiveReadResolver {
+  _OverrideObserver(this.original, this.replacement);
+
+  final LxReactive original;
+  final LxReactive replacement;
+  final graph = <LxReactive>[];
+
+  @override
+  LxReactive resolveReactiveRead(LxReactive reactive) =>
+      identical(reactive, original) ? replacement : reactive;
+
+  @override
+  void addReactive(LxReactive reactive) => graph.add(reactive);
 }
 
 class _ThrowingListenerMiddleware extends LevitReactiveMiddleware {
@@ -76,6 +95,86 @@ class _ThrowingListenerMiddleware extends LevitReactiveMiddleware {
 }
 
 void main() {
+  test(
+      'graph capture redacts a newly sensitive inactive result before reporting it',
+      () {
+    final signedIn = false.lx;
+    final token = LxVar('private', isSensitive: true);
+    final label = LxComputed(() => signedIn() ? token() : 'guest');
+    final monitor = DepGraphCapture();
+    Lx.addMiddleware(monitor);
+    addTearDown(() => Lx.removeMiddleware(monitor));
+    signedIn.value = true;
+    expect(label.toString(), 'LxComputed(***)');
+    expect(monitor.lastTarget, same(label));
+    expect(monitor.sensitiveAtNotification, isTrue);
+    expect(label.isSensitive, isTrue);
+  });
+
+  test('a direct observer receives the sources while the result stays redacted',
+      () {
+    final signedIn = false.lx;
+    final token = LxVar('private', isSensitive: true);
+    final label = LxComputed(() => signedIn() ? token() : 'guest');
+    signedIn.value = true;
+    final observer = _MockObserver();
+    final previous = LxSpi.proxy;
+    LxSpi.proxy = observer;
+    try {
+      expect(label.toString(), 'LxComputed(***)');
+      expect(LxSpi.proxy, same(observer));
+      expect(observer.sources, containsAll([signedIn, token]));
+    } finally {
+      LxSpi.proxy = previous;
+    }
+  });
+
+  test('direct reads inherit sensitivity from the resolved source', () {
+    final original = 'public'.lx;
+    final token = LxVar('private', isSensitive: true);
+    final label = LxComputed(() => original());
+    final observer = _OverrideObserver(original, token);
+    final monitor = DepGraphCapture();
+    Lx.addMiddleware(monitor);
+    addTearDown(() => Lx.removeMiddleware(monitor));
+    final previous = LxSpi.proxy;
+    LxSpi.proxy = observer;
+    try {
+      expect(label(), 'private');
+      expect(label.isSensitive, isTrue);
+      expect(observer.graph, contains(token));
+      expect(observer.sources, isNot(contains(original)));
+    } finally {
+      LxSpi.proxy = previous;
+    }
+  });
+
+  test(
+      'a disposed computation still protects late reads by another computation',
+      () async {
+    final enabled = false.lx;
+    final secret = LxVar('private', isSensitive: true);
+    final inner = LxComputed(() => enabled() ? secret() : 'guest');
+    await inner.dispose();
+    enabled.value = true;
+    final outer = LxComputed(() => inner());
+    expect(outer(), 'private');
+    expect(inner.isSensitive, isTrue);
+    expect(outer.isSensitive, isTrue);
+    await outer.dispose();
+  });
+
+  test('frequent changes do not bypass sensitivity inheritance', () {
+    final index = 0.lx;
+    final secret = LxVar('private', isSensitive: true);
+    final label = LxComputed(() => index() == 6 ? secret() : '${index()}');
+    for (var i = 1; i <= 6; i++) {
+      index.value = i;
+      expect(label(), i == 6 ? 'private' : '$i');
+    }
+    expect(label.isSensitive, isTrue);
+  });
+
   group('computed batch', () {
     test('Computed updates inside batch', () {
       final count = LxVar(0);
@@ -116,24 +215,24 @@ void main() {
 
       final s = 0.lx;
       final enable = true.lx;
-      final c = (() => enable.value ? s.value : -1).lx;
+      final c = LxComputed(() => enable.value ? s.value : -1);
 
       final sub = c.listen((_) {});
       middleware.removeListenerCalled = false;
       enable.value = false;
 
       expect(middleware.removeListenerCalled, isTrue);
-      sub.close();
+      sub.dispose();
     });
   });
 
   group('cleanup subscriptions no middleware', () {
     test('cleanupSubscriptions runs without middleware', () {
       final s = 0.lx;
-      final c = (() => s.value * 2).lx;
+      final c = LxComputed(() => s.value * 2);
       final sub = c.listen((_) {});
       s.value = 1;
-      sub.close();
+      sub.dispose();
       expect(c.hasListener, isFalse);
     });
   });
@@ -329,7 +428,7 @@ void main() {
         await Future.microtask(() {});
         final initialCount = computeCount;
 
-        memo.close();
+        memo.dispose();
 
         source.value = 1;
         await Future.microtask(() {});
@@ -396,7 +495,7 @@ void main() {
       // Cleanup
       subA.cancel();
       subC.cancel();
-      computed.close();
+      computed.dispose();
     });
   });
 
@@ -641,7 +740,7 @@ void main() {
         expect(computed.hasListener, isFalse);
 
         // Close to clean up
-        computed.close();
+        computed.dispose();
       });
 
       test('async computed activates via addListener path', () async {
@@ -665,7 +764,7 @@ void main() {
         computed.removeListener(listener);
         expect(computed.hasListener, isFalse);
 
-        computed.close();
+        computed.dispose();
       });
 
       test('multiple addListener calls do not re-activate', () {
@@ -691,7 +790,7 @@ void main() {
         computed.removeListener(listener2);
         expect(computed.hasListener, isFalse);
 
-        computed.close();
+        computed.dispose();
       });
     });
   });
@@ -870,7 +969,7 @@ void main() {
       addTearDown(() => Lx.removeMiddleware(capture));
 
       final count = 0.lx;
-      final doubleCount = (() => count.value * 2).lx;
+      final doubleCount = LxComputed(() => count.value * 2);
 
       expect(doubleCount.value, 0);
       count.value++;
@@ -901,7 +1000,7 @@ void main() {
       addTearDown(() => Lx.removeMiddleware(capture));
 
       final count = 10.lx;
-      final computed = (() => count.value * 5).lx;
+      final computed = LxComputed(() => count.value * 5);
       final val = computed.value;
 
       expect(val, 50);
@@ -1017,9 +1116,9 @@ void main() {
         expect(c.value, 10);
       });
 
-      test('lxStatic extension creates static computed', () {
+      test('staticDeps creates static computed', () {
         final a = 10.lx;
-        final c = (() => a.value * 2).lxStatic;
+        final c = LxComputed(() => a.value * 2, staticDeps: true);
 
         expect(c.value, 20);
         a.value = 5;
@@ -1165,10 +1264,10 @@ void main() {
       expect(outer.value, 'non-positive');
       expect(outerRuns, 2);
 
-      await outer.close();
-      await inner.close();
-      await x.close();
-      await trigger.close();
+      await outer.dispose();
+      await inner.dispose();
+      await x.dispose();
+      await trigger.dispose();
     });
 
     test('staticDeps LxComputed inherits late isSensitive toggle on recompute',
@@ -1187,8 +1286,8 @@ void main() {
       expect(derived.value, 'wrap:top-secret');
       expect(derived.isSensitive, isTrue);
 
-      await derived.close();
-      await secret.close();
+      await derived.dispose();
+      await secret.dispose();
     });
 
     test('failing LxComputed inherits sensitivity before reporting error',
@@ -1210,9 +1309,9 @@ void main() {
       expect(() => failing.value, throwsStateError);
       expect(failing.isSensitive, isTrue);
 
-      await failing.close();
-      await secret.close();
-      await trigger.close();
+      await failing.dispose();
+      await secret.dispose();
+      await trigger.dispose();
     });
 
     test('LxAsyncComputed with staticDeps inherits late isSensitive toggle',
@@ -1231,8 +1330,8 @@ void main() {
       expect(await derived.wait, 'v:classified');
       expect(derived.isSensitive, isTrue);
 
-      await derived.close();
-      await secret.close();
+      await derived.dispose();
+      await secret.dispose();
     });
 
     test(
@@ -1273,11 +1372,11 @@ void main() {
         gate.complete();
         expect(await outer.wait, isFalse);
 
-        await outer.close();
-        await innerAsync.close();
-        await innerSync.close();
-        await x.close();
-        await trigger.close();
+        await outer.dispose();
+        await innerAsync.dispose();
+        await innerSync.dispose();
+        await x.dispose();
+        await trigger.dispose();
       },
     );
 
@@ -1310,8 +1409,8 @@ void main() {
         await expectLater(derived.wait, throwsStateError);
         expect(derived.isSensitive, isTrue);
 
-        await derived.close();
-        await secret.close();
+        await derived.dispose();
+        await secret.dispose();
       },
     );
   });
@@ -1331,9 +1430,9 @@ void main() {
       expect(length.value, 1);
       expect(observed, [1]);
 
-      await length.close();
-      await alias.close();
-      await items.close();
+      await length.dispose();
+      await alias.dispose();
+      await items.dispose();
     });
 
     test('stream-observed LxComputed emits and notifies on mutated list',
@@ -1355,9 +1454,9 @@ void main() {
       expect(streamLengths, [1]);
 
       await sub.cancel();
-      await length.close();
-      await alias.close();
-      await items.close();
+      await length.dispose();
+      await alias.dispose();
+      await items.dispose();
     });
   });
 
@@ -1380,10 +1479,10 @@ void main() {
       final derived = LxComputed(() => source.value * 2);
 
       expect(() => derived.addListener(() {}), throwsStateError);
-      await derived.close();
+      await derived.dispose();
 
       expect(source.hasListener, isFalse);
-      await source.close();
+      await source.dispose();
     });
 
     test('LxBase stays active-synchronized when listener middleware throws',
@@ -1411,7 +1510,7 @@ void main() {
       expect(active, isFalse);
 
       middleware.throwOnStop = false;
-      await source.close();
+      await source.dispose();
     });
   });
 
@@ -1419,9 +1518,9 @@ void main() {
     test('the default waits on first activation and keeps success on recompute',
         () async {
       final source = 1.lx;
-      addTearDown(source.close);
+      addTearDown(source.dispose);
       final result = LxAsyncComputed(() async => source(), initial: 0);
-      addTearDown(result.close);
+      addTearDown(result.dispose);
 
       result.addListener(() {});
       expect(result.isWaiting, isTrue);
@@ -1434,39 +1533,32 @@ void main() {
       expect(await result.wait, 2);
     });
 
-    for (final (setting, legacy, expected) in [
-      (null, true, true),
-      (false, true, false),
-      (true, false, true),
+    for (final (setting, expected) in [
+      (false, false),
+      (true, true),
     ]) {
       test(
-        'emitWaitingOnRecompute=$setting and showWaiting=$legacy give waiting=$expected',
+        'emitWaitingOnRecompute=$setting gives waiting=$expected on recompute',
         () async {
           final source = 1.lx;
-          addTearDown(source.close);
+          addTearDown(source.dispose);
           Future<int> read() async => source();
           final results = [
             LxAsyncComputed(
               read,
               emitWaitingOnRecompute: setting,
-              // ignore: deprecated_member_use_from_same_package
-              showWaiting: legacy,
             ),
             LxComputed.async(
               read,
               emitWaitingOnRecompute: setting,
-              // ignore: deprecated_member_use_from_same_package
-              showWaiting: legacy,
             ),
             LxComputed.deferred(
               () => source(),
               emitWaitingOnRecompute: setting,
-              // ignore: deprecated_member_use_from_same_package
-              showWaiting: legacy,
             ),
           ];
           for (final result in results) {
-            addTearDown(result.close);
+            addTearDown(result.dispose);
             result.addListener(() {});
             expect(result.isWaiting, isTrue);
             expect(await result.wait, 1);

@@ -32,7 +32,7 @@ void main() {
         f.restart(pending.future);
         await Future.microtask(() {});
         expect(result, null);
-        f.close();
+        f.dispose();
       });
 
       test('watchStatus fires onError', () async {
@@ -56,7 +56,7 @@ void main() {
         f.restart(pending.future);
         await Future.microtask(() {});
         expect(waiting, true);
-        f.close();
+        f.dispose();
       });
 
       test('watchStatus fires onIdle', () async {
@@ -82,7 +82,7 @@ void main() {
         await Future.microtask(() {});
         expect(count, 1);
 
-        dispose.close();
+        dispose.dispose();
 
         f.restart(Future.value(2));
         await Future.microtask(() {});
@@ -212,7 +212,7 @@ void main() {
 
         flag.refresh();
         expect(fireCount, 2);
-        await dispose.close();
+        await dispose.dispose();
 
         flag.setFalse();
         flag.setTrue();
@@ -236,7 +236,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
 
         expect(fireCount, 2);
-        worker.close();
+        worker.dispose();
       });
 
       test('onFalling fires only on true -> false transitions', () async {
@@ -251,7 +251,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
 
         expect(fireCount, 2);
-        worker.close();
+        worker.dispose();
       });
 
       test('onChangeDistinct ignores duplicate notifications', () async {
@@ -267,7 +267,7 @@ void main() {
         await Future<void>.delayed(Duration.zero);
 
         expect(values, [1, 2]);
-        worker.close();
+        worker.dispose();
       });
     });
 
@@ -291,7 +291,7 @@ void main() {
 
         await Future<void>.delayed(const Duration(milliseconds: 35));
         expect(values, ['abc']);
-        worker.close();
+        worker.dispose();
       });
 
       test('debounce close cancels pending callback', () async {
@@ -305,7 +305,7 @@ void main() {
         );
 
         source.value = 1;
-        worker.close();
+        worker.dispose();
         await Future<void>.delayed(const Duration(milliseconds: 40));
 
         expect(fireCount, 0);
@@ -331,7 +331,7 @@ void main() {
           await Future<void>.delayed(Duration.zero);
 
           expect(values, [1, 4]);
-          worker.close();
+          worker.dispose();
         },
       );
     });

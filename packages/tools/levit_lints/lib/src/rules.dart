@@ -177,23 +177,26 @@ class _PreconstructedPutVisitor extends SimpleAstVisitor<void> {
 /// Flags Levit `put` registrations whose type argument was inferred as `void`
 /// (`avoid_void_levit_put`).
 ///
-/// `put<S>` returns `S`. In an arrow-bodied `void` callback, such as
-/// `LScope.configure` or an `onConfigureScope` override, Dart infers `S` from
-/// the `void` return context. The instance is then registered under `void`:
-/// analysis passes, but every lookup of the real type fails at runtime.
+/// `put<S>` returns `S`. In an arrow-bodied `void` or `FutureOr<void>`
+/// callback, such as `LScope.async` / `LRouteScope.async` `configure` or a
+/// custom `void` helper, Dart infers `S` from the `void` return context. The
+/// instance is then registered under `void`: analysis passes, but every lookup
+/// of the real type fails at runtime.
 ///
 /// **Bad:**
 /// ```dart
-/// LScope(
-///   configure: (scope) => scope.put(CounterController.new),
+/// LScope.async(
+///   configure: (scope) async => scope.put(CounterController.new),
 ///   child: const CounterPage(),
 /// )
 /// ```
 ///
 /// **Good:**
 /// ```dart
-/// LScope(
-///   configure: (scope) => scope.put<CounterController>(CounterController.new),
+/// LScope.async(
+///   configure: (scope) async {
+///     scope.put(CounterController.new);
+///   },
 ///   child: const CounterPage(),
 /// )
 /// ```
@@ -476,7 +479,7 @@ class _LateWorkerFieldVisitor extends SimpleAstVisitor<void> {
 /// 1. Statement-level discarded `StreamSubscription` or `Timer` expressions not
 ///    wrapped in `own(...)`.
 /// 2. Non-static `late` fields initialized with an `LxReactive`/`LxBase`,
-///    `LevitDisposable`, `LevitAsyncMap`, or `LevitValueListenable` expression
+///    `LevitDisposable`, `LxAsyncMap`, or `LevitValueListenable` expression
 ///    outside `own(...)` or an `lx*` shorthand (`lxComputed`,
 ///    `lxAsyncComputed`, `lxStream`, `lxFuture`, `lxAsyncMap`,
 ///    `lxValueListenable`), since lazy initialization runs after constructor
@@ -653,11 +656,7 @@ Expression _resourceSource(Expression expression) {
       continue;
     }
     if (current is MethodInvocation &&
-        const {
-          'named',
-          'sensitive',
-          'ownedBy',
-        }.contains(current.methodName.name)) {
+        const {'named', 'ownedBy'}.contains(current.methodName.name)) {
       final target = current.target;
       if (target != null) {
         current = _unwrapParentheses(target);
@@ -738,7 +737,7 @@ bool _isInsideStateResourceOwner(AstNode node) {
 bool _isLateOwnedResourceType(DartType? type) =>
     _isTypeNamed(type, 'LxReactive') ||
     _isTypeNamed(type, 'LxBase') ||
-    _isTypeNamed(type, 'LevitAsyncMap') ||
+    _isTypeNamed(type, 'LxAsyncMap') ||
     _isTypeNamed(type, 'LevitValueListenable') ||
     _isTypeNamed(type, 'LevitDisposable');
 

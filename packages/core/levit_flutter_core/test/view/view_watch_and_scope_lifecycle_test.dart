@@ -11,8 +11,8 @@ class _ItemController extends LevitController {
   _ItemController(this.label);
 }
 
-class _CustomAsyncView extends LAsyncView<String> {
-  const _CustomAsyncView({super.resolver});
+class _CustomAsyncView extends LView<String> {
+  const _CustomAsyncView({super.resolver}) : super.async();
 
   @override
   Widget buildLoading(BuildContext context) =>
@@ -75,7 +75,7 @@ void main() {
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: LAsyncView<String?>(
+          child: LView<String?>.async(
             args: const [1],
             resolver: (_) => currentFuture,
             loading: (_) => const Text('loading'),
@@ -93,7 +93,7 @@ void main() {
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: LAsyncView<String?>(
+          child: LView<String?>.async(
             args: const [2],
             resolver: (_) => currentFuture,
             loading: (_) => const Text('loading'),
@@ -194,8 +194,8 @@ void main() {
     await tester.pump();
     expect(find.text('val:2'), findsOneWidget);
 
-    await counter.close();
-    await leftSlot.close();
+    await counter.dispose();
+    await leftSlot.dispose();
   });
 
   test(
@@ -206,7 +206,7 @@ void main() {
       FlutterError.onError = (details) => reported.add(details.exception);
       addTearDown(() => FlutterError.onError = previous);
       final parent = LevitScope.root('lifecycle_parent');
-      final lifecycle = LevitScopeLifecycleController();
+      final lifecycle = LScopeController();
 
       void initialize(LevitScope scope) =>
           scope.put<_FailingDisposable>(_FailingDisposable.new);
@@ -219,7 +219,7 @@ void main() {
       expect(lifecycle.isReady, isTrue);
       expect(reported.single, isA<LevitDisposalException>());
 
-      final closing = lifecycle.close();
+      final closing = lifecycle.dispose();
       expect(() => lifecycle.retry(), throwsStateError);
       await expectLater(closing, throwsA(isA<LevitDisposalException>()));
       expect(lifecycle.error, isA<LevitDisposalException>());

@@ -40,12 +40,12 @@ class _TaskQueryController extends LevitController with LevitTasksMixin {
 }
 
 class _OwnedMapController extends LevitController {
-  late final LevitAsyncMap<String, int> map;
+  late final LxAsyncMap<String, int> map;
 
   @override
   void onInit() {
     super.onInit();
-    map = own(LevitAsyncMap<String, int>((key, _) => key.length, name: 'docs'));
+    map = own(LxAsyncMap<String, int>((key, _) => key.length, name: 'docs'));
   }
 }
 
@@ -63,7 +63,7 @@ class _ThrowingDisposeMiddleware extends LevitReactiveMiddleware {
       };
 }
 
-const _private = LevitTaskMetadata(sensitive: true);
+const _private = LevitTaskMeta(sensitive: true);
 
 class _Owner extends LevitController with LevitTasksMixin {}
 
@@ -73,7 +73,7 @@ void main() {
       'stream reports retained waiting, replacement error, recovery and closure',
       () async {
         var fail = false;
-        final m = LevitAsyncMap<int, int?>(
+        final m = LxAsyncMap<int, int?>(
           (_, __) => null,
           cachePolicy: (_) {
             if (fail) throw StateError('admission');
@@ -94,14 +94,14 @@ void main() {
         await m.refresh(1);
         await sub.cancel();
         expect(view.isActive, false);
-        await m.close();
+        await m.dispose();
         expect(await view.stream.isEmpty, true);
       },
     );
     test(
       'drain during failed producer retirement reports the failure after cleanup',
       () async {
-        final map = LevitAsyncMap<int, int>((key, _) => key, name: 'test');
+        final map = LxAsyncMap<int, int>((key, _) => key, name: 'test');
         await map.fetch(1);
         final hook = _FailProducerRelease();
         Levit.addStateMiddleware(hook);
@@ -118,7 +118,7 @@ void main() {
           await draining;
         } finally {
           Levit.removeStateMiddleware(hook);
-          await map.close();
+          await map.dispose();
         }
       },
     );
@@ -127,7 +127,7 @@ void main() {
       () async {
         final release = Completer<void>(), started = Completer<void>();
         var generation = 0;
-        final m = LevitAsyncMap<int, int>((k, context) async {
+        final m = LxAsyncMap<int, int>((k, context) async {
           if (++generation == 1) {
             started.complete();
             try {
@@ -146,7 +146,7 @@ void main() {
         await started.future;
         var finished = false;
         final retiring = m.evict(1).then((_) => finished = true);
-        expect(old?.isClosed, isTrue);
+        expect(old?.isDisposed, isTrue);
         expect(m.peek(1), isNull);
         expect(await m.fetch(1), 1);
         expect(finished, false);
@@ -154,14 +154,14 @@ void main() {
         await check;
         await retiring;
         expect(() => old?.value, throwsStateError);
-        await m.close();
+        await m.dispose();
       },
     );
     test(
       'initial admission failure reaches caller and entry, then later fetch retries',
       () async {
         var plans = 0;
-        final m = LevitAsyncMap<int, int>(
+        final m = LxAsyncMap<int, int>(
           (k, _) => k,
           cachePolicy: (_) {
             if (++plans == 1) throw StateError('cache configuration');
@@ -172,7 +172,7 @@ void main() {
         expect(m[4], isA<LxError<int>>());
         expect(plans, 1);
         expect(await m.fetch(4), 4);
-        await m.close();
+        await m.dispose();
       },
     );
 
@@ -180,7 +180,7 @@ void main() {
       var now = DateTime(2026);
       var calls = 0;
       final results = <Completer<int>>[];
-      final query = LevitAsyncMap<String, int>((key, context) {
+      final query = LxAsyncMap<String, int>((key, context) {
         calls++;
         final pending = Completer<int>();
         results.add(pending);
@@ -215,7 +215,7 @@ void main() {
       () async {
         var calls = 0;
         final next = Completer<String?>();
-        final query = LevitAsyncMap<String, String?>((key, context) {
+        final query = LxAsyncMap<String, String?>((key, context) {
           calls++;
           if (calls == 1) return null;
           if (calls == 2) return next.future;
@@ -248,7 +248,7 @@ void main() {
     test('retry uses task policy and publishes one successful result',
         () async {
       var tries = 0;
-      final query = LevitAsyncMap<int, int>(
+      final query = LxAsyncMap<int, int>(
         (key, _) {
           if (++tries < 3) throw const FormatException('transient');
           return key * 2;
@@ -270,7 +270,7 @@ void main() {
       final started = Completer<void>();
       final release = Completer<void>();
       var finallyDone = false;
-      final query = LevitAsyncMap<int, int>((key, context) async {
+      final query = LxAsyncMap<int, int>((key, context) async {
         started.complete();
         try {
           await context.cancelled;
@@ -298,7 +298,7 @@ void main() {
       await cleanup;
       await fetch;
       expect(finallyDone, isTrue);
-      expect(handle.isClosed, isTrue);
+      expect(handle.isDisposed, isTrue);
     });
 
     test(
@@ -306,7 +306,7 @@ void main() {
       () async {
         final engine = LevitTaskEngine(maxConcurrent: 2);
         final start = Completer<void>();
-        final query = LevitAsyncMap<int, int>((key, context) async {
+        final query = LxAsyncMap<int, int>((key, context) async {
           start.complete();
           try {
             await context.cancelled;
@@ -336,7 +336,7 @@ void main() {
       () async {
         final engine = LevitTaskEngine(maxConcurrent: 4);
         final cancelled = <int>[];
-        final query = LevitAsyncMap<int, int>(
+        final query = LxAsyncMap<int, int>(
           (key, context) async {
             await context.cancelled;
             cancelled.add(key);
@@ -352,8 +352,8 @@ void main() {
         query.entry(3);
         await Future<void>.delayed(Duration.zero);
         expect(query.length, 2);
-        expect(evicted.isClosed, isTrue);
-        expect(pinned.isClosed, isFalse);
+        expect(evicted.isDisposed, isTrue);
+        expect(pinned.isDisposed, isFalse);
         expect(() => query.evict(1), throwsStateError);
         pinned.removeListener(listener);
         await query.dispose();
@@ -364,8 +364,8 @@ void main() {
 
     test('query task cannot close or refresh its own map', () async {
       final gate = Completer<void>();
-      late LevitAsyncMap<int, int> query;
-      query = LevitAsyncMap((key, context) async {
+      late LxAsyncMap<int, int> query;
+      query = LxAsyncMap((key, context) async {
         await gate.future;
         expect(() => query.dispose(), throwsStateError);
         expect(() => query.refresh(key), throwsStateError);
@@ -383,7 +383,7 @@ void main() {
       'query refresh creates missing entries and invalidation respects observers',
       () async {
         var generation = 0;
-        final query = LevitAsyncMap<int, int>((_, __) => ++generation);
+        final query = LxAsyncMap<int, int>((_, __) => ++generation);
         expect(query.peek(1), isNull);
         await query.refresh(1);
         final handle =
@@ -396,7 +396,7 @@ void main() {
         expect(handle.value.lastValue, 2);
         handle.removeListener(listener);
         expect(await query.invalidate(1), isTrue);
-        expect(handle.isClosed, isTrue);
+        expect(handle.isDisposed, isTrue);
         await query.dispose();
         expect(query.isClosing, isTrue);
         expect(query.isDisposed, isTrue);
@@ -406,8 +406,8 @@ void main() {
 
     test('query resource rejects disposal from its task', () async {
       final gate = Completer<void>();
-      late LevitAsyncMap<int, int> query;
-      query = LevitAsyncMap((key, _) async {
+      late LxAsyncMap<int, int> query;
+      query = LxAsyncMap((key, _) async {
         await gate.future;
         expect(() => query.evict(key), throwsStateError);
         return key;
@@ -425,7 +425,7 @@ void main() {
         final started = Completer<void>();
         final release = Completer<void>();
         final failure = StateError('query finally');
-        final query = LevitAsyncMap<int, int>((_, context) async {
+        final query = LxAsyncMap<int, int>((_, context) async {
           started.complete();
           try {
             await context.cancelled;
@@ -471,7 +471,7 @@ void main() {
       () async {
         final engine = LevitTaskEngine(maxConcurrent: 1);
         final gate = Completer<int>();
-        final query = LevitAsyncMap<int, int>(
+        final query = LxAsyncMap<int, int>(
           (_, __) => gate.future,
           engine: engine,
         );
@@ -514,7 +514,7 @@ void main() {
 
   group('async map owner shorthand', () {
     group('lxAsyncMap owner shorthands', () {
-      test('creates an owned LevitAsyncMap on a plain controller', () async {
+      test('creates an owned LxAsyncMap on a plain controller', () async {
         final scope = Levit.createScope('plain-async-map');
         final controller = scope.put(_PlainQueryController.new);
 
@@ -541,7 +541,7 @@ void main() {
         },
       );
 
-      test('creates an owned LevitAsyncMap via LevitRef', () async {
+      test('creates an owned LxAsyncMap via LevitRef', () async {
         final store = LevitStore(
           (ref) => ref.lxAsyncMap<int, String>(
             (id, _) async => 'item:$id',
@@ -562,7 +562,7 @@ void main() {
 
   group('async map ownership and error aggregation', () {
     group(
-      'LevitAsyncMap ownership propagation and retirement error aggregation',
+      'LxAsyncMap ownership propagation and retirement error aggregation',
       () {
         test(
           'propagates ownerId from controller-owned map to created entry state',
@@ -582,7 +582,7 @@ void main() {
         test(
           'aggregates in-flight refresh drain failures and state disposal failures on evict',
           () async {
-            final map = LevitAsyncMap<String, int>((key, ctx) async => 42);
+            final map = LxAsyncMap<String, int>((key, ctx) async => 42);
 
             // Complete initial load so refresh replaces the completed producer.
             expect(await map.fetch('k'), 42);
@@ -601,9 +601,9 @@ void main() {
             await expectLater(evicting, throwsA(isA<LxCleanupException>()));
             middleware.shouldThrow = false;
 
-            expect(initialEntry?.isClosed, isTrue);
+            expect(initialEntry?.isDisposed, isTrue);
             await expectLater(
-              map.close(),
+              map.dispose(),
               throwsA(isA<LevitDisposalException>()),
             );
           },
@@ -617,7 +617,7 @@ void main() {
       'invalidation refreshes active entries and evicts inactive handles',
       () async {
         var builds = 0;
-        final family = LevitAsyncMap<int, int>((_, __) => ++builds);
+        final family = LxAsyncMap<int, int>((_, __) => ++builds);
         final active = family.entry(1);
         void listener() {}
         active.addListener(listener);
@@ -627,18 +627,18 @@ void main() {
         expect(await family.invalidate(1), isTrue);
         expect(active.value.lastValue, 3);
         expect(await family.invalidate(2), isTrue);
-        expect(inactive.isClosed, isTrue);
+        expect(inactive.isDisposed, isTrue);
         expect(family.containsKey(2), isFalse);
         expect(await family.invalidate(99), isFalse);
         active.removeListener(listener);
-        await family.close();
+        await family.dispose();
       },
     );
 
     test(
       'LRU bounds inactive entries while active entries stay pinned',
       () async {
-        final family = LevitAsyncMap<int, int>(
+        final family = LxAsyncMap<int, int>(
           (key, _) => key,
           maxInactiveEntries: 2,
         );
@@ -648,18 +648,18 @@ void main() {
         final second = family.entry(2);
         family.entry(1); // Touch makes key 2 least recently used.
         family.entry(3);
-        expect(second.isClosed, isTrue);
-        expect(oldest.isClosed, isFalse);
-        expect(pinned.isClosed, isFalse);
+        expect(second.isDisposed, isTrue);
+        expect(oldest.isDisposed, isFalse);
+        expect(pinned.isDisposed, isFalse);
         expect(family.length, 3);
-        await family.close();
+        await family.dispose();
       },
     );
 
     test(
       'inactive grace eviction closes handles without evicting a newly active entry',
       () async {
-        final family = LevitAsyncMap<int, int>(
+        final family = LxAsyncMap<int, int>(
           (key, _) => key,
           gracePeriod: Duration.zero,
         );
@@ -668,12 +668,12 @@ void main() {
         void listener() {}
         active.addListener(listener);
         await Future<void>.delayed(Duration.zero);
-        expect(inactive.isClosed, isTrue);
-        expect(active.isClosed, isFalse);
+        expect(inactive.isDisposed, isTrue);
+        expect(active.isDisposed, isFalse);
         active.removeListener(listener);
         await Future<void>.delayed(Duration.zero);
-        expect(active.isClosed, isTrue);
-        await family.close();
+        expect(active.isDisposed, isTrue);
+        await family.dispose();
       },
     );
 
@@ -682,7 +682,7 @@ void main() {
       () async {
         final started = Completer<void>();
         final finish = Completer<int>();
-        final map = LevitAsyncMap<int, int>((_, __) {
+        final map = LxAsyncMap<int, int>((_, __) {
           started.complete();
           return finish.future;
         }, gracePeriod: Duration.zero);
@@ -694,24 +694,24 @@ void main() {
         expect(await fetch, 5);
         await Future<void>.delayed(Duration.zero);
         expect(map.peek(1), isNull);
-        await map.close();
+        await map.dispose();
       },
     );
     test(
       'retention configuration, key privacy, noncreating lookups and invalidateAll',
       () async {
         expect(
-          () => LevitAsyncMap<int, int>((k, _) => k, maxInactiveEntries: 0),
+          () => LxAsyncMap<int, int>((k, _) => k, maxInactiveEntries: 0),
           throwsRangeError,
         );
         expect(
-          () => LevitAsyncMap<int, int>(
+          () => LxAsyncMap<int, int>(
             (k, _) => k,
             gracePeriod: const Duration(seconds: -1),
           ),
           throwsArgumentError,
         );
-        final map = LevitAsyncMap<int, int>(
+        final map = LxAsyncMap<int, int>(
           (k, _) => k,
           name: 'numbers',
           debugKey: (_) => throw StateError('private'),
@@ -722,10 +722,10 @@ void main() {
         expect(map.keys, [1]);
         expect(await map.evict(2), false);
         await map.invalidateAll();
-        expect(entry.isClosed, true);
+        expect(entry.isDisposed, true);
         expect(() => entry.addListener(() {}), throwsStateError);
         expect(() => entry.value, throwsStateError);
-        await map.close();
+        await map.dispose();
       },
     );
 
@@ -733,7 +733,7 @@ void main() {
       'shared grace timer retires multiple due inactive entries and entry reports isReplacing during refresh',
       () async {
         var calls = 0;
-        final map = LevitAsyncMap<int, int>((key, _) async {
+        final map = LxAsyncMap<int, int>((key, _) async {
           if (key == 10) {
             calls++;
             return calls * 10;
@@ -744,8 +744,8 @@ void main() {
         final inactiveA = map.entry(1);
         final inactiveB = map.entry(2);
         await Future<void>.delayed(Duration.zero);
-        expect(inactiveA.isClosed, isTrue);
-        expect(inactiveB.isClosed, isTrue);
+        expect(inactiveA.isDisposed, isTrue);
+        expect(inactiveB.isDisposed, isTrue);
 
         final replacingEntry = map.entry(10);
         var sawReplacing = false;
@@ -762,7 +762,7 @@ void main() {
         expect(replacingEntry.value.lastValue, 20);
 
         replacingEntry.removeListener(listener);
-        await map.close();
+        await map.dispose();
       },
     );
   });
@@ -790,9 +790,9 @@ void main() {
       }
     }
 
-    group('LevitAsyncMap metadata', () {
+    group('LxAsyncMap metadata', () {
       test('marks the initial fetch and a refresh as sensitive', () async {
-        final map = LevitAsyncMap<String, int>(
+        final map = LxAsyncMap<String, int>(
           (key, _) => key.length,
           metadata: _private,
         );
@@ -808,7 +808,7 @@ void main() {
 
       test('marks every retry attempt as sensitive', () async {
         var tries = 0;
-        final map = LevitAsyncMap<int, int>(
+        final map = LxAsyncMap<int, int>(
           (key, _) {
             if (++tries < 3) throw const FormatException('transient');
             return key;
@@ -832,7 +832,7 @@ void main() {
 
       test('marks a load cancelled by closing the map as sensitive', () async {
         final started = Completer<void>();
-        final map = LevitAsyncMap<int, int>(
+        final map = LxAsyncMap<int, int>(
           (key, ctx) async {
             started.complete();
             await ctx.cancelled;
@@ -856,7 +856,7 @@ void main() {
           () async {
         final engine =
             LevitTaskEngine(maxConcurrent: 1, ownerPath: 'staff-owner');
-        final map = LevitAsyncMap<String, int>(
+        final map = LxAsyncMap<String, int>(
           (key, _) => key.length,
           engine: engine,
           name: 'admissions',
@@ -876,7 +876,7 @@ void main() {
       });
 
       test('leaves telemetry unchanged when metadata is omitted', () async {
-        final map = LevitAsyncMap<int, int>((key, _) => key);
+        final map = LxAsyncMap<int, int>((key, _) => key);
         addTearDown(map.dispose);
 
         await map.fetch(1);
@@ -896,7 +896,7 @@ void main() {
         await viaController.fetch(1);
         expectAllSensitive();
 
-        final store = LevitStore<LevitAsyncMap<int, int>>(
+        final store = LevitStore<LxAsyncMap<int, int>>(
           (ref) =>
               ref.lxAsyncMap<int, int>((key, _) => key, metadata: _private),
         );

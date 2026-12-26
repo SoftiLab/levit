@@ -59,7 +59,7 @@ class AsyncCatalogScreen extends StatelessWidget {
                 ),
                 Expanded(
                   child: LWatch(
-                    () => LStatusBuilder<CatalogPage>(
+                    () => LWatch.status<CatalogPage>(
                       controller.queries.entry(controller.key.value),
                       onWaiting: (status) => Column(
                         children: [

@@ -178,7 +178,7 @@ void main() {
           source.value = 2;
           await settle();
           expect(runs, [1, 2]);
-          await worker.close();
+          await worker.dispose();
         });
         // The first run fails its listener on completion. The trailing run fails
         // it again while its count is still 1.
@@ -203,7 +203,7 @@ void main() {
         await settle();
 
         expect(runs, [1, 2]);
-        await worker.close();
+        await worker.dispose();
       });
     });
 
@@ -223,7 +223,7 @@ void main() {
             throwsA(isA<StateError>()
                 .having((error) => error.message, 'message', 'run 1')));
         expect(runs, [1, 2]);
-        await worker.close();
+        await worker.dispose();
       });
       expect(uncaught.map((error) => (error as StateError).message), ['run 2']);
     });
@@ -238,7 +238,7 @@ void main() {
         source.value = 1;
         await settle();
         expect(uncaught, [isArgumentError]);
-        await worker.close();
+        await worker.dispose();
       });
     });
 
@@ -252,7 +252,7 @@ void main() {
           throw StateError('callback');
         }, onProcessingError: (_, __) => throw ArgumentError('handler'));
         source.value = 1;
-        final closing = worker.close();
+        final closing = worker.dispose();
         release.complete();
         await expectLater(closing, throwsA(isA<LxCleanupException>()));
       });
@@ -261,8 +261,8 @@ void main() {
   });
 
   group('lx worker async', () {
-    setUp(() => Lx.enableWatchMonitoring = true);
-    tearDown(() => Lx.enableWatchMonitoring = false);
+    setUp(() => Lx.enableWorkerStats = true);
+    tearDown(() => Lx.enableWorkerStats = false);
     test('LxWorker handles async callbacks', () async {
       final reactive = TestReactive<int>(0);
       bool callbackRun = false;
@@ -283,8 +283,8 @@ void main() {
   });
 
   group('lx worker async error', () {
-    setUp(() => Lx.enableWatchMonitoring = true);
-    tearDown(() => Lx.enableWatchMonitoring = false);
+    setUp(() => Lx.enableWorkerStats = true);
+    tearDown(() => Lx.enableWorkerStats = false);
     test('LxWorker handles async callback error', () async {
       final reactive = TestReactive<int>(0);
       Object? capturedError;
@@ -304,8 +304,8 @@ void main() {
   });
 
   group('lx worker sync error', () {
-    setUp(() => Lx.enableWatchMonitoring = true);
-    tearDown(() => Lx.enableWatchMonitoring = false);
+    setUp(() => Lx.enableWorkerStats = true);
+    tearDown(() => Lx.enableWorkerStats = false);
     test('LxWorker handles synchronous error', () {
       final reactive = TestReactive<int>(0);
       final watch = LxWorker(reactive, (val) => throw 'Sync Error');
@@ -330,7 +330,7 @@ void main() {
       await emitted;
 
       expect(values, [1]);
-      watch.close();
+      watch.dispose();
     });
   });
 
@@ -493,7 +493,7 @@ void main() {
       await Future.delayed(Duration.zero);
       expect(count, 1);
 
-      watch.close();
+      watch.dispose();
     });
   });
 }

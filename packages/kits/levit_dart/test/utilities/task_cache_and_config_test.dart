@@ -36,7 +36,7 @@ class CustomCacheController extends LevitController with LevitTasksMixin {
 }
 
 class CustomReactiveCacheController extends LevitController
-    with LevitReactiveTasksMixin {
+    with LevitTasksMixin {
   final MockCacheProvider mockCache = MockCacheProvider();
 
   @override
@@ -52,8 +52,7 @@ class CacheController extends LevitController with LevitTasksMixin {
   }
 }
 
-class ReactiveCacheController extends LevitController
-    with LevitReactiveTasksMixin {
+class ReactiveCacheController extends LevitController with LevitTasksMixin {
   int callCount = 0;
 
   Future<int> fetchData() async {
@@ -73,7 +72,7 @@ class MockCache extends LevitTaskCacheProvider {
   Future<void> delete(String key) async => storage.remove(key);
 }
 
-class TestTaskController extends LevitController with LevitReactiveTasksMixin {
+class TestTaskController extends LevitController with LevitTasksMixin {
   @override
   Duration? get autoCleanupDelay => const Duration(milliseconds: 50);
 }
@@ -110,7 +109,7 @@ void main() {
       await controller.onClose();
     });
 
-    test('LevitReactiveTasksMixin uses overridden taskCacheProvider', () async {
+    test('LevitTasksMixin uses overridden taskCacheProvider', () async {
       final controller = CustomReactiveCacheController();
       controller.onInit();
 
@@ -204,7 +203,7 @@ void main() {
       });
     });
 
-    group('Task Caching - LevitReactiveTasksMixin', () {
+    group('Task Caching - LevitTasksMixin', () {
       test('updates reactive state on cache hit', () async {
         final controller = ReactiveCacheController();
         controller.onInit();

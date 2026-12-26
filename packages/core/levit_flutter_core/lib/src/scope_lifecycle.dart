@@ -2,31 +2,30 @@ part of '../levit_flutter_core.dart';
 
 /// Coordinates scope replacement and exposes completion beyond widget disposal.
 ///
-/// A controller belongs to one [LScope] or [LAsyncScope] widget for that
-/// widget's lifetime. Initialization is tracked before user callbacks run,
-/// including reentrant replacement requests. Listener-triggered close still
-/// awaits resource drain.
+/// A controller belongs to one [LScope] widget for that widget's lifetime.
+/// Initialization is tracked before user callbacks run, including reentrant
+/// replacement requests. Listener-triggered disposal still awaits resource drain.
 ///
-/// A replacement waits for its predecessor to close, so the two never share a
-/// resource, but for no longer than [replacementTimeout]. Initialization
+/// By default a replacement waits for its predecessor to finish closing.
+/// A finite [replacementTimeout] permits overlap. Initialization
 /// failures, predecessors that fail to close, and predecessors that outlive the
 /// limit are reported through [FlutterError.reportError].
 ///
 /// ```dart
-/// final lifecycle = LevitScopeLifecycleController();
-/// // Pass to LScope(lifecycle: lifecycle, ...) or LAsyncScope(...)
-/// await lifecycle.settled;
+/// final controller = LScopeController();
+/// // Pass to LScope(lifecycle: controller, ...) or LScope.async(...)
+/// await controller.settled;
 /// // On teardown / in tests:
-/// await lifecycle.close();
+/// await controller.dispose();
 /// ```
 ///
 /// {@category Flutter Widgets & Interop}
-class LevitScopeLifecycleController implements Listenable {
-  /// Creates a lifecycle controller.
+class LScopeController implements Listenable {
+  /// Creates a scope lifecycle controller.
   ///
   /// Throws an [ArgumentError] if [replacementTimeout] is negative.
-  LevitScopeLifecycleController({
-    this.replacementTimeout = const Duration(seconds: 5),
+  LScopeController({
+    this.replacementTimeout,
   }) {
     final limit = replacementTimeout;
     if (limit != null && limit.isNegative) {
@@ -36,13 +35,14 @@ class LevitScopeLifecycleController implements Listenable {
   }
 
   /// How long a requested replacement waits for its predecessor to finish
-  /// initializing and closing (defaults to 5 seconds).
+  /// initializing and closing. The default, `null`, waits for both phases.
+  /// A finite limit applies to their combined duration.
   ///
   /// When the limit passes, a [TimeoutException] is reported and the
   /// replacement starts while its predecessor keeps closing in the background.
-  /// Pass `null` to wait for as long as it takes, for example when both scopes
-  /// need exclusive access to the same file. The limit does not apply to
-  /// [close]; see [LevitScope.drainTimeout] to bound the teardown itself.
+  /// This limit does not apply to [dispose]. [LevitScope.drainTimeout] still
+  /// bounds individual cleanup steps. For exclusive resources, also set the
+  /// owning scope's drain timeout to `null` and ensure cleanup can finish.
   final Duration? replacementTimeout;
 
   final _ScopeChanges _changes = _ScopeChanges();
@@ -74,11 +74,11 @@ class LevitScopeLifecycleController implements Listenable {
 
   /// Whether a scope replacement or initialization is currently running.
   ///
-  /// Becomes `false` once terminal [close] begins, even while async drain is
+  /// Becomes `false` once terminal [dispose] begins, even while async drain is
   /// still in progress.
   bool get isLoading => _running && !_closing;
 
-  /// The latest initialization failure, or the failure of terminal [close], if
+  /// The latest initialization failure, or the failure of terminal [dispose], if
   /// any.
   ///
   /// A predecessor that fails to close during a replacement is reported and
@@ -92,12 +92,12 @@ class LevitScopeLifecycleController implements Listenable {
   /// Inspect [error] to distinguish readiness from a failed transition.
   Future<void> get settled => _settled;
 
-  /// Completes once terminal cleanup finishes. Await [close] for errors.
-  Future<void> get closed => _closed.future;
+  /// Completes once terminal cleanup finishes. Await [dispose] for errors.
+  Future<void> get disposed => _closed.future;
 
   /// Registers [listener] for lifecycle state transitions.
   ///
-  /// Silently no-ops after [closed] completes (unlike Flutter's
+  /// Silently no-ops after [disposed] completes (unlike Flutter's
   /// [ChangeNotifier], which throws after disposal).
   @override
   void addListener(VoidCallback listener) {
@@ -107,7 +107,7 @@ class LevitScopeLifecycleController implements Listenable {
 
   /// Unregisters [listener].
   ///
-  /// Silently no-ops after [closed] completes.
+  /// Silently no-ops after [disposed] completes.
   @override
   void removeListener(VoidCallback listener) {
     if (_changesDisposed) return;
@@ -117,7 +117,7 @@ class LevitScopeLifecycleController implements Listenable {
   /// Serializes scope replacement under [parent] with [name] and [initialize],
   /// coalescing rapid requests to the latest configuration.
   ///
-  /// Throws a [StateError] if [close] has already started. The previous scope
+  /// Throws a [StateError] if [dispose] has already started. The previous scope
   /// closes first, within [replacementTimeout]. If it fails to close, the error
   /// is reported and the replacement still opens.
   Future<void> replace({
@@ -227,8 +227,10 @@ class LevitScopeLifecycleController implements Listenable {
       await work;
       return true;
     }
-    final overdue = _overdue = Completer<void>();
-    if (replacing && replacementTimeout != null) _startDeadline();
+    // Initialization and disposal of one predecessor share a single timer.
+    final overdue = _overdue ??= Completer<void>();
+    _waitingForInitialization = interruptOnClose;
+    if (replacing) _startDeadline();
     try {
       var finished = false;
       await Future.any<void>([
@@ -237,15 +239,21 @@ class LevitScopeLifecycleController implements Listenable {
       ]);
       return finished;
     } finally {
-      _stopDeadline();
-      _overdue = null;
+      _waitingForInitialization = false;
+      if (!interruptOnClose || _deadline == null || overdue.isCompleted) {
+        _stopDeadline();
+        _overdue = null;
+      }
     }
   }
 
   void _startDeadline() {
     final overdue = _overdue;
-    if (overdue == null || _closing || _deadline != null) return;
-    _deadline = Timer(replacementTimeout!, overdue.complete);
+    final limit = replacementTimeout;
+    if (limit == null || overdue == null || _closing || _deadline != null) {
+      return;
+    }
+    _deadline = Timer(limit, overdue.complete);
   }
 
   void _stopDeadline() {
@@ -271,13 +279,11 @@ class LevitScopeLifecycleController implements Listenable {
           () => request.initialize(initializingScope),
         );
         if (initialization is Future) {
-          _waitingForInitialization = true;
           final finished = await _finished(
             initialization,
             replacing: generation != _generation,
             interruptOnClose: true,
           );
-          _waitingForInitialization = false;
           if (!finished) {
             // On terminal close, let the top of the loop run _release()
             // outside this initialization try/catch so cleanup failures surface.
@@ -310,12 +316,12 @@ class LevitScopeLifecycleController implements Listenable {
 
   /// Initiates terminal cleanup and waits for initialization and resource drain.
   ///
-  /// Idempotent: subsequent calls await [closed] and rethrow the failure of the
+  /// Idempotent: subsequent calls await [disposed] and rethrow the failure of the
   /// last scope's cleanup with its original [StackTrace]. Predecessors that
   /// outlived [replacementTimeout] are not awaited. Returns a future that fails
   /// with [StateError] via [LevitScope.assertCanDispose] if invoked from inside
   /// work currently draining on the active scope.
-  Future<void> close() async {
+  Future<void> dispose() async {
     _scope?.assertCanDispose();
     _beginClose();
     await _awaitClose();
@@ -354,7 +360,7 @@ class LevitScopeLifecycleController implements Listenable {
   }
 
   Future<void> _awaitClose() async {
-    await closed;
+    await disposed;
     if (_cleanupError != null) {
       Error.throwWithStackTrace(_cleanupError!, _cleanupStack!);
     }
@@ -365,7 +371,7 @@ class _ScopeRequest {
   const _ScopeRequest(this.parent, this.name, this.initialize);
   final LevitScope parent;
   final String name;
-  final FutureOr<void> Function(LevitScope scope) initialize;
+  final FutureOr<dynamic> Function(LevitScope scope) initialize;
 }
 
 void _reportScopeCleanupError(Object error, StackTrace stack) =>

@@ -93,9 +93,9 @@ void profileRuntime() {
       );
     } finally {
       for (final value in computed.reversed) {
-        await Future<void>.sync(value.close);
+        await Future<void>.sync(value.dispose);
       }
-      await Future<void>.sync(source.close);
+      await Future<void>.sync(source.dispose);
       await Future<void>.sync(engine.dispose);
       await monitor?.close();
     }

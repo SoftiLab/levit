@@ -3,8 +3,8 @@
 /// Exports [LevitTaskEngine], structured concurrency via [LevitTaskGroup],
 /// isolate tasks ([LevitIsolateTask]), caching ([LevitTaskCacheProvider],
 /// [LevitTaskCachePolicy]), global instrumentation ([LevitTaskMiddleware],
-/// [LevitTaskTracker]), and exhaustive [LevitTaskResult] unions alongside the
-/// everyday task mixins ([LevitTasksMixin], [LevitReactiveTasksMixin]).
+/// [LevitTaskTracker]), and exhaustive [LevitTaskResult] unions alongside
+/// [LevitTasksMixin].
 ///
 /// ```dart
 /// import 'package:levit_dart/levit_dart.dart';
@@ -22,7 +22,6 @@ export 'src/kit_library.dart'
     show
         LevitIsolateTask,
         LevitIsolateTaskContext,
-        LevitReactiveTasksMixin,
         LevitRetryPolicy,
         LevitTaskCachePolicy,
         LevitTaskCacheProvider,
@@ -31,7 +30,6 @@ export 'src/kit_library.dart'
         LevitTaskCancelled,
         LevitTaskCancelledException,
         LevitTaskConflictException,
-        LevitTaskConflictPolicy,
         LevitTaskContext,
         LevitTaskDetails,
         LevitTaskDropped,
@@ -45,10 +43,11 @@ export 'src/kit_library.dart'
         LevitTaskGroup,
         LevitTaskGroupException,
         LevitTaskGroupPolicy,
-        LevitTaskMetadata,
+        LevitTaskMeta,
         LevitTaskMiddleware,
         LevitTaskOutcome,
         LevitTaskPhase,
+        LevitTaskPolicy,
         LevitTaskPriority,
         LevitTaskQueueFullException,
         LevitTaskResult,

@@ -62,7 +62,7 @@ void main() {
       'a': {'x': 1.0, 'y': 1.0},
       'b': {'x': 2.0, 'y': 2.0},
     });
-    await sum.close();
+    await sum.dispose();
   });
 
   test(

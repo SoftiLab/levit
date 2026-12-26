@@ -367,7 +367,7 @@ void main() {
         expect(source.value, 20);
 
         Lx.removeMiddleware(middleware);
-        source.close();
+        source.dispose();
       });
 
       test('middleware can transform batch result', () async {
@@ -425,8 +425,8 @@ void main() {
         expect(mw.batches, isNotEmpty);
         expect(mw.batches.last.length, greaterThanOrEqualTo(2));
 
-        map.close();
-        counter.close();
+        map.dispose();
+        counter.dispose();
       });
     });
 
@@ -470,11 +470,11 @@ void main() {
 
           expect(log, containsAllInOrder(['b:1', 'd1:2', 'd2:3', 'c:1']));
 
-          d2.close();
-          d1.close();
-          a.close();
-          b.close();
-          c.close();
+          d2.dispose();
+          d1.dispose();
+          a.dispose();
+          b.dispose();
+          c.dispose();
         },
       );
 
@@ -501,9 +501,9 @@ void main() {
         c.value = 2;
         expect(cCount, 2);
 
-        a.close();
-        b.close();
-        c.close();
+        a.dispose();
+        b.dispose();
+        c.dispose();
       });
     });
 
@@ -523,8 +523,8 @@ void main() {
 
         Lx.clearMiddlewares();
         computed.removeListener(noop);
-        await computed.close();
-        await source.close();
+        await computed.dispose();
+        await source.dispose();
       });
     });
   });

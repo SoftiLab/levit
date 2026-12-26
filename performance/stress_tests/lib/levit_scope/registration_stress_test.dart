@@ -60,10 +60,9 @@ void main() {
       print('[Description] Tests factory pattern performance.');
       const count = 100000;
 
-      Levit.lazyPut<_Service>(
+      Levit.putFactory<_Service>(
         () => _Service(0),
         tag: 'factory',
-        isFactory: true,
       );
 
       final sw = Stopwatch()..start();

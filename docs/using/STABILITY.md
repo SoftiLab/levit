@@ -1,51 +1,43 @@
 # API Stability
 
-Levit 0.4 is in public beta. This page lists which APIs you can build on, which may
+Levit 0.5 is in public beta. This page lists which APIs you can build on, which may
 still change, and how changes are announced.
 
 ## Versioning
 
 Levit packages follow [Dart's semantic versioning for 0.x releases](https://dart.dev/tools/pub/versioning#semantic-versions):
 
-- Patch releases in the `0.4.x` series preserve stable APIs.
-- A minor release, such as `0.1.x` to `0.2.0`, can contain breaking changes.
+- Patch releases in the `0.5.x` series preserve stable APIs.
+- A minor release, such as `0.4.x` to `0.5.0`, can contain breaking changes.
   Each one is listed under **Breaking** in the package's `CHANGELOG.md` with
   migration notes.
 
-All public Levit packages share version `0.4.0`. Each package still has its
+All public Levit packages share version `0.5.0`. Each package still has its
 own tag and pub.dev listing. Use a caret constraint such as
-`levit_flutter: ^0.4.0` and update your direct Levit dependencies together.
+`levit_flutter: ^0.5.0` and update your direct Levit dependencies together.
 
-**Changes in 0.4.0** — This minor release changes the behavior of some stable
-APIs, mainly how errors are reported, the order of teardown and where tasks can
-be submitted. Calls to `lxAsyncComputed` still work, but custom implementations
-of `LevitRef.lxAsyncComputed` and overrides of the helper on `LevitController`
-or `LevitStateMixin` must accept the new optional named parameter
-`bool? emitWaitingOnRecompute`. Keep accepting `showWaiting` through `0.4.x`. It
-is deprecated and scheduled for removal in `0.5.0`. See the
-[0.4.0 upgrade instructions](UPGRADING.md#upgrading-to-levit-040).
+See the [upgrade guide](UPGRADING.md) for breaking changes and migration steps.
 
-**Compatibility exception in 0.1.1** — Custom implementations of `LevitRef`
-and overrides of the affected `LevitController` helpers must accept the new
-optional `isSensitive` parameter. See the
-[0.1.1 upgrade instructions](UPGRADING.md#upgrading-to-levit-011).
+### Lifetime defaults
+
+Cancelled tasks retain their worker slots until exit. Scope replacement waits
+for initialization and teardown. Both policies support explicit overlap.
+Individual cleanup steps have a separate 30-second timeout, inherited from the
+parent scope unless configured locally. See [lifecycle guarantees](ADVANCED.md#lifecycle-guarantees)
+for exclusive resources and failure reporting.
 
 ## Stable APIs
 
-Levit `0.2.0` changes how `LWatch` treats recreated wrappers.
-See [upgrading to Levit 0.2.0](UPGRADING.md#upgrading-to-levit-020) for the
-owner-managed stream pattern.
-
-These APIs keep their names, signatures and behavior throughout `0.4.x`.
+These APIs keep their names, signatures and behavior throughout `0.5.x`.
 
 | Area | Entry points |
 | --- | --- |
-| Scopes and dependency injection | `LevitScope`, `Levit.put`, `lazyPut`, `lazyPutAsync`, `find`, `findOrNull`, `findAsync`, `delete`, `reset`, `createScope`, `runInScope`, `bindExisting` |
+| Scopes and dependency injection | `LevitScope`, `Levit.put`, `lazyPut`, `lazyPutAsync`, `putFactory`, `putFactoryAsync`, `find`, `findOrNull`, `findAsync`, `delete`, `reset`, `createScope`, `runInScope`, `alias` |
 | Owners and cleanup | `LevitController` and its lifecycle (`onInit`, `onBeforeClose`, `onClose`, `own`, `lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`), `LevitDisposable`, `LevitStore`, `LevitAsyncStore`, `Levit.isAutoLinkingEnabled`, `Levit.disableAutoLinking`, `Levit.enableAutoLinking` |
 | Reactive state | `LxVar` (`.lx`, `.lxVar(...)`, `.lxNullable`, `.lxVarNullable(...)`), `LxComputed`, `LxAsyncComputed`, `LxFuture`, `LxStream`, `LxList`, `LxMap`, `LxSet`, `LxWorker`, `LxStatus`, `LxReadable`, `Levit.batch`, `Levit.batchAsync`, `Levit.untracked` |
-| Flutter widgets | `LScope`, `LAsyncScope`, `LevitScopeLifecycleController`, `LScopedView`, `LView`, `LAsyncView`, `LRouteScope`, `LAsyncRouteScope`, `LWatch`, `LBuilder`, `LSelectorBuilder`, `LStatusBuilder`, `context.levit`, `showLevitDialog`, `showLevitModalBottomSheet`, `lxValueListenable`, `asValueListenable` (`LevitValueListenable`) |
-| Controller tasks | `LevitTasksMixin` and `LevitReactiveTasksMixin` shared methods (`runTask`, `runLatest`, `runLatestOrNull`, `runDrop`, `runQueued`, `runJoin`, `runCoalesceLatest`), `LevitReactiveTasksMixin` task controls (`cancelTask`, `cancelAllTasks`, `tasks`, `isBusy`, `totalProgress`, `hasBlockingTasks`), `LevitTaskContext`, `LevitTaskConflictPolicy`, `LevitRetryPolicy` |
-| Testing | `LevitTestScope` from each kit's `levit_testing.dart` |
+| Flutter widgets | `LScope`, `LScope.async`, `LScopeController`, `LScopedView`, `LView`, `LView.async`, `LRouteScope`, `LRouteScope.async`, `LWatch`, `LWatch.value`, `LWatch.select`, `LWatch.status`, `context.levit`, `isAsyncStoreRegistered`, `isAsyncStoreInstantiated`, `showLevitDialog`, `showLevitModalBottomSheet`, `lxValueListenable`, `asValueListenable` (`LevitValueListenable`) |
+| Controller tasks | `LevitTasksMixin` methods (`runTask`, `runLatest`, `runLatestOrNull`, `runDrop`, `runQueued`, `runJoin`, `runCoalesceLatest`), task controls (`cancelTask`, `cancelAllTasks`, `tasks`, `isBusy`, `totalProgress`, `hasBlockingTasks`), `LevitTaskContext`, `LevitTaskPolicy`, `LevitRetryPolicy` |
+| Testing | `LevitTestScope` from each kit's `testing.dart` |
 
 ## Experimental APIs
 
@@ -55,8 +47,8 @@ while we collect feedback.
 | Area | Entry points | What may change |
 | --- | --- | --- |
 | Advanced tasks | `LevitTaskContext.offload` and each kit's `tasks.dart`: `LevitTaskEngine`, `LevitTaskGroup`, isolate scheduling, task caching, `LevitTaskMiddleware`, `LevitTaskTelemetry`, `LevitTaskTracker` | Group policies, isolate worker APIs, event fields and telemetry attributes |
-| Local widget state | `LStateBuilder`, `LevitStateMixin` | Constructor parameters, the set of `lx*` shorthands on the mixin and disposal-order details |
-| Utilities | Each kit's `utilities.dart`: `LevitAsyncMap`, `lxAsyncMap`, loops, timers and countdowns | Eviction and freshness options |
+| Local widget state | `LLocalState`, `LevitStateMixin` | Constructor parameters, the set of `lx*` shorthands on the mixin and disposal-order details |
+| Utilities | Each kit's `utilities.dart`: `LxAsyncMap`, `lxAsyncMap`, loops, timers and countdowns | Eviction and freshness options |
 | Middleware | `Levit.addDependencyMiddleware`, `Levit.addStateMiddleware` and the middleware classes | Callback signatures and event payloads |
 | Runtime telemetry | `levit_monitor`, including its event schema and `levit_monitor_protocol.dart` | Event names, payload fields and transport options |
 | Developer tools | `levit_devtools`, `levit_mcp` and their snapshot comparison tools | Tool names, arguments, lifecycle findings and output fields |

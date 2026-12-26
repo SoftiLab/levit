@@ -173,7 +173,7 @@ mixin _LxAsyncLifecycle<T> on LxBase<T> implements LxAsyncResource {
 
   /// Reports an error that no caller is left to receive.
   ///
-  /// It surfaces now instead of waiting for [close]. Once cleanup has started,
+  /// It surfaces now instead of waiting for [dispose]. Once cleanup has started,
   /// it is part of the cleanup failure.
   void _reportObserverError(Object error, StackTrace stackTrace) {
     if (_workCancelled) {
@@ -235,15 +235,15 @@ mixin _LxAsyncLifecycle<T> on LxBase<T> implements LxAsyncResource {
   }
 
   @override
-  Future<void> close() {
+  Future<void> dispose() {
     if (LxExecutionContext._isExecuting(this)) {
       throw StateError(
-        'An execution cannot close its own producer; request cancellation instead.',
+        'An execution cannot dispose its own producer; request cancellation instead.',
       );
     }
     if (_asyncCloseFuture != null) return _asyncCloseFuture!;
     requestCancel();
-    final baseClose = super.close();
+    final baseClose = super.dispose();
     final failures = <AsyncError>[];
     return _asyncCloseFuture = Future.wait([
       for (final operation in [baseClose, drain()])

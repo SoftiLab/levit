@@ -85,337 +85,25 @@ Future<void> _drainTaskEngineBeforeClose(
   if (failures.isNotEmpty) throw LevitDisposalException.aggregate(failures);
 }
 
-/// Adds named task execution, conflict policies, retries, and cancellation to a
-/// [LevitController] without UI-facing reactive task state.
-///
-/// The owned [taskEngine] drains and disposes in [onBeforeClose] before other
-/// owned resources close. Subclasses overriding [onInit] or [onBeforeClose]
-/// must delegate to `super` (`super.onInit()` and `await super.onBeforeClose()`).
-///
-/// For reactive busy state, progress selectors, and per-task [LxStatus], use
-/// [LevitReactiveTasksMixin]. To reference advanced task types such as
-/// `LevitTaskEngine`, `LevitTaskGroup`, or `LevitTaskCachePolicy` directly,
-/// import `package:levit_dart/tasks.dart` (or `package:levit/tasks.dart` /
-/// `package:levit_flutter/tasks.dart`).
-///
-/// ```dart
-/// class SyncController extends LevitController with LevitTasksMixin {
-///   Future<void> syncNow() => runTask(
-///     (ctx) async {
-///       ctx.throwIfCancelled();
-///       await api.sync();
-///     },
-///     id: 'sync',
-///     conflictPolicy: LevitTaskConflictPolicy.join,
-///   );
-/// }
-/// ```
-///
-/// {@category Tasks & Concurrency}
-mixin LevitTasksMixin on LevitController {
-  /// The controller-owned task engine.
-  ///
-  /// Throws a [StateError] if accessed while this controller is closing or
-  /// after it is closed.
-  LevitTaskEngine get taskEngine => _tasksEngineFor(
-        this,
-        maxConcurrentTasks: maxConcurrentTasks,
-        cacheProvider: taskCacheProvider,
-        onTaskError: onTaskError,
-        onTaskEvent: onTaskEvent,
-      );
-
-  /// Supervisor boundary for independent workflows owned by this controller.
-  LevitTaskGroup get taskGroup => taskEngine.rootGroup;
-
-  /// Optional default error handler for terminal failures.
-  void Function(Object error, StackTrace stackTrace)? get onTaskError => null;
-
-  /// Optional controller-local task event observer.
-  void Function(LevitTaskEvent event)? get onTaskEvent => null;
-
-  /// Optional custom task cache provider. Defaults to an in-memory cache.
-  LevitTaskCacheProvider? get taskCacheProvider => null;
-
-  /// Maximum number of concurrent task executions.
-  int get maxConcurrentTasks => 8;
-
-  /// Runs a task using this controller's owned engine.
-  ///
-  /// A failure that has no [onError] or [onTaskError] handler and whose
-  /// returned [Future] nobody listens to is reported to the current [Zone].
-  ///
-  /// If both [metadata] and [debugName] are supplied, [metadata] takes
-  /// precedence.
-  Future<T> runTask<T>(
-    FutureOr<T> Function(LevitTaskContext context) task, {
-    String? id,
-    LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitTaskConflictPolicy conflictPolicy = LevitTaskConflictPolicy.reject,
-    LevitRetryPolicy? retryPolicy,
-    LevitTaskGroup? group,
-    DateTime? deadline,
-    void Function(Object, StackTrace)? onError,
-    LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
-    String? debugName,
-  }) {
-    return taskEngine.schedule<T>(
-      task,
-      id: id,
-      priority: priority,
-      conflictPolicy: conflictPolicy,
-      retryPolicy: retryPolicy,
-      group: group,
-      deadline: deadline,
-      onError: onError,
-      cachePolicy: cachePolicy,
-      metadata: metadata,
-      debugName: debugName,
-    );
-  }
-
-  /// Runs a keyed [task] under [LevitTaskConflictPolicy.restart], cancelling
-  /// any in-flight execution for [id].
-  Future<T> runLatest<T>(
-    String id,
-    FutureOr<T> Function(LevitTaskContext context) task, {
-    LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitRetryPolicy? retryPolicy,
-    LevitTaskGroup? group,
-    DateTime? deadline,
-    void Function(Object, StackTrace)? onError,
-    LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
-    String? debugName,
-  }) =>
-      runTask<T>(
-        task,
-        id: id,
-        priority: priority,
-        conflictPolicy: LevitTaskConflictPolicy.restart,
-        retryPolicy: retryPolicy,
-        group: group,
-        deadline: deadline,
-        onError: onError,
-        cachePolicy: cachePolicy,
-        metadata: metadata,
-        debugName: debugName,
-      );
-
-  /// Runs a keyed [task] under [LevitTaskConflictPolicy.restart] and returns
-  /// `null` instead of throwing when superseded or cancelled.
-  ///
-  /// Ideal for UI-driven refresh or search actions where cancelling an earlier
-  /// request is expected behavior.
-  Future<T?> runLatestOrNull<T>(
-    String id,
-    FutureOr<T> Function(LevitTaskContext context) task, {
-    LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitRetryPolicy? retryPolicy,
-    LevitTaskGroup? group,
-    DateTime? deadline,
-    void Function(Object, StackTrace)? onError,
-    LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
-    String? debugName,
-  }) async {
-    try {
-      return await runLatest<T>(
-        id,
-        task,
-        priority: priority,
-        retryPolicy: retryPolicy,
-        group: group,
-        deadline: deadline,
-        onError: onError,
-        cachePolicy: cachePolicy,
-        metadata: metadata,
-        debugName: debugName,
-      );
-    } on LevitTaskCancelledException {
-      return null;
-    }
-  }
-
-  /// Runs a keyed [task] under [LevitTaskConflictPolicy.drop], dropping new
-  /// submissions while [id] is already active.
-  Future<T> runDrop<T>(
-    String id,
-    FutureOr<T> Function(LevitTaskContext context) task, {
-    LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitRetryPolicy? retryPolicy,
-    LevitTaskGroup? group,
-    DateTime? deadline,
-    void Function(Object, StackTrace)? onError,
-    LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
-    String? debugName,
-  }) =>
-      runTask<T>(
-        task,
-        id: id,
-        priority: priority,
-        conflictPolicy: LevitTaskConflictPolicy.drop,
-        retryPolicy: retryPolicy,
-        group: group,
-        deadline: deadline,
-        onError: onError,
-        cachePolicy: cachePolicy,
-        metadata: metadata,
-        debugName: debugName,
-      );
-
-  /// Runs a keyed [task] under [LevitTaskConflictPolicy.enqueue], queuing new
-  /// submissions behind active executions for [id].
-  Future<T> runQueued<T>(
-    String id,
-    FutureOr<T> Function(LevitTaskContext context) task, {
-    LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitRetryPolicy? retryPolicy,
-    LevitTaskGroup? group,
-    DateTime? deadline,
-    void Function(Object, StackTrace)? onError,
-    LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
-    String? debugName,
-  }) =>
-      runTask<T>(
-        task,
-        id: id,
-        priority: priority,
-        conflictPolicy: LevitTaskConflictPolicy.enqueue,
-        retryPolicy: retryPolicy,
-        group: group,
-        deadline: deadline,
-        onError: onError,
-        cachePolicy: cachePolicy,
-        metadata: metadata,
-        debugName: debugName,
-      );
-
-  /// Runs a keyed [task] under [LevitTaskConflictPolicy.join], sharing the
-  /// result of any already-running execution for [id].
-  Future<T> runJoin<T>(
-    String id,
-    FutureOr<T> Function(LevitTaskContext context) task, {
-    LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitRetryPolicy? retryPolicy,
-    LevitTaskGroup? group,
-    DateTime? deadline,
-    void Function(Object, StackTrace)? onError,
-    LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
-    String? debugName,
-  }) =>
-      runTask<T>(
-        task,
-        id: id,
-        priority: priority,
-        conflictPolicy: LevitTaskConflictPolicy.join,
-        retryPolicy: retryPolicy,
-        group: group,
-        deadline: deadline,
-        onError: onError,
-        cachePolicy: cachePolicy,
-        metadata: metadata,
-        debugName: debugName,
-      );
-
-  /// Runs a keyed [task] under [LevitTaskConflictPolicy.coalesceLatest],
-  /// letting the current execution finish and coalescing subsequent calls into
-  /// at most one trailing run for [id].
-  Future<T> runCoalesceLatest<T>(
-    String id,
-    FutureOr<T> Function(LevitTaskContext context) task, {
-    LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitRetryPolicy? retryPolicy,
-    LevitTaskGroup? group,
-    DateTime? deadline,
-    void Function(Object, StackTrace)? onError,
-    LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
-    String? debugName,
-  }) =>
-      runTask<T>(
-        task,
-        id: id,
-        priority: priority,
-        conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
-        retryPolicy: retryPolicy,
-        group: group,
-        deadline: deadline,
-        onError: onError,
-        cachePolicy: cachePolicy,
-        metadata: metadata,
-        debugName: debugName,
-      );
-
-  /// Calls [runTask] with one [LevitTaskContext.offload] step.
-  ///
-  /// [task] must be a top-level or `static` function, and [input] and the
-  /// returned value must be sendable across Dart isolates.
-  Future<T> runIsolateTask<I, T>(
-    LevitIsolateTask<I, T> task,
-    I input, {
-    String? id,
-    LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitTaskConflictPolicy conflictPolicy = LevitTaskConflictPolicy.reject,
-    LevitRetryPolicy? retryPolicy,
-    LevitTaskGroup? group,
-    DateTime? deadline,
-    void Function(Object, StackTrace)? onError,
-    LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
-    String? debugName,
-  }) {
-    return runTask<T>(
-      (ctx) => ctx.offload(task, input),
-      id: id,
-      priority: priority,
-      conflictPolicy: conflictPolicy,
-      retryPolicy: retryPolicy,
-      group: group,
-      deadline: deadline,
-      onError: onError,
-      cachePolicy: cachePolicy,
-      metadata: metadata,
-      debugName: debugName,
-    );
-  }
-
-  @override
-  void onInit() {
-    super.onInit();
-    _resolveTasksEngine(
-      this,
-      maxConcurrentTasks: maxConcurrentTasks,
-      cacheProvider: taskCacheProvider,
-      onTaskError: onTaskError,
-      onTaskEvent: onTaskEvent,
-      reconfigure: true,
-    );
-  }
-
-  @override
-  FutureOr<void> onBeforeClose() =>
-      _drainTaskEngineBeforeClose(this, () => super.onBeforeClose());
-}
-
 typedef _TrackedTaskSubmission<T> = ({
   String taskId,
-  LevitTaskMetadata metadata,
+  LevitTaskMeta metadata,
   void Function(LevitTaskEvent event) onEvent,
   void Function(T result) onSuccess,
   void Function(Object error, StackTrace stackTrace) onFailure,
   void Function() onCancel,
 });
 
-/// Adds reactive task state, progress aggregation, and selectors to a
-/// [LevitController].
+/// Adds named task execution, conflict policies, retries, cancellation, and
+/// lazy reactive task state to a [LevitController].
 ///
-/// Exposes [tasks], [isBusy], [hasBlockingTasks], [totalProgress], and filtered
-/// selectors ([taskStatus], [isTaskRunning], [isBusyWhere], [progressWhere]).
+/// Reactive projections ([tasks], [isBusy], [hasBlockingTasks], and
+/// [totalProgress]) are allocated lazily on first access, so controllers that
+/// run background tasks without exposing UI task state pay zero reactive
+/// allocation or listener overhead. This controller owns the projections
+/// even when another controller first reads them. Recording task history
+/// never subscribes the submitting computation to the history.
+///
 /// The owned [taskEngine] drains and disposes in [onBeforeClose] before other
 /// owned resources close. Subclasses overriding [onInit] or [onBeforeClose]
 /// must delegate to `super` (`super.onInit()` and `await super.onBeforeClose()`).
@@ -426,7 +114,7 @@ typedef _TrackedTaskSubmission<T> = ({
 /// `package:levit_flutter/tasks.dart`).
 ///
 /// ```dart
-/// class ReportsController extends LevitController with LevitReactiveTasksMixin {
+/// class ReportsController extends LevitController with LevitTasksMixin {
 ///   Future<String> generateReport() => runTask<String>(
 ///     (ctx) async {
 ///       ctx.reportProgress(0.5);
@@ -434,7 +122,7 @@ typedef _TrackedTaskSubmission<T> = ({
 ///       return await api.buildReport();
 ///     },
 ///     id: 'report',
-///     conflictPolicy: LevitTaskConflictPolicy.restart,
+///     conflictPolicy: LevitTaskPolicy.restart,
 ///     retryPolicy: LevitRetryPolicy(
 ///       maxRetries: 2,
 ///       shouldRetry: (error, _) => error is TimeoutException,
@@ -444,7 +132,7 @@ typedef _TrackedTaskSubmission<T> = ({
 /// ```
 ///
 /// {@category Tasks & Concurrency}
-mixin LevitReactiveTasksMixin on LevitController {
+mixin LevitTasksMixin on LevitController {
   /// The controller-owned task engine.
   ///
   /// Throws a [StateError] if accessed while this controller is closing or
@@ -492,217 +180,58 @@ mixin LevitReactiveTasksMixin on LevitController {
     _taskEngines[this]?.config(onTaskError: value);
   }
 
-  /// Latest execution details keyed by logical task ID. The whole map is
-  /// sensitive because its keys can include private task identifiers.
-  final tasks =
-      LxMap<String, LevitTaskDetails>(name: 'tasks', isSensitive: true);
+  _TaskHistory? _records;
+  _TaskHistory get _history => _records ??= _TaskHistory(this);
+  late final _projections = _TaskProjections(this, _history);
 
-  // A second group may finish first while an older execution is still live.
-  // Keep these executions out of evictable history.
-  final _overlapping = <String, (String, LevitTaskDetails)>{};
-
-  LxComputed<double>? _totalProgress;
-  LxComputed<bool>? _isBusy;
-  LxComputed<bool>? _hasBlockingTasks;
-  bool _reactiveTaskStateInitialized = false;
+  /// Latest execution details keyed by logical task ID.
+  ///
+  /// Lazily allocated on first access and marked sensitive because its keys can
+  /// include private task identifiers. Throws a [StateError] if first accessed
+  /// after this controller is closed.
+  LxMap<String, LevitTaskDetails> get tasks => _projections.tasks;
 
   /// Weighted progress (`0.0` to `1.0`) across all retained tasks.
   ///
   /// Computes the weighted average where [LxSuccess] contributes `1.0`,
   /// [LxWaiting] contributes its `progress`, and other statuses contribute
-  /// `0.0` (returns `0.0` when total weight is `0`). Throws a [StateError] if
-  /// accessed after this controller is closed.
-  LxComputed<double> get totalProgress {
-    _ensureReactiveTaskState();
-    return _totalProgress!;
-  }
+  /// `0.0` (returns `0.0` when total weight is `0`). Lazily allocated on first
+  /// access. Throws a [StateError] if accessed after this controller is closed.
+  LxComputed<double> get totalProgress => _projections.totalProgress;
 
   /// Whether any execution across groups is queued, running, or waiting to retry.
   ///
-  /// Throws a [StateError] if accessed after this controller is closed.
-  LxComputed<bool> get isBusy {
-    _ensureReactiveTaskState();
-    return _isBusy!;
-  }
+  /// Lazily allocated on first access. Throws a [StateError] if accessed after
+  /// this controller is closed.
+  LxComputed<bool> get isBusy => _projections.isBusy;
 
   /// Whether any active task is marked as blocking user interaction.
   ///
-  /// Throws a [StateError] if accessed after this controller is closed.
-  LxComputed<bool> get hasBlockingTasks {
-    _ensureReactiveTaskState();
-    return _hasBlockingTasks!;
-  }
-
-  final _cleanupTimers = <String, Timer>{};
-
-  void _ensureReactiveTaskState() {
-    if (isClosed) {
-      throw StateError(
-        'Reactive task state accessed after the controller was closed.',
-      );
-    }
-    if (_reactiveTaskStateInitialized) return;
-
-    _reactiveTaskStateInitialized = true;
-    own(tasks);
-    _totalProgress = (() => progressWhere()).lx.named('totalProgress');
-    _isBusy = (() => isBusyWhere()).lx.named('isBusy');
-    _hasBlockingTasks = (() {
-      return isBusyWhere(blocksUserInteraction: true);
-    }).lx.named('hasBlockingTasks');
-    own(_isBusy!);
-    own(_totalProgress!);
-    own(_hasBlockingTasks!);
-  }
+  /// Lazily allocated on first access. Throws a [StateError] if accessed after
+  /// this controller is closed.
+  LxComputed<bool> get hasBlockingTasks => _projections.hasBlockingTasks;
 
   /// Returns the latest details for logical [id].
-  LevitTaskDetails? taskDetails(String id) => tasks[id];
+  LevitTaskDetails? taskDetails(String id) => _projections.taskDetails(id);
 
   /// Returns the latest status for [id], or an idle status when absent.
-  LxStatus<T> taskStatus<T>(String id) {
-    final status = tasks[id]?.status;
-    if (status == null) return LxIdle<T>();
-    final lastValue = status.lastValue as T?;
-    return switch (status) {
-      LxIdle() =>
-        status.hasLastValue ? LxIdle<T>.retained(lastValue as T) : LxIdle<T>(),
-      LxWaiting() => status.hasLastValue
-          ? LxWaiting<T>.retained(lastValue as T)
-          : LxWaiting<T>(),
-      LxSuccess(:final value) => LxSuccess<T>(value as T),
-      LxError(:final error, :final stackTrace) => status.hasLastValue
-          ? LxError<T>.retained(error, lastValue as T, stackTrace)
-          : LxError<T>(error, stackTrace),
-    };
-  }
+  LxStatus<T> taskStatus<T>(String id) => _projections.taskStatus<T>(id);
 
   /// Whether logical [id] is queued, running, or waiting to retry.
-  bool isTaskRunning(String id) {
-    final phase = tasks[id]?.phase;
-    return _overlapping.values.any((entry) => entry.$1 == id) ||
-        phase == LevitTaskPhase.queued ||
-        phase == LevitTaskPhase.running ||
-        phase == LevitTaskPhase.retryWaiting;
-  }
+  bool isTaskRunning(String id) => _projections.isTaskRunning(id);
 
   /// Latest progress for logical [id].
-  double taskProgress(String id) => tasks[id]?.progress ?? 0;
+  double taskProgress(String id) => _projections.taskProgress(id);
 
   /// Whether matching tasks contain any queued, running, or retry-waiting work.
-  bool isBusyWhere({String? category, bool? blocksUserInteraction}) {
-    return _trackedExecutions.any((details) {
-      if (!_matchesTaskFilter(
-        details,
-        category: category,
-        blocksUserInteraction: blocksUserInteraction,
-      )) {
-        return false;
-      }
-      return details.phase != LevitTaskPhase.completed;
-    });
-  }
-
-  Iterable<LevitTaskDetails> get _trackedExecutions => _overlapping.isEmpty
-      ? tasks.values
-      : tasks.values.followedBy(_overlapping.values.map((entry) => entry.$2));
+  bool isBusyWhere({String? category, bool? blocksUserInteraction}) =>
+      _projections.isBusyWhere(
+          category: category, blocksUserInteraction: blocksUserInteraction);
 
   /// Weighted progress across tasks matching category/blocking filters.
-  double progressWhere({String? category, bool? blocksUserInteraction}) {
-    var progress = 0.0;
-    var weight = 0.0;
-    for (final details in _trackedExecutions) {
-      if (!_matchesTaskFilter(
-        details,
-        category: category,
-        blocksUserInteraction: blocksUserInteraction,
-      )) {
-        continue;
-      }
-      final value = switch (details.status) {
-        LxSuccess() => 1.0,
-        LxWaiting() => details.progress,
-        _ => 0.0,
-      };
-      progress += value * details.weight;
-      weight += details.weight;
-    }
-    return weight == 0 ? 0 : progress / weight;
-  }
-
-  bool _matchesTaskFilter(
-    LevitTaskDetails details, {
-    String? category,
-    bool? blocksUserInteraction,
-  }) {
-    if (category != null && details.metadata.category != category) return false;
-    if (blocksUserInteraction != null &&
-        details.metadata.blocksUserInteraction != blocksUserInteraction) {
-      return false;
-    }
-    return true;
-  }
-
-  void _updateExecution(
-    String taskId,
-    String executionId,
-    LevitTaskDetails Function(LevitTaskDetails current) update,
-  ) {
-    final current = tasks[taskId];
-    if (current != null && current.executionId == executionId) {
-      tasks[taskId] = update(current);
-    } else if (_overlapping[executionId] case final active?) {
-      final next = update(active.$2);
-      if (next.phase == LevitTaskPhase.completed) {
-        _overlapping.remove(executionId);
-        tasks.refresh();
-      } else if (next.phase == LevitTaskPhase.running &&
-          (current == null || current.phase == LevitTaskPhase.completed)) {
-        _overlapping.remove(executionId);
-        final promotedStatus = current != null &&
-                next.groupId == current.groupId &&
-                next.status is LxWaiting
-            ? LxWaiting<dynamic>.fromPrevious(current.status)
-            : next.status;
-        tasks[taskId] = next.copyWith(status: promotedStatus);
-      } else {
-        _overlapping[executionId] = (taskId, next);
-        tasks.refresh();
-      }
-    }
-  }
-
-  void _applyTaskEvent(
-    LevitTaskEvent event, {
-    LxStatus<dynamic> Function(LxStatus<dynamic> previous)? statusOverride,
-    double? progressOverride,
-  }) {
-    _updateExecution(event.taskId, event.executionId, (current) {
-      return current.copyWith(
-        status: statusOverride?.call(current.status),
-        ownerPath: event.ownerPath,
-        groupId: event.groupId,
-        parentGroupId: event.parentGroupId,
-        deadline: event.deadline,
-        cancellationReason: event.cancellationReason,
-        phase: event.phase,
-        metadata: event.metadata,
-        priority: event.priority,
-        attempt: event.attempt,
-        outcome: event.outcome,
-        progress: progressOverride ?? event.progress,
-        started: event.startedAt != null,
-        queuedAt: event.queuedAt,
-        startedAt: event.startedAt,
-        finishedAt: event.finishedAt,
-        queueDuration: event.queueDuration,
-        runDuration: event.runDuration,
-      );
-    });
-    if (event.phase == LevitTaskPhase.completed &&
-        tasks[event.taskId]?.executionId == event.executionId) {
-      _scheduleCleanup(event.taskId);
-    }
-  }
+  double progressWhere({String? category, bool? blocksUserInteraction}) =>
+      _projections.progressWhere(
+          category: category, blocksUserInteraction: blocksUserInteraction);
 
   @override
   void onInit() {
@@ -715,32 +244,35 @@ mixin LevitReactiveTasksMixin on LevitController {
       onTaskEvent: onTaskEvent,
       reconfigure: true,
     );
-    _ensureReactiveTaskState();
   }
 
-  /// Executes [task] and tracks the latest execution for its logical [id] in
-  /// [tasks].
+  /// Executes [task] and tracks the latest execution for its logical [id].
   ///
   /// [weight] must be finite and non-negative (defaults to `1.0`); throws a
   /// [RangeError] otherwise. Joined and dropped submissions preserve the
   /// existing [tasks] entry without overwriting it. Cancellation reverts the
-  /// status to [LxIdle] while retaining the last successful value.
+  /// status to [LxIdle] while retaining the last successful value. A restart
+  /// immediately takes over the visible status, even if the superseded
+  /// execution keeps running during cancellation.
   ///
   /// A failure is always recorded in [tasks]. If it also has no [onError] or
   /// [onTaskError] handler and nobody listens to the returned [Future], it is
   /// reported to the current [Zone] as well.
+  ///
+  /// If both [metadata] and [debugName] are supplied, [metadata] takes
+  /// precedence.
   Future<T> runTask<T>(
     FutureOr<T> Function(LevitTaskContext context) task, {
     String? id,
     LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitTaskConflictPolicy conflictPolicy = LevitTaskConflictPolicy.reject,
+    LevitTaskPolicy conflictPolicy = LevitTaskPolicy.reject,
     LevitRetryPolicy? retryPolicy,
     LevitTaskGroup? group,
     DateTime? deadline,
     double weight = 1.0,
     void Function(Object error, StackTrace stackTrace)? onError,
     LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     String? debugName,
   }) {
     return _runTrackedTask<T>(
@@ -768,8 +300,8 @@ mixin LevitReactiveTasksMixin on LevitController {
     );
   }
 
-  /// Runs a keyed [task] under [LevitTaskConflictPolicy.restart], cancelling
-  /// any in-flight execution for [id] while tracking reactive state in [tasks].
+  /// Runs a keyed [task] under [LevitTaskPolicy.restart], cancelling
+  /// any in-flight execution for [id].
   Future<T> runLatest<T>(
     String id,
     FutureOr<T> Function(LevitTaskContext context) task, {
@@ -780,14 +312,14 @@ mixin LevitReactiveTasksMixin on LevitController {
     double weight = 1.0,
     void Function(Object error, StackTrace stackTrace)? onError,
     LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     String? debugName,
   }) =>
       runTask<T>(
         task,
         id: id,
         priority: priority,
-        conflictPolicy: LevitTaskConflictPolicy.restart,
+        conflictPolicy: LevitTaskPolicy.restart,
         retryPolicy: retryPolicy,
         group: group,
         deadline: deadline,
@@ -798,9 +330,11 @@ mixin LevitReactiveTasksMixin on LevitController {
         debugName: debugName,
       );
 
-  /// Runs a keyed [task] under [LevitTaskConflictPolicy.restart] while tracking
-  /// reactive state in [tasks], returning `null` instead of throwing when
-  /// superseded or cancelled.
+  /// Runs a keyed [task] under [LevitTaskPolicy.restart] and returns `null`
+  /// instead of throwing when superseded or cancelled.
+  ///
+  /// Ideal for UI-driven refresh or search actions where cancelling an earlier
+  /// request is expected behavior.
   Future<T?> runLatestOrNull<T>(
     String id,
     FutureOr<T> Function(LevitTaskContext context) task, {
@@ -811,7 +345,7 @@ mixin LevitReactiveTasksMixin on LevitController {
     double weight = 1.0,
     void Function(Object error, StackTrace stackTrace)? onError,
     LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     String? debugName,
   }) async {
     try {
@@ -833,8 +367,8 @@ mixin LevitReactiveTasksMixin on LevitController {
     }
   }
 
-  /// Runs a keyed [task] under [LevitTaskConflictPolicy.drop], dropping new
-  /// submissions while [id] is active and tracking reactive state in [tasks].
+  /// Runs a keyed [task] under [LevitTaskPolicy.drop], dropping new
+  /// submissions while [id] is already active.
   Future<T> runDrop<T>(
     String id,
     FutureOr<T> Function(LevitTaskContext context) task, {
@@ -845,14 +379,14 @@ mixin LevitReactiveTasksMixin on LevitController {
     double weight = 1.0,
     void Function(Object error, StackTrace stackTrace)? onError,
     LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     String? debugName,
   }) =>
       runTask<T>(
         task,
         id: id,
         priority: priority,
-        conflictPolicy: LevitTaskConflictPolicy.drop,
+        conflictPolicy: LevitTaskPolicy.drop,
         retryPolicy: retryPolicy,
         group: group,
         deadline: deadline,
@@ -863,9 +397,8 @@ mixin LevitReactiveTasksMixin on LevitController {
         debugName: debugName,
       );
 
-  /// Runs a keyed [task] under [LevitTaskConflictPolicy.enqueue], queuing new
-  /// submissions behind active executions for [id] while tracking reactive
-  /// state in [tasks].
+  /// Runs a keyed [task] under [LevitTaskPolicy.enqueue], queuing new
+  /// submissions behind active executions for [id].
   Future<T> runQueued<T>(
     String id,
     FutureOr<T> Function(LevitTaskContext context) task, {
@@ -876,14 +409,14 @@ mixin LevitReactiveTasksMixin on LevitController {
     double weight = 1.0,
     void Function(Object error, StackTrace stackTrace)? onError,
     LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     String? debugName,
   }) =>
       runTask<T>(
         task,
         id: id,
         priority: priority,
-        conflictPolicy: LevitTaskConflictPolicy.enqueue,
+        conflictPolicy: LevitTaskPolicy.enqueue,
         retryPolicy: retryPolicy,
         group: group,
         deadline: deadline,
@@ -894,9 +427,8 @@ mixin LevitReactiveTasksMixin on LevitController {
         debugName: debugName,
       );
 
-  /// Runs a keyed [task] under [LevitTaskConflictPolicy.join], sharing any
-  /// already-running execution for [id] while tracking reactive state in
-  /// [tasks].
+  /// Runs a keyed [task] under [LevitTaskPolicy.join], sharing the result of
+  /// any already-running execution for [id].
   Future<T> runJoin<T>(
     String id,
     FutureOr<T> Function(LevitTaskContext context) task, {
@@ -907,14 +439,14 @@ mixin LevitReactiveTasksMixin on LevitController {
     double weight = 1.0,
     void Function(Object error, StackTrace stackTrace)? onError,
     LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     String? debugName,
   }) =>
       runTask<T>(
         task,
         id: id,
         priority: priority,
-        conflictPolicy: LevitTaskConflictPolicy.join,
+        conflictPolicy: LevitTaskPolicy.join,
         retryPolicy: retryPolicy,
         group: group,
         deadline: deadline,
@@ -925,10 +457,9 @@ mixin LevitReactiveTasksMixin on LevitController {
         debugName: debugName,
       );
 
-  /// Runs a keyed [task] under [LevitTaskConflictPolicy.coalesceLatest],
-  /// letting the current execution finish and coalescing subsequent calls into
-  /// at most one trailing run for [id] while tracking reactive state in
-  /// [tasks].
+  /// Runs a keyed [task] under [LevitTaskPolicy.coalesceLatest], letting the
+  /// current execution finish and coalescing subsequent calls into at most one
+  /// trailing run for [id].
   Future<T> runCoalesceLatest<T>(
     String id,
     FutureOr<T> Function(LevitTaskContext context) task, {
@@ -939,14 +470,14 @@ mixin LevitReactiveTasksMixin on LevitController {
     double weight = 1.0,
     void Function(Object error, StackTrace stackTrace)? onError,
     LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     String? debugName,
   }) =>
       runTask<T>(
         task,
         id: id,
         priority: priority,
-        conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+        conflictPolicy: LevitTaskPolicy.coalesceLatest,
         retryPolicy: retryPolicy,
         group: group,
         deadline: deadline,
@@ -957,8 +488,8 @@ mixin LevitReactiveTasksMixin on LevitController {
         debugName: debugName,
       );
 
-  /// Executes a top-level or static isolate [task] with [input] and tracks its
-  /// reactive state in [tasks] through [runTask] and [LevitTaskContext.offload].
+  /// Executes a top-level or static isolate [task] with [input] through
+  /// [runTask] and [LevitTaskContext.offload].
   ///
   /// Both [input] and the return value [T] must be sendable across isolate
   /// boundaries. See [runTask] for parameter and state-tracking semantics.
@@ -967,14 +498,14 @@ mixin LevitReactiveTasksMixin on LevitController {
     I input, {
     String? id,
     LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitTaskConflictPolicy conflictPolicy = LevitTaskConflictPolicy.reject,
+    LevitTaskPolicy conflictPolicy = LevitTaskPolicy.reject,
     LevitRetryPolicy? retryPolicy,
     LevitTaskGroup? group,
     DateTime? deadline,
     double weight = 1.0,
     void Function(Object error, StackTrace stackTrace)? onError,
     LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     String? debugName,
   }) {
     return runTask<T>(
@@ -998,11 +529,10 @@ mixin LevitReactiveTasksMixin on LevitController {
     required LevitTaskPriority priority,
     required double weight,
     required void Function(Object error, StackTrace stackTrace)? onError,
-    required LevitTaskMetadata? metadata,
+    required LevitTaskMeta? metadata,
     required String? debugName,
     required LevitTaskExecution<T> Function(_TrackedTaskSubmission<T>) submit,
   }) {
-    _ensureReactiveTaskState();
     if (!weight.isFinite || weight < 0) {
       throw RangeError.value(weight, 'weight');
     }
@@ -1010,8 +540,8 @@ mixin LevitReactiveTasksMixin on LevitController {
     final taskId = id ?? LevitTaskEngine._generateTaskId();
     final taskMetadata = metadata ??
         (debugName == null
-            ? LevitTaskMetadata.none
-            : LevitTaskMetadata(debugName: debugName));
+            ? LevitTaskMeta.none
+            : LevitTaskMeta(debugName: debugName));
     LevitTaskEvent? latestEvent;
     String? executionId;
     LxStatus<dynamic> Function(LxStatus<dynamic> previous)? pendingStatus;
@@ -1026,7 +556,7 @@ mixin LevitReactiveTasksMixin on LevitController {
         final progressUpdate = pendingProgress;
         pendingStatus = null;
         pendingProgress = null;
-        _applyTaskEvent(
+        _history.apply(
           event,
           statusOverride: statusUpdate,
           progressOverride: progressUpdate,
@@ -1041,7 +571,7 @@ mixin LevitReactiveTasksMixin on LevitController {
         if (handler != null) {
           final idForUpdate = executionId;
           if (idForUpdate != null) {
-            _updateExecution(taskId, idForUpdate, (current) {
+            _history.update(taskId, idForUpdate, (current) {
               return current.copyWith(
                 status: LxError<dynamic>.fromPrevious(
                   error,
@@ -1070,91 +600,20 @@ mixin LevitReactiveTasksMixin on LevitController {
       return execution._scheduledResult;
     }
 
-    _cleanupTimers.remove(taskId)?.cancel();
-    _pruneTaskHistoryFor(taskId);
-    final initialEvent = latestEvent;
-    final previous = tasks[taskId];
-    // Coalescing can promote a queued execution previously hidden by a sibling.
-    _overlapping.remove(execution.executionId);
-    final sameGroup = previous?.groupId == initialEvent?.groupId;
-    final previousStatus =
-        sameGroup ? previous?.status ?? LxIdle<dynamic>() : LxIdle<dynamic>();
-    final initialPhase = initialEvent?.phase ?? LevitTaskPhase.queued;
-    final initialStatus = initialPhase == LevitTaskPhase.completed
-        ? LxIdle<dynamic>.fromPrevious(previousStatus)
-        : LxWaiting<dynamic>.fromPrevious(previousStatus);
-    final details = LevitTaskDetails(
-      status: initialStatus,
-      executionId: execution.executionId,
-      ownerPath: initialEvent?.ownerPath ?? ownerPath,
-      groupId: initialEvent?.groupId,
-      parentGroupId: initialEvent?.parentGroupId,
-      deadline: initialEvent?.deadline,
-      cancellationReason: initialEvent?.cancellationReason,
-      phase: initialPhase,
+    _history.record(
+      taskId: taskId,
+      execution: execution,
+      initialEvent: latestEvent,
       metadata: taskMetadata,
       priority: priority,
-      attempt: initialEvent?.attempt ?? 0,
       weight: weight,
-      progress: 0,
-      started: initialPhase == LevitTaskPhase.running,
-      queuedAt: initialEvent?.queuedAt ?? DateTime.now(),
-      finishedAt: initialEvent?.finishedAt,
-      outcome: initialEvent?.outcome,
     );
-    final keepPreviousPrimary = previous != null &&
-        sameGroup &&
-        previous.executionId != null &&
-        previous.executionId != executionId &&
-        previous.phase == LevitTaskPhase.running &&
-        initialPhase == LevitTaskPhase.queued;
-    if (keepPreviousPrimary) {
-      _overlapping[execution.executionId] = (taskId, details);
-      tasks.refresh();
-      return execution._scheduledResult;
-    }
-    if (previous != null &&
-        previous.phase != LevitTaskPhase.completed &&
-        previous.executionId != null &&
-        previous.executionId != executionId) {
-      _overlapping[previous.executionId!] = (taskId, previous);
-    }
-    tasks[taskId] = details;
-    if (initialPhase == LevitTaskPhase.completed) {
-      _scheduleCleanup(taskId);
-    }
     return execution._scheduledResult;
-  }
-
-  void _pruneTaskHistoryFor(String taskId) {
-    if (tasks.length < maxTaskHistory || tasks.containsKey(taskId)) return;
-    final removable = tasks.keys.cast<String?>().firstWhere(
-          (key) => key != null && tasks[key]?.phase == LevitTaskPhase.completed,
-          orElse: () => null,
-        );
-    if (removable != null) _forgetTask(removable);
-  }
-
-  void _scheduleCleanup(String id) {
-    if (isClosed) return;
-    final delay = autoCleanupDelay;
-    if (delay == null) return;
-    _cleanupTimers.remove(id)?.cancel();
-    _cleanupTimers[id] = Timer(delay, () {
-      _cleanupTimers.remove(id);
-      if (isClosed) return;
-      if (tasks[id]?.phase == LevitTaskPhase.completed) _forgetTask(id);
-    });
-  }
-
-  void _forgetTask(String id) {
-    tasks.remove(id);
-    _cleanupTimers.remove(id)?.cancel();
   }
 
   /// Clears tracked state and cancels outstanding executions for [id].
   void clearTask(String id) {
-    _forgetTask(id);
+    _history.forget(id);
     if (!isClosed) {
       cancelTask(id);
     } else {
@@ -1163,17 +622,7 @@ mixin LevitReactiveTasksMixin on LevitController {
   }
 
   /// Clears terminal history without cancelling active work in other groups.
-  void clearCompleted() {
-    final keys = tasks.keys.where((id) {
-      final details = tasks[id];
-      return details != null &&
-          details.phase == LevitTaskPhase.completed &&
-          details.status is! LxWaiting;
-    }).toList(growable: false);
-    for (final id in keys) {
-      _forgetTask(id);
-    }
-  }
+  void clearCompleted() => _history.clearCompleted();
 
   /// Cancels all outstanding executions for logical [id].
   void cancelTask(String id) => taskEngine.cancel(id);
@@ -1183,10 +632,7 @@ mixin LevitReactiveTasksMixin on LevitController {
 
   @override
   FutureOr<void> onBeforeClose() {
-    for (final timer in _cleanupTimers.values) {
-      timer.cancel();
-    }
-    _cleanupTimers.clear();
+    _records?.cancelTimers();
     return _drainTaskEngineBeforeClose(this, () => super.onBeforeClose());
   }
 }

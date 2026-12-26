@@ -4,41 +4,106 @@ part of '../levit_flutter_core.dart';
 ///
 /// Use [LScope] to provide dependencies for a specific subtree. The scope is
 /// automatically closed when the widget is unmounted, and recreated whenever
-/// [args] or [name] changes.
+/// [args] or [name] changes or the widget switches between synchronous
+/// and asynchronous configuration.
 ///
-/// [loading] and [error] are optional builders rendered during asynchronous
-/// predecessor draining (when replacing a scope) or when [configure] throws
-/// synchronously. That failure is also reported through
-/// [FlutterError.reportError], so crash reporting sees it.
+/// Use [LScope.async] when setup requires asynchronous work before rendering
+/// [child]. [loading] and [error] are optional builders rendered during async
+/// initialization or predecessor draining, or when [configure] throws. Setup
+/// failures are also reported through [FlutterError.reportError].
 ///
-/// **See also:** [LAsyncScope] for async `configure`, [LRouteScope] to bind a
-/// scope to a [ModalRoute], and [LScopedView] to own a scope and resolve a
-/// synchronous dependency in one widget.
+/// **See also:** [LRouteScope] to bind a scope to a [ModalRoute], and
+/// [LScopedView] to own a scope and resolve a synchronous dependency in one
+/// widget.
 ///
 /// ```dart
 /// LScope(
-///   configure: (scope) => scope.put<MyController>(() => MyController()),
+///   configure: (scope) => scope.put(MyController.new),
 ///   child: const MyPage(),
 /// )
 /// ```
 ///
 /// {@category Flutter Widgets & Interop}
-class LScope extends _ScopeWidget {
-  /// Optional callback to register dependencies in this scope.
-  @override
-  final void Function(LevitScope scope)? configure;
+class LScope extends StatefulWidget {
+  /// Optional synchronous callback to register dependencies in this scope.
+  ///
+  /// Uses a `dynamic` return type so arrow callbacks such as
+  /// `(scope) => scope.put(MyController.new)` infer the concrete type cleanly
+  /// instead of `void`. If the callback returns a future, setup waits for it
+  /// and reports failures just as [LScope.async] does.
+  final dynamic Function(LevitScope scope)? configure;
 
-  /// Creates a widget-tree-bound dependency scope.
+  final FutureOr<void> Function(LevitScope scope)? _asyncConfigure;
+
+  /// The widget subtree that will have access to this scope.
+  final Widget child;
+
+  /// A descriptive name for the scope (used in profiling and logs).
+  ///
+  /// When omitted, Levit generates a unique name from the widget runtime type
+  /// and state identity (for example `LScope@123456`). Set an explicit [name]
+  /// only when you want a stable label for diagnostics; changing [name] while
+  /// mounted disposes and recreates the scope.
+  final String? name;
+
+  /// Optional dependency keys for reactive re-initialization.
+  ///
+  /// If provided, the scope is recreated whenever the list length or any
+  /// element value changes according to `!=`.
+  final List<Object?>? args;
+
+  /// Optional completion/retry handle.
+  ///
+  /// Must remain identical while the widget is mounted; changing [lifecycle]
+  /// identity across rebuilds throws a [StateError].
+  final LScopeController? lifecycle;
+
+  /// Rendered while the scope initializes or its predecessor drains.
+  /// Defaults to [SizedBox.shrink].
+  final Widget Function(BuildContext context)? loading;
+
+  /// Rendered when initialization fails.
+  /// Defaults to a generic message that omits exception details.
+  final Widget Function(BuildContext context, Object error)? error;
+
+  /// Creates a synchronously configured widget-tree-bound dependency scope.
   const LScope({
     super.key,
     this.configure,
-    required super.child,
-    super.name,
-    super.args,
-    super.lifecycle,
-    super.loading,
-    super.error,
-  });
+    required this.child,
+    this.name,
+    this.args,
+    this.lifecycle,
+    this.loading,
+    this.error,
+  }) : _asyncConfigure = null;
+
+  /// Creates an asynchronously initialized widget-tree-bound dependency scope.
+  ///
+  /// [child] renders only after [configure] completes. Failures render [error]
+  /// and are reported through [FlutterError.reportError].
+  ///
+  /// ```dart
+  /// LScope.async(
+  ///   configure: (scope) async {
+  ///     scope.lazyPutAsync(DataService.init);
+  ///     await scope.findAsync<DataService>();
+  ///   },
+  ///   loading: (context) => const LoadingSpinner(),
+  ///   child: const DataPage(),
+  /// )
+  /// ```
+  const LScope.async({
+    super.key,
+    required FutureOr<void> Function(LevitScope scope) configure,
+    required this.child,
+    this.name,
+    this.args,
+    this.lifecycle,
+    this.loading,
+    this.error,
+  })  : configure = null,
+        _asyncConfigure = configure;
 
   /// A shorthand for creating a scope and immediately registering a dependency
   /// via [LevitScope.put] (forwarding [tag] and [permanent], plus scope [name]
@@ -48,7 +113,7 @@ class LScope extends _ScopeWidget {
     Key? key,
     required Widget child,
     String? name,
-    String? tag,
+    Object? tag,
     bool permanent = false,
     List<Object?>? args,
   }) {
@@ -63,17 +128,16 @@ class LScope extends _ScopeWidget {
     );
   }
 
-  /// A shorthand for creating a scope and registering a lazy dependency via
-  /// [LevitScope.lazyPut] (forwarding [tag], [permanent], and [isFactory], plus
-  /// scope [name] and [args]).
+  /// A shorthand for creating a scope and registering a lazy singleton via
+  /// [LevitScope.lazyPut] (forwarding [tag] and [permanent], plus scope [name]
+  /// and [args]).
   static LScope lazyPut<S>(
     S Function() builder, {
     Key? key,
     required Widget child,
     String? name,
-    String? tag,
+    Object? tag,
     bool permanent = false,
-    bool isFactory = false,
     List<Object?>? args,
   }) {
     return LScope(
@@ -85,24 +149,47 @@ class LScope extends _ScopeWidget {
           builder,
           tag: tag,
           permanent: permanent,
-          isFactory: isFactory,
         );
       },
       child: child,
     );
   }
 
-  /// A shorthand for creating a scope and registering an async lazy dependency
-  /// via [LevitScope.lazyPutAsync] (forwarding [tag], [permanent], and
-  /// [isFactory], plus scope [name] and [args]).
+  /// A shorthand for creating a scope and registering a factory via
+  /// [LevitScope.putFactory].
+  static LScope putFactory<S>(
+    S Function() builder, {
+    Key? key,
+    required Widget child,
+    String? name,
+    Object? tag,
+    bool permanent = false,
+    List<Object?>? args,
+  }) {
+    return LScope(
+      key: key,
+      name: name,
+      args: args,
+      configure: (s) {
+        s.putFactory<S>(
+          builder,
+          tag: tag,
+          permanent: permanent,
+        );
+      },
+      child: child,
+    );
+  }
+
+  /// A shorthand for creating a scope and registering an async lazy singleton
+  /// via [LevitScope.lazyPutAsync].
   static LScope lazyPutAsync<S>(
     Future<S> Function() builder, {
     Key? key,
     required Widget child,
     String? name,
-    String? tag,
+    Object? tag,
     bool permanent = false,
-    bool isFactory = false,
     List<Object?>? args,
   }) {
     return LScope(
@@ -114,7 +201,32 @@ class LScope extends _ScopeWidget {
           builder,
           tag: tag,
           permanent: permanent,
-          isFactory: isFactory,
+        );
+      },
+      child: child,
+    );
+  }
+
+  /// A shorthand for creating a scope and registering an async factory via
+  /// [LevitScope.putFactoryAsync].
+  static LScope putFactoryAsync<S>(
+    Future<S> Function() builder, {
+    Key? key,
+    required Widget child,
+    String? name,
+    Object? tag,
+    bool permanent = false,
+    List<Object?>? args,
+  }) {
+    return LScope(
+      key: key,
+      name: name,
+      args: args,
+      configure: (s) {
+        s.putFactoryAsync<S>(
+          builder,
+          tag: tag,
+          permanent: permanent,
         );
       },
       child: child,
@@ -149,11 +261,6 @@ class LScope extends _ScopeWidget {
   /// originating [LScope] unmounts while the overlay remains open, the captured
   /// scope still disposes. If no local scope is found, [child] is returned
   /// unchanged.
-  ///
-  /// ```dart
-  /// final captured = LScope.capture(context, child: const ConfirmDialog());
-  /// await showDialog<void>(context: context, builder: (_) => captured);
-  /// ```
   static Widget capture(BuildContext context, {required Widget child}) {
     final scope = _ScopeProvider.of(context);
     if (scope == null) return child;
@@ -161,7 +268,7 @@ class LScope extends _ScopeWidget {
   }
 
   @override
-  State<LScope> createState() => _ScopeState<LScope>();
+  State<LScope> createState() => _LScopeState();
 
   /// Returns the nearest [LevitScope] from the widget tree, or `null` if none
   /// exists.
@@ -172,93 +279,8 @@ class LScope extends _ScopeWidget {
       _ScopeProvider.of(context, listen: listen);
 }
 
-/// An asynchronous version of [LScope].
-///
-/// Initializes the scope using an asynchronous [configure] callback and
-/// only renders [child] when initialization completes. A failure renders
-/// [error] and is reported through [FlutterError.reportError].
-///
-/// ```dart
-/// LAsyncScope(
-///   configure: (scope) async {
-///     scope.lazyPutAsync(() => DataService.init());
-///     await scope.findAsync<DataService>();
-///   },
-///   loading: (context) => const LoadingSpinner(),
-///   child: const DataPage(),
-/// )
-/// ```
-///
-/// {@category Flutter Widgets & Interop}
-class LAsyncScope extends _ScopeWidget {
-  /// An async callback to register dependencies.
-  /// The child will not render until this Future completes.
-  @override
-  final FutureOr<void> Function(LevitScope scope) configure;
-
-  /// Creates an asynchronously initialized widget-tree-bound dependency scope.
-  const LAsyncScope({
-    super.key,
-    required this.configure,
-    required super.child,
-    super.name,
-    super.loading,
-    super.error,
-    super.args,
-    super.lifecycle,
-  });
-
-  @override
-  State<LAsyncScope> createState() => _ScopeState<LAsyncScope>();
-}
-
-abstract class _ScopeWidget extends StatefulWidget {
-  const _ScopeWidget({
-    super.key,
-    required this.child,
-    this.name,
-    this.args,
-    this.lifecycle,
-    this.loading,
-    this.error,
-  });
-
-  FutureOr<void> Function(LevitScope scope)? get configure;
-
-  /// The widget subtree that will have access to this scope.
-  final Widget child;
-
-  /// A descriptive name for the scope (used in profiling and logs).
-  ///
-  /// When omitted, Levit generates a unique name from the widget runtime type
-  /// and state identity (for example `LScope@123456`). Set an explicit [name]
-  /// only when you want a stable label for diagnostics; changing [name] while
-  /// mounted disposes and recreates the scope.
-  final String? name;
-
-  /// Optional dependency keys for reactive re-initialization.
-  ///
-  /// If provided, the scope is recreated whenever the list length or any
-  /// element value changes according to `!=`.
-  final List<Object?>? args;
-
-  /// Optional completion/retry handle.
-  ///
-  /// Must remain identical while the widget is mounted; changing [lifecycle]
-  /// identity across rebuilds throws a [StateError].
-  final LevitScopeLifecycleController? lifecycle;
-
-  /// Rendered while the scope initializes or its predecessor drains.
-  /// Defaults to [SizedBox.shrink].
-  final Widget Function(BuildContext context)? loading;
-
-  /// Rendered when initialization fails.
-  /// Defaults to a generic message that omits exception details.
-  final Widget Function(BuildContext context, Object error)? error;
-}
-
-class _ScopeState<W extends _ScopeWidget> extends State<W> {
-  late final LevitScopeLifecycleController _lifecycle;
+class _LScopeState extends State<LScope> {
+  late final LScopeController _lifecycle;
   LevitScope? _parent;
   LevitScope? _renderedScope;
   Object? _renderedError;
@@ -268,7 +290,7 @@ class _ScopeState<W extends _ScopeWidget> extends State<W> {
   void initState() {
     super.initState();
     LevitFlutter.ensureInitialized();
-    _lifecycle = widget.lifecycle ?? LevitScopeLifecycleController();
+    _lifecycle = widget.lifecycle ?? LScopeController();
     _lifecycle.addListener(_changed);
   }
 
@@ -292,18 +314,24 @@ class _ScopeState<W extends _ScopeWidget> extends State<W> {
   }
 
   void _configure(LevitScope parent) {
-    final configure = widget.configure;
+    final asyncConfigure = widget._asyncConfigure;
+    final syncConfigure = widget.configure;
     unawaited(
       _lifecycle.replace(
         parent: parent,
         name: widget.name ?? _uniqueScopeName(widget, this),
-        initialize: (scope) => configure?.call(scope),
+        initialize: (scope) {
+          if (asyncConfigure != null) return asyncConfigure(scope);
+          final result = syncConfigure?.call(scope);
+          if (result is Future<void>) return result;
+          return null;
+        },
       ),
     );
   }
 
   @override
-  void didUpdateWidget(W oldWidget) {
+  void didUpdateWidget(LScope oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(widget.lifecycle, oldWidget.lifecycle)) {
       throw StateError(
@@ -313,6 +341,8 @@ class _ScopeState<W extends _ScopeWidget> extends State<W> {
     final parent = _parent;
     if (parent != null &&
         (widget.name != oldWidget.name ||
+            (widget._asyncConfigure == null) !=
+                (oldWidget._asyncConfigure == null) ||
             !_scopeArgsMatch(widget.args, oldWidget.args))) {
       _configure(parent);
     }

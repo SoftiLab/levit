@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 import 'package:levit_example_task_board/save_upload.dart';
 
 class ControlledRepository extends UploadRepository {
@@ -55,7 +55,7 @@ void main() {
     'owner waits for cancelled upload finally before repository close',
     () async {
       final scope = LevitTestScope();
-      addTearDown(scope.close);
+      addTearDown(scope.dispose);
       final repository = ControlledRepository();
       final controller = scope.scope.put(
         () => SaveUploadController(repository),
@@ -63,7 +63,7 @@ void main() {
       final saving = controller.saveAndUpload();
       await repository.started.future;
       var done = false;
-      final closing = scope.close().then((_) => done = true);
+      final closing = scope.dispose().then((_) => done = true);
       await Future<void>.delayed(Duration.zero);
       expect(done, isFalse);
       expect(repository.closed, isFalse);
@@ -80,7 +80,7 @@ void main() {
 
   test('failed attachment cancels sibling but root remains usable', () async {
     final scope = LevitTestScope();
-    addTearDown(scope.close);
+    addTearDown(scope.dispose);
     final repository = ControlledRepository(failUpload: true);
     final controller = scope.scope.put(() => SaveUploadController(repository));
     final saving = controller.saveAndUpload();
@@ -96,7 +96,7 @@ void main() {
 
   test('successful save publishes one completed workflow', () async {
     final scope = LevitTestScope();
-    addTearDown(scope.close);
+    addTearDown(scope.dispose);
     final controller = scope.scope.put(
       () => SaveUploadController(UploadRepository()),
     );

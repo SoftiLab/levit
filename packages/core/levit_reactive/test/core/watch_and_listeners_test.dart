@@ -99,7 +99,7 @@ class _ErrorReactive<T> implements LxReactive<T> {
   void removeListener(void Function() l) {}
 
   @override
-  Future<void> close() => _controller.close();
+  Future<void> dispose() => _controller.close();
 
   @override
   void refresh() => _controller.add(_value);
@@ -170,6 +170,29 @@ class _SetCountingMiddleware extends LevitReactiveMiddleware {
 }
 
 void main() {
+  test('direct listeners read fresh unobserved values across nested writes',
+      () async {
+    final source = 0.lx;
+    final doubled = LxComputed(() => source.value * 2);
+    final reads = <int>[];
+    expect(doubled.value, 0);
+    source.addListener(() {
+      reads.add(doubled.value);
+      if (source.value == 1) source.value = 2;
+    });
+
+    source.value = 1;
+    source.value = 2;
+    Lx.batch(() {
+      source.value = 3;
+      expect(doubled.value, 6);
+      source.value = 4;
+    });
+    expect(reads, [2, 4, 8]);
+    await doubled.dispose();
+    await source.dispose();
+  });
+
   group('watch', () {
     group('watch function', () {
       test('watch fires on every change', () async {
@@ -260,7 +283,7 @@ void main() {
         await Future.delayed(Duration.zero);
         expect(values, equals([1]));
 
-        watcher.close();
+        watcher.dispose();
 
         count.value = 2;
         await Future.delayed(Duration.zero);
@@ -280,7 +303,7 @@ void main() {
         );
 
         count.value = 1;
-        dispose.close();
+        dispose.dispose();
 
         await Future.delayed(Duration(milliseconds: 100));
         expect(values, isEmpty); // Debounce was cancelled
@@ -300,8 +323,8 @@ void main() {
         await Future.delayed(Duration.zero);
         expect(receivedError, 'test error');
 
-        unwatch.close();
-        source.close();
+        unwatch.dispose();
+        source.dispose();
       });
     });
 
@@ -326,7 +349,7 @@ void main() {
 
         expect(values, equals([3, 4])); // First 2 skipped
 
-        dispose.close();
+        dispose.dispose();
       });
 
       test('watch with distinct emits only distinct values', () async {
@@ -350,7 +373,7 @@ void main() {
 
         expect(values, equals([1, 2, 3]));
 
-        dispose.close();
+        dispose.dispose();
       });
 
       test('debounce handles source stream completion', () async {
@@ -392,8 +415,8 @@ void main() {
   });
 
   group('lx watch', () {
-    setUp(() => Lx.enableWatchMonitoring = true);
-    tearDown(() => Lx.enableWatchMonitoring = false);
+    setUp(() => Lx.enableWorkerStats = true);
+    tearDown(() => Lx.enableWorkerStats = false);
     group('LxWorker', () {
       test('tracks synchronous execution', () async {
         final count = 0.lx;
@@ -412,7 +435,7 @@ void main() {
         expect(watcher.value.isProcessing, isFalse);
         expect(watcher.value.error, isNull);
 
-        watcher.close(); // Dispose
+        watcher.dispose(); // Dispose
       });
 
       test('tracks asynchronous execution', () async {
@@ -444,14 +467,14 @@ void main() {
         expect(watcher.value.runCount, 1);
         expect(watcher.value.lastDuration >= Duration.zero, isTrue);
 
-        watcher.close();
+        watcher.dispose();
       });
 
       test('LxWorker implements close', () {
         final count = 0.lx;
         final watcher = LxWorker(count, (_) {});
 
-        watcher.close();
+        watcher.dispose();
         expect(watcher.isDisposed, isTrue);
 
         // Verify subscription is cancelled
@@ -479,7 +502,7 @@ void main() {
         expect(watcher.value.runCount, 1);
         expect(watcher.value.error, 'oops');
 
-        watcher.close();
+        watcher.dispose();
       });
 
       test('records async processing errors and still reports them to the zone',
@@ -504,7 +527,7 @@ void main() {
           expect(watcher.value.isProcessing, isFalse);
           expect(watcher.value.runCount, 1);
           expect(watcher.value.error, 'async oops');
-          watcher.close();
+          watcher.dispose();
         }, (error, _) => reported.add(error));
         expect(reported, ['async oops']);
       });
@@ -517,7 +540,7 @@ void main() {
         await Future.delayed(Duration.zero);
         expect(watcher.value.runCount, 1);
 
-        watcher.close(); // Explicit call to test disposal
+        watcher.dispose(); // Explicit call to test disposal
 
         count.value++;
         await Future.delayed(Duration.zero);
@@ -542,7 +565,7 @@ void main() {
           await Future.delayed(Duration.zero);
           expect(watcher.value.isProcessing, isTrue);
 
-          watcher.close();
+          watcher.dispose();
           completer.complete();
           await Future.delayed(Duration.zero);
           await Future.delayed(Duration.zero);
@@ -610,7 +633,7 @@ void main() {
         expect(thirdValues, [4]);
 
         for (final value in [first, second, third]) {
-          value.close();
+          value.dispose();
         }
       });
 
@@ -641,7 +664,7 @@ void main() {
         expect(reported, [isA<ArgumentError>()]);
         expect(doubledValues, [2]);
 
-        doubled.close();
+        doubled.dispose();
       });
 
       test('listeners stop once a listener disposes the value', () {
@@ -698,7 +721,7 @@ void main() {
         count.removeListener(listenerB); // already empty
         expect(observer.removes, 2);
 
-        await count.close();
+        await count.dispose();
       },
     );
 
@@ -726,8 +749,8 @@ void main() {
         expect(computed.value, 7);
 
         computed.removeListener(listener);
-        await computed.close();
-        await list.close();
+        await computed.dispose();
+        await list.dispose();
       },
     );
 
@@ -780,8 +803,8 @@ void main() {
         expect(numErr == intErr, isFalse);
         expect(intErr == numErr, isFalse);
 
-        await statusVar.close();
-        await noStackVar.close();
+        await statusVar.dispose();
+        await noStackVar.dispose();
       },
     );
 
@@ -810,8 +833,8 @@ void main() {
         expect(observer.graphs.last, [dep]);
 
         computed.removeListener(listener);
-        await computed.close();
-        await dep.close();
+        await computed.dispose();
+        await dep.dispose();
       },
     );
   });
@@ -834,7 +857,7 @@ void main() {
 
       expect(errors, [isStateError]);
       expect(future.value.valueOrNull, 1);
-      await future.close();
+      await future.dispose();
     });
 
     test('an async computed reports an observer error when it completes',
@@ -847,7 +870,7 @@ void main() {
 
       expect(errors, [isStateError]);
       expect(await computed.wait, 1);
-      await computed.close();
+      await computed.dispose();
     });
 
     test('an eager computed failing on a completed future is reported',
@@ -901,7 +924,7 @@ void main() {
         expect(middleware.setCount, 1);
 
         await sub.cancel();
-        await source.close();
+        await source.dispose();
       },
     );
 
@@ -926,8 +949,8 @@ void main() {
         expect(runs, 2);
         expect(observed, [10]);
 
-        await derived.close();
-        await source.close();
+        await derived.dispose();
+        await source.dispose();
       },
     );
 
@@ -949,7 +972,7 @@ void main() {
 
         aEntry.removeListener(() {});
         bEntry.removeListener(() {});
-        await map.close();
+        await map.dispose();
       },
     );
   });

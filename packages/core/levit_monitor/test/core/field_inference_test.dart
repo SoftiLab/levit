@@ -21,7 +21,7 @@ void main() {
     owner.own(3.lxVar(isSensitive: true));
     owner.own(4.lx)..ownerId = 'other';
     final unowned = 5.lx;
-    addTearDown(unowned.close);
+    addTearDown(unowned.dispose);
     final hidden = Levit.put(_Owner.new, tag: 'hidden');
     hidden.own(6.lxVar(isSensitive: true));
 

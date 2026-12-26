@@ -63,7 +63,7 @@ abstract class LevitController {
 
 class LxReactive<T> {
   LxReactive<T> named(String name) => this;
-  LxReactive<T> sensitive() => this;
+  LxReactive<T> ownedBy(String ownerId) => this;
 }
 
 class _SubHolder {
@@ -72,7 +72,7 @@ class _SubHolder {
 }
 
 class Controller extends LevitController {
-  late final a = own(LxReactive<int>()).named('a').sensitive();
+  late final a = own(LxReactive<int>()).named('a').ownedBy('owner');
   late final b = lxComputed(() => 1)..named('b');
 
   void run(

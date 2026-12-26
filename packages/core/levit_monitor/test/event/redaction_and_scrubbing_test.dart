@@ -108,7 +108,7 @@ void main() {
         expect(entry['isSensitive'], isTrue);
         expect(entry['value'], '***');
 
-        await token.close();
+        await token.dispose();
       },
     );
   });
@@ -149,7 +149,7 @@ void main() {
         final item = _CountedValue();
         final value = [item];
         final source = LxVar(value);
-        addTearDown(source.close);
+        addTearDown(source.dispose);
         final change = LevitReactiveChange(
           valueType: List,
           oldValue: const [],
@@ -226,9 +226,9 @@ void main() {
           expect(serialized.keys.single, isNot(contains('secret-key')));
           expect(serialized.values.single, 'visible');
 
-          await rx.close();
-          await secret.close();
-          await secretKey.close();
+          await rx.dispose();
+          await secret.dispose();
+          await secretKey.dispose();
         },
       );
     });
@@ -262,8 +262,8 @@ void main() {
             expect(encoded, isNot(contains('api-secret-key')));
             expect(encoded, contains('***'));
 
-            container.close();
-            secretKey.close();
+            container.dispose();
+            secretKey.dispose();
           },
         );
 
@@ -290,7 +290,7 @@ void main() {
             ).toJson();
             expect(withoutContext['context'], isNull);
 
-            secret.close();
+            secret.dispose();
           },
         );
 
@@ -418,7 +418,7 @@ void main() {
           await Future.wait([updating, flushing]);
 
           await middleware.close();
-          await counter.close();
+          await counter.dispose();
         },
       );
     });
@@ -475,7 +475,7 @@ void main() {
 
           expect(lines, hasLength(4));
           await transport.close();
-          await reactive.close();
+          await reactive.dispose();
         },
       );
     });

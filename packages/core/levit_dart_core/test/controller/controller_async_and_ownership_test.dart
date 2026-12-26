@@ -297,7 +297,7 @@ void main() {
         await closing;
         expect(observations, [false]);
         expect(state.isDisposed, isTrue);
-        await trigger.close();
+        await trigger.dispose();
       },
     );
 
@@ -342,7 +342,7 @@ void main() {
       await checked.future;
       expect(owner.isClosed, isFalse);
       await owner.onClose();
-      await source.close();
+      await source.dispose();
     });
   });
 
@@ -451,33 +451,30 @@ void main() {
         },
       );
 
-      test('store helpers honor the old spelling unless explicitly overridden',
-          () async {
+      test('store helpers honor emitWaitingOnRecompute option', () async {
         final scope = Levit.createScope('waiting-options');
         addTearDown(scope.dispose);
         final source = 1.lx;
-        addTearDown(source.close);
+        addTearDown(source.dispose);
         final store = LevitStore((ref) {
           Future<int> read() async => source();
           return (
-            // ignore: deprecated_member_use_from_same_package
-            ref.lxAsyncComputed(read, showWaiting: true),
-            ref.lxAsyncComputed(
-              read,
-              emitWaitingOnRecompute: false,
-              // ignore: deprecated_member_use_from_same_package
-              showWaiting: true,
-            ),
+            ref.lxAsyncComputed(read, emitWaitingOnRecompute: true),
+            ref.lxAsyncComputed(read, emitWaitingOnRecompute: false),
           );
         });
-        final (legacy, current) = store.findIn(scope);
-        legacy.addListener(() {});
-        current.addListener(() {});
-        await Future.wait([legacy.wait, current.wait]);
+        final (waitingOnRecompute, staleWhileRevalidate) = store.findIn(scope);
+        waitingOnRecompute.addListener(() {});
+        staleWhileRevalidate.addListener(() {});
+        await Future.wait([waitingOnRecompute.wait, staleWhileRevalidate.wait]);
         source.value++;
-        expect(legacy.isWaiting, isTrue);
-        expect(current.isSuccess, isTrue);
-        expect(await Future.wait([legacy.wait, current.wait]), [2, 2]);
+        expect(waitingOnRecompute.isWaiting, isTrue);
+        expect(staleWhileRevalidate.isSuccess, isTrue);
+        expect(
+          await Future.wait(
+              [waitingOnRecompute.wait, staleWhileRevalidate.wait]),
+          [2, 2],
+        );
       });
     });
   });

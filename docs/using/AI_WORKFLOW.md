@@ -9,7 +9,7 @@ Levit is designed around a closed, four-stage engineering loop that makes Flutte
 ## Why Levit Works Well with AI Coding Agents
 
 1. **Zero codegen, zero `build_runner` stalls:** Every controller, scope, computed value, and task is plain Dart. Agents edit code and run `dart analyze` or `flutter test` immediately without waiting on generated `.g.dart` files.
-2. **Readable, local behavior:** Ownership (`LScope`, `LRouteScope`, `own(...)`), rebuild boundaries (`LWatch`, `LStatusBuilder`), and async conflict policies (`runDrop`, `runLatest`, `runQueued`) appear right where the feature lives — keeping context windows focused and PR reviews fast.
+2. **Readable, local behavior:** Ownership (`LScope`, `LRouteScope`, `own(...)`), rebuild boundaries (`LWatch`, `LWatch.status`), and async conflict policies (`runDrop`, `runLatest`, `runQueued`) appear right where the feature lives — keeping context windows focused and PR reviews fast.
 3. **Edit-time compiler guardrails:** [`levit_lints`](../../packages/tools/levit_lints/README.md) runs inside the native Dart analyzer (Dart 3.10+) and flags the exact lifecycle and scoping mistakes agents commonly introduce.
 4. **Live runtime eyes (`levit_mcp`):** Instead of guessing from print statements, agents inspect live scopes, reactive dependency graphs, task execution histories, conditional watches, and before/after lifecycle leak diffs over an app-read-only MCP server.
 
@@ -36,7 +36,7 @@ Requires Dart 3.10+ (Flutter 3.38.1+). Add the plugin to your root `analysis_opt
 ```yaml
 plugins:
   levit_lints:
-    version: ^0.4.0
+    version: ^0.5.0
     diagnostics:
       await_levit_lifecycle: true
       avoid_global_levit_in_widgets: true
@@ -114,7 +114,7 @@ Launch your Flutter debug build with `--dart-define=LEVIT_MCP_TOKEN=dev-local-to
 
 ### 1. Author readable, scope-first code
 
-Start every feature by picking the lifetime boundary (`LScope`, `LRouteScope`, `LScopedView`, or `LStateBuilder`), keeping business logic in `LevitController`, and wrapping only dynamic leaves in `LWatch`:
+Start every feature by picking the lifetime boundary (`LScope`, `LRouteScope`, `LScopedView`, or `LLocalState`), keeping business logic in `LevitController`, and wrapping only dynamic leaves in `LWatch`:
 
 - Prefer `count()` for reads and `count.value = next` for writes.
 - Use block bodies in `LScope(configure: (scope) { scope.put(MyController.new); })`.
@@ -130,15 +130,15 @@ flutter analyze
 - Calling global `Levit.find` inside widgets instead of `context.levit.find`.
 - Using raw `showDialog` / `showModalBottomSheet` instead of `showLevitDialog` / `showLevitModalBottomSheet`.
 - Forgetting `super.onInit()`, `await super.onBeforeClose()`, or `await super.onClose()`.
-- Creating `late final` `LxWorker` fields or inline reactives inside `LBuilder`.
-- Discarding teardown futures (`scope.dispose()`, `scope.delete()`, `rx.close()`).
+- Creating `late final` `LxWorker` fields or inline reactives inside `LWatch.value`.
+- Discarding teardown futures (`scope.dispose()`, `scope.delete()`, `rx.dispose()`).
 
 ### 3. Verify behavior and cleanup deterministically
 
-Use `LevitTestScope` from `package:levit_flutter/levit_testing.dart` (or `package:levit/levit_testing.dart`):
+Use `LevitTestScope` from `package:levit_flutter/testing.dart` (or `package:levit/testing.dart`):
 
 ```dart
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -146,7 +146,7 @@ void main() {
     final harness = LevitTestScope(
       overrides: [configStore.overrideWith((_) => const TestConfig())],
     );
-    addTearDown(harness.close);
+    addTearDown(harness.dispose);
 
     final controller = harness.put(SyncController.new);
     await harness.track(controller.syncNow());
@@ -156,7 +156,7 @@ void main() {
 }
 ```
 
-`addTearDown(harness.close)` drains active work and fails the test if any cleanup throws.
+`addTearDown(harness.dispose)` drains active work and fails the test if any cleanup throws.
 
 ### 4. Debug and verify live state with `levit_mcp`
 
@@ -177,7 +177,7 @@ Humans can inspect the exact same runtime data visually in Flutter DevTools ([`l
 ## Privacy & Safety Guarantees
 
 - **App-read-only inspection:** Neither `levit_mcp` nor `levit_devtools` can mutate your running application's state. Watches and comparison baselines live strictly inside the inspector process.
-- **Built-in secret redaction:** Construct private reactives with `isSensitive: true` (for example `token.lxVar(name: 'token', isSensitive: true)`) and mark private tasks with `LevitTaskMetadata(sensitive: true)`. Derived `LxComputed` values automatically inherit sensitivity, and values are redacted before leaving the app.
+- **Built-in secret redaction:** Construct private reactives with `isSensitive: true` (for example `token.lxVar(name: 'token', isSensitive: true)`) and mark private tasks with `LevitTaskMeta(sensitive: true)`. Derived `LxComputed` values automatically inherit sensitivity, and values are redacted before leaving the app.
 - **Release safety:** `LevitDevTools.attach()` is a no-op in release builds by default, and `levit_monitor` is never bundled into `levit_flutter` or `levit`. Never ship an embedded MCP token in release builds.
 
 ---

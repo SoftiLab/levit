@@ -98,10 +98,10 @@ class LevitGraphBenchmark extends BenchmarkImplementation {
   @override
   Future<void> teardown() async {
     d.removeListener(listener);
-    await a.close();
-    await b.close();
-    await c.close();
-    await d.close();
+    await a.dispose();
+    await b.dispose();
+    await c.dispose();
+    await d.dispose();
   }
 }
 

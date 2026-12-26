@@ -39,7 +39,7 @@ Future<void> main() async {
 
   // 6. Explicitly close owned reactives in reverse dependency order.
   doubleCount.removeListener(listener);
-  await asyncValue.close();
-  await doubleCount.close();
-  await count.close();
+  await asyncValue.dispose();
+  await doubleCount.dispose();
+  await count.dispose();
 }

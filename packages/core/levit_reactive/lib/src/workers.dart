@@ -78,7 +78,7 @@ class LxWorkerStat {
 /// final count = 0.lx;
 ///
 /// final worker = LxWorker(count, (value) => log('Changed: $value'));
-/// // Remember to own(worker) in a controller or await worker.close().
+/// // Remember to own(worker) in a controller or await worker.dispose().
 /// ```
 ///
 /// {@category Reactive State}
@@ -101,9 +101,9 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   late T _trailingValue;
 
   /// Whether execution statistics ([LxWorkerStat]) are collected for this
-  /// worker (inherits `Levit.enableWatchMonitoring` /
-  /// [Lx.enableWatchMonitoring] when not overridden).
-  bool get isMonitoringEnabled => _enableMonitoring ?? Lx.enableWatchMonitoring;
+  /// worker (inherits `Levit.enableWorkerStats` /
+  /// [Lx.enableWorkerStats] when not overridden).
+  bool get isMonitoringEnabled => _enableMonitoring ?? Lx.enableWorkerStats;
 
   /// {@template levit_reactive.worker_params}
   /// Does not fire for the initial value of [source]; runs on subsequent
@@ -120,15 +120,15 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   ///   [isMonitoringEnabled] is `true`; collecting statistics never hides it.
   ///   An error thrown by this handler, or by a listener of the statistics,
   ///   takes the same route and does not stop the worker. After an asynchronous
-  ///   callback, once [close] has started, it joins the [LxCleanupException].
-  /// * [enableMonitoring]: Overrides global worker monitoring
-  ///   ([Lx.enableWatchMonitoring]) for this worker.
+  ///   callback, once [dispose] has started, it joins the [LxCleanupException].
+  /// * [enableMonitoring]: Overrides global worker statistics
+  ///   ([Lx.enableWorkerStats]) for this worker.
   /// * [name]: Optional diagnostic label.
   /// * [concurrency]: Controls overlapping async executions (defaults to
   ///   [LxAsyncConcurrency.latest]).
   ///
-  /// The caller owns the worker and must `own(...)` or call [close] (calling
-  /// [close] or [drain] from inside the worker's own callback throws
+  /// The caller owns the worker and must `own(...)` or call [dispose] (calling
+  /// [dispose] or [drain] from inside the worker's own callback throws
   /// [StateError]; cleanup failures aggregate into [LxCleanupException]).
   /// {@endtemplate}
   ///
@@ -340,7 +340,7 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   /// including repeated notifications from [LxReactive.refresh].
   ///
   /// Does not fire for the initial value. The caller owns the returned
-  /// [LxWorker] and must `own(...)` or call [close].
+  /// [LxWorker] and must `own(...)` or call [dispose].
   static LxWorker<T> watchValue<T>(
     LxReadable<T> source,
     T targetValue,
@@ -355,7 +355,7 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   /// Triggers [callback] only when [source] transitions from `false` to `true`.
   ///
   /// Does not fire for the initial value. The caller owns the returned
-  /// [LxWorker] and must `own(...)` or call [close].
+  /// [LxWorker] and must `own(...)` or call [dispose].
   static LxWorker<bool> onRising(
     LxReadable<bool> source,
     FutureOr<void> Function() callback, {
@@ -372,7 +372,7 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   /// Triggers [callback] only when [source] transitions from `true` to `false`.
   ///
   /// Does not fire for the initial value. The caller owns the returned
-  /// [LxWorker] and must `own(...)` or call [close].
+  /// [LxWorker] and must `own(...)` or call [dispose].
   static LxWorker<bool> onFalling(
     LxReadable<bool> source,
     FutureOr<void> Function() callback, {
@@ -390,7 +390,7 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   ///
   /// Useful when values may be re-notified without changing (for example via
   /// [LxReactive.refresh]). Does not fire for the initial value. The caller
-  /// owns the returned [LxWorker] and must `own(...)` or call [close].
+  /// owns the returned [LxWorker] and must `own(...)` or call [dispose].
   static LxWorker<T> onChangeDistinct<T>(
     LxReadable<T> source,
     FutureOr<void> Function(T value) callback, {
@@ -409,7 +409,7 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   /// Does not fire for the initial value. Unlike [LxWorker.new],
   /// [onProcessingError] defaults to [Zone.handleUncaughtError] on
   /// [Zone.current] when omitted. The caller owns the returned [LxWorker] and
-  /// must `own(...)` or call [close].
+  /// must `own(...)` or call [dispose].
   static LxWorker<T> debounce<T>(
     LxReadable<T> source,
     Duration duration,
@@ -440,7 +440,7 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   /// Does not fire for the initial value. Unlike [LxWorker.new],
   /// [onProcessingError] defaults to [Zone.handleUncaughtError] on
   /// [Zone.current] when omitted. The caller owns the returned [LxWorker] and
-  /// must `own(...)` or call [close].
+  /// must `own(...)` or call [dispose].
   static LxWorker<T> throttle<T>(
     LxReadable<T> source,
     Duration duration,
@@ -464,7 +464,7 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   /// Triggers callbacks based on status changes of an async [source].
   ///
   /// Does not fire for the initial status. The caller owns the returned
-  /// [LxWorker] and must `own(...)` or call [close].
+  /// [LxWorker] and must `own(...)` or call [dispose].
   static LxWorker<LxStatus<T>> watchStatus<T>(
     LxReadable<LxStatus<T>> source, {
     FutureOr<void> Function()? onIdle,

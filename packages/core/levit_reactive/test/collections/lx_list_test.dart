@@ -430,7 +430,7 @@ void main() {
         () async {
       final data = [1, 2];
       final list = LxList(initial: data);
-      await list.close();
+      await list.dispose();
       list.add(3);
       list[0] = 4;
       list.first = 5;
@@ -456,8 +456,8 @@ void main() {
       final map = LxMap(initial: data);
       final keys = {1};
       final set = LxSet(initial: keys);
-      await map.close();
-      await set.close();
+      await map.dispose();
+      await set.dispose();
       map[1] = 3;
       map.addAll({2: 3});
       map.addEntries([const MapEntry(2, 3)]);

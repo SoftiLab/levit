@@ -673,18 +673,20 @@ class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
   @override
   Map<RK, RV> cast<RK, RV>() => Map.castFrom<K, V, RK, RV>(this);
 
-  /// Replaces all entries as one mutation.
+  /// Replaces all entries as one mutation, using the destination's key
+  /// equality even when [other] is a view of the current backing map.
   ///
   /// No-ops if [other] is identical to `this` or the current backing map.
   void assign(Map<K, V> other) {
     if (isDisposed) return;
     if (identical(other, this) || identical(other, _value)) return;
     // [other] can be a view of this map, which clearing would empty.
-    final copy = Map<K, V>.of(other);
+    // Preserve distinct keys until the destination applies its own equality.
+    final copy = other.entries.toList(growable: false);
     mutate(
       (m) => m
         ..clear()
-        ..addAll(copy),
+        ..addEntries(copy),
     );
   }
 }

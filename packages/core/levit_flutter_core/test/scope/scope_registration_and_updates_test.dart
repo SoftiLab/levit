@@ -13,6 +13,32 @@ void main() {
   });
 
   group('LScope static factories and store resolution', () {
+    for (final route in [false, true]) {
+      testWidgets(
+          '${route ? 'route' : 'widget'} factory helpers resolve fresh tagged instances',
+          (tester) async {
+        var created = 0;
+        int build() => ++created;
+        Future<int> buildAsync() async => ++created;
+        const child = SizedBox();
+        final inner = route
+            ? LRouteScope.putFactoryAsync(buildAsync,
+                tag: 'async', child: child)
+            : LScope.putFactoryAsync(buildAsync, tag: 'async', child: child);
+        await tester.pumpWidget(route
+            ? LRouteScope.putFactory(build, tag: 'sync', child: inner)
+            : LScope.putFactory(build, tag: 'sync', child: inner));
+        expect(created, 0);
+        final context = tester.element(find.byWidget(child));
+        expect(context.levit.find<int>(tag: 'sync'), 1);
+        expect(context.levit.find<int>(tag: 'sync'), 2);
+        expect(await context.levit.findAsync<int>(tag: 'async'), 3);
+        expect(await context.levit.findAsync<int>(tag: 'async'), 4);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      });
+    }
+
     testWidgets('LScope.put registers and provides dependency', (tester) async {
       await tester.pumpWidget(
         LScope.put<TestController>(
@@ -55,7 +81,7 @@ void main() {
         LScope.lazyPutAsync<TestController>(
           () => completer.future,
           child: MaterialApp(
-            home: LAsyncView<TestController>(
+            home: LView<TestController>.async(
               builder: (context, controller) =>
                   Text('Count: ${controller.count}'),
             ),

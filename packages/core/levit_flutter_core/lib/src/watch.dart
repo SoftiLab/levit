@@ -31,8 +31,11 @@ part of '../levit_flutter_core.dart';
 /// only for narrower partial rebuilds.
 ///
 /// **See also:**
-/// - [LBuilder] to observe a single explicit [LxReadable] without proxy tracking.
-/// - [LSelectorBuilder] to derive and observe a local computed projection.
+/// - [LWatch.value] to observe a single explicit [LxReadable] without proxy
+///   tracking.
+/// - [LWatch.select] to derive and observe a local computed projection.
+/// - [LWatch.status] to render waiting, error, and success states for
+///   [LxStatus].
 /// - [LView] / [LScopedView] to resolve dependencies and watch a view subtree.
 ///
 /// ```dart
@@ -56,6 +59,95 @@ class LWatch extends Widget {
 
   /// Creates a reactive widget.
   const LWatch(this.builder, {super.key, this.debugLabel}) : _viewType = null;
+
+  /// Explicitly observes a single [LxReadable] value without proxy tracking.
+  ///
+  /// Bridges the nearest [LScope] synchronously during [builder]. If [x] is an
+  /// [LxComputed], [builder] runs again only when the result changes, with the
+  /// same rules as [LWatch].
+  ///
+  /// **[x] is borrowed:** this widget observes [x] but never disposes it. Keep
+  /// [x] on an owner (a controller, store, [LLocalState], or a [State] with
+  /// [LevitStateMixin]), never inline: `LWatch.value(false.lx, ...)` allocates
+  /// a fresh reactive on every parent rebuild and leaks the previous one.
+  ///
+  /// ```dart
+  /// LWatch.value(counter, (value) => Text('Count: $value'));
+  /// ```
+  static Widget value<T>(
+    LxReadable<T> x,
+    Widget Function(T value) builder, {
+    Key? key,
+  }) =>
+      _LValueWatch<T>(x, builder, key: key);
+
+  /// Manages a local [LxComputed] and rebuilds only when its derived value
+  /// changes according to `==`.
+  ///
+  /// Useful for observing a derived value needed only by this widget subtree.
+  /// Bridges the nearest [LScope] synchronously during [selector] and
+  /// [builder]. Changing scopes refreshes a stable selector. The internal
+  /// computed value is disposed when the widget unmounts.
+  ///
+  /// **Parent rebuild note:** Standard Flutter parent rebuilds still invoke
+  /// [builder] (`rebuild(force: true)`), and passing a freshly allocated inline
+  /// [selector] closure on parent rebuilds causes the internal computed to
+  /// refresh in place because `newWidget.valueBuilder != oldWidget.valueBuilder`.
+  ///
+  /// ```dart
+  /// LWatch.select(
+  ///   () => '${user.firstName()} ${user.lastName()}',
+  ///   (fullName) => Text('Hello $fullName'),
+  /// );
+  /// ```
+  static Widget select<T>(
+    T Function() selector,
+    Widget Function(T value) builder, {
+    Key? key,
+  }) =>
+      _LSelectWatch<T>(selector, builder, key: key);
+
+  /// Observes a reactive [LxStatus] and dispatches to [onSuccess], [onWaiting],
+  /// [onError], or [onIdle].
+  ///
+  /// Bridges the nearest [LScope] synchronously during callbacks. Inside
+  /// [onWaiting], [onError], or [onIdle], check `status.hasLastValue` (rather
+  /// than `status.lastValue != null`) when `T` is nullable to distinguish
+  /// retained `null` data from absent data.
+  ///
+  /// Defaults:
+  /// - [onWaiting]: `SizedBox.shrink()`
+  /// - [onError]: `Center(child: Text('Unable to load data.'))`
+  /// - [onIdle]: falls back to [onWaiting] (with a waiting view retaining any
+  ///   previous value) or `SizedBox.shrink()`
+  ///
+  /// Like [LWatch.value], [x] is borrowed and never disposed: keep it on an
+  /// owner such as a controller field rather than creating it inline.
+  ///
+  /// ```dart
+  /// LWatch.status(
+  ///   userStatus,
+  ///   onSuccess: (user) => UserProfile(user),
+  ///   onWaiting: (status) => const LoadingSpinner(),
+  ///   onError: (status) => ErrorView(status.error),
+  /// );
+  /// ```
+  static Widget status<T>(
+    LxReadable<LxStatus<T>> x, {
+    Key? key,
+    required Widget Function(T data) onSuccess,
+    Widget Function(LxWaiting<T> status)? onWaiting,
+    Widget Function(LxError<T> status)? onError,
+    Widget Function(LxIdle<T> status)? onIdle,
+  }) =>
+      _LStatusWatch<T>(
+        x,
+        key: key,
+        onSuccess: onSuccess,
+        onWaiting: onWaiting,
+        onError: onError,
+        onIdle: onIdle,
+      );
 
   @override
   Element createElement() => _LWatchElement(this);
@@ -593,7 +685,8 @@ class _LWatchElement extends ComponentElement
     } catch (_) {
       // Keep _orderedNotifiers synchronized with subscribed sources so later
       // builds or checks never observe a null or stale list.
-      _orderedNotifiers = targetNots.items.toList(growable: false);
+      // The next successful capture reuses this list as growable scratch space.
+      _orderedNotifiers = targetNots.items.toList();
       rethrow;
     }
   }

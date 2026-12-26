@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:levit_dart_core/levit_testing.dart';
+import 'package:levit_dart_core/testing.dart';
 import 'package:levit_dart_core/spi.dart';
 import 'package:test/test.dart';
 
@@ -208,12 +208,41 @@ void main() {
         });
 
         final mainAsyncStore = LevitStore.async((ref) async {
-          final val = await ref.findAsyncStore(otherAsyncStore);
+          final val = await ref.findStoreAsync(otherAsyncStore);
           return val;
         });
 
         expect(mainStore.find(), 'other');
         expect(await mainAsyncStore.find(), 'otherAsync');
+      });
+
+      test(
+          'store factories create fresh values in the test scope for each lookup',
+          () async {
+        final harness = LevitTestScope();
+        addTearDown(harness.dispose);
+        final store = LevitStore((ref) {
+          ref.putFactory(Object.new, tag: 'sync');
+          ref.putFactoryAsync(() async => Object(), tag: 'async');
+          return ref.find<Object>(tag: 'sync');
+        });
+        final first = harness.findStore(store);
+        expect(harness.find<Object>(tag: 'sync'), isNot(same(first)));
+        final second = await harness.findAsync<Object>(tag: 'async');
+        expect(
+            await harness.findAsync<Object>(tag: 'async'), isNot(same(second)));
+      });
+
+      test(
+          'a test scope factory resolver builds a new tagged instance on each call',
+          () async {
+        final harness = LevitTestScope();
+        addTearDown(harness.dispose);
+        final resolve =
+            harness.putFactoryAsync(() async => Object(), tag: 'item');
+        final first = await resolve();
+        expect(
+            await harness.findAsync<Object>(tag: 'item'), isNot(same(first)));
       });
 
       test('ref.put, lazyPut, lazyPutAsync work as expected', () async {
@@ -340,7 +369,7 @@ void main() {
         final implementation = _Implementation();
         final state = LevitStore<_Port>((ref) {
           ref.put<_Implementation>(() => implementation);
-          ref.bindExisting<_Port, _Implementation>();
+          ref.alias<_Port, _Implementation>();
           return ref.find<_Port>();
         });
 
@@ -359,8 +388,9 @@ void main() {
         );
       });
 
-      test('LxReactive fluent API: register, sensitive, named', () {
-        final r = 0.lx.named('my_lx').ownedBy('owner_1').sensitive();
+      test('LxReactive fluent API: named, ownedBy, sensitive constructor flag',
+          () {
+        final r = LxVar(0, isSensitive: true).named('my_lx').ownedBy('owner_1');
         expect(r.name, 'my_lx');
         expect(r.ownerId, 'owner_1');
         expect(r.isSensitive, true);
@@ -514,7 +544,7 @@ void main() {
         expect(ref.findStore(value, localOnly: true), same(local));
         expect(local, isNot(same(shared)));
         expect(
-          await ref.findAsyncStore(asyncValue, localOnly: true),
+          await ref.findStoreAsync(asyncValue, localOnly: true),
           isNot(same(sharedAsync)),
         );
         return local;
@@ -531,7 +561,7 @@ void main() {
         'named stores format toString and scope keys while keeping variant tags opaque',
         () async {
           final testScope = LevitTestScope(name: 'named_stores');
-          addTearDown(testScope.close);
+          addTearDown(testScope.dispose);
 
           final unnamed = LevitStore<int>((_) => 1);
           final named = LevitStore<int>((_) => 2, name: 'counter');
@@ -556,7 +586,7 @@ void main() {
 
           expect(testScope.scope.findStore(named), 2);
           expect(testScope.scope.findStore(named, tag: 'secret-variant'), 2);
-          expect(await testScope.scope.findAsyncStore(namedAsync), 'b');
+          expect(await testScope.scope.findStoreAsync(namedAsync), 'b');
 
           final keys = testScope.scope.registeredKeys.join(',');
           expect(keys, contains('store:counter#'));
@@ -569,7 +599,7 @@ void main() {
         'LevitTestScope forwards DI registration, resolution, and store lookup shortcuts',
         () async {
           final testScope = LevitTestScope(name: 'test_scope_shortcuts');
-          addTearDown(testScope.close);
+          addTearDown(testScope.dispose);
 
           final counterStore = LevitStore<LxInt>(
             (_) => 5.lx,
@@ -601,7 +631,7 @@ void main() {
           expect(await testScope.findOrNullAsync<double>(), 3.5);
 
           expect(testScope.findStore(counterStore)(), 5);
-          expect(await testScope.findAsyncStore(greetingStore), 'hi');
+          expect(await testScope.findStoreAsync(greetingStore), 'hi');
         },
       );
     });

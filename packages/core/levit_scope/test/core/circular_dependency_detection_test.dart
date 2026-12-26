@@ -131,6 +131,32 @@ void main() {
     await failures.timeout(limit);
   });
 
+  test('independent singleton lookups detect a cycle through an async factory',
+      () async {
+    final gate = Completer<void>();
+    scope.lazyPutAsync<_A>(() async {
+      await gate.future;
+      await scope.findAsync<_C>();
+      return _A();
+    });
+    scope.putFactoryAsync<_C>(() async {
+      await scope.findAsync<_B>();
+      return _C();
+    });
+    scope.lazyPutAsync<_B>(() async {
+      await gate.future;
+      await scope.findAsync<_A>();
+      return _B();
+    });
+    final a = scope.findAsync<_A>();
+    final b = scope.findAsync<_B>();
+    gate.complete();
+    await Future.wait([
+      expectLater(a.timeout(limit), _circular()),
+      expectLater(b.timeout(limit), _circular()),
+    ]);
+  });
+
   test('independent builders can share one unfinished dependency', () async {
     final gate = Completer<void>();
     scope.lazyPutAsync<_C>(() async {
@@ -154,18 +180,16 @@ void main() {
 
   test('factories may recurse to a limit but not forever', () async {
     var remaining = 20;
-    scope.lazyPut<_Node>(
+    scope.putFactory<_Node>(
       () => _Node(remaining-- > 0 ? scope.find<_Node>() : null),
-      isFactory: true,
     );
     expect(scope.find<_Node>().child, isNotNull);
 
-    scope.lazyPutAsync<_A>(
+    scope.putFactoryAsync<_A>(
       () async {
         await scope.findAsync<_A>();
         return _A();
       },
-      isFactory: true,
     );
     await expectLater(scope.findAsync<_A>().timeout(limit), _circular());
   });

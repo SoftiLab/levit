@@ -31,7 +31,8 @@ part of '../levit_flutter_core.dart';
 /// {@category Flutter Widgets & Interop}
 class LScopedView<T> extends LView<T> {
   /// Optional callback to register dependencies in the internal scope.
-  final void Function(LevitScope scope)? configure;
+  /// The scope awaits any returned future before resolving the view.
+  final dynamic Function(LevitScope scope)? configure;
 
   /// A descriptive name for the internal scope.
   ///
@@ -75,7 +76,7 @@ class LScopedView<T> extends LView<T> {
     LevitStore<T> state, {
     Key? key,
     bool localOnly = false,
-    void Function(LevitScope scope)? configure,
+    dynamic Function(LevitScope scope)? configure,
     required Widget Function(BuildContext context, T controller) builder,
     Widget Function(BuildContext context)? orElse,
     bool autoWatch = true,
@@ -124,8 +125,8 @@ class LScopedView<T> extends LView<T> {
   ///
   /// Subclasses can override this to register dependencies.
   @protected
-  void onConfigureScope(LevitScope scope) {
-    configure?.call(scope);
+  dynamic onConfigureScope(LevitScope scope) {
+    return configure?.call(scope);
   }
 
   @override

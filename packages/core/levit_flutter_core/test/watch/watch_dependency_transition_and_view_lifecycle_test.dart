@@ -82,18 +82,18 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.runAsync(() async {
-        await user.close();
-        await singleStream.close();
+        await user.dispose();
+        await singleStream.dispose();
         await singleSubController.close();
-        await showExtra.close();
-        await extra.close();
+        await showExtra.dispose();
+        await extra.dispose();
       });
       readExtraForStream.dispose();
     },
   );
 
   testWidgets(
-    'LSelectorBuilder bridges nearest LScope in valueBuilder and closes computed on unmount',
+    'LWatch.select bridges nearest LScope in valueBuilder and closes computed on unmount',
     (tester) async {
       final disposedEvents = <LxReactive>[];
       final mw = _DisposeRecorder(disposedEvents);
@@ -112,7 +112,7 @@ void main() {
               valueListenable: show,
               builder: (_, visible, __) {
                 if (!visible) return const SizedBox.shrink();
-                return LSelectorBuilder<int>(
+                return LWatch.select<int>(
                   () => Levit.find<int>() + count.value,
                   (val) => Text('sum:$val'),
                 );
@@ -132,7 +132,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(disposedEvents.whereType<LxComputed<int>>(), isNotEmpty);
 
-      await count.close();
+      await count.dispose();
       show.dispose();
     },
   );
@@ -175,7 +175,7 @@ void main() {
           child: ValueListenableBuilder<int>(
             valueListenable: tick,
             builder: (_, n, __) => LScopedView<int>(
-              configure: (s) => s.lazyPut<int>(() => ++builds, isFactory: true),
+              configure: (s) => s.putFactory<int>(() => ++builds),
               builder: (_, value) => Text('tick:$n val:$value'),
             ),
           ),
@@ -207,7 +207,7 @@ void main() {
             valueListenable: args,
             builder: (_, currentArgs, __) => LScopedView<int>(
               args: currentArgs,
-              configure: (s) => s.lazyPut<int>(() => ++builds, isFactory: true),
+              configure: (s) => s.putFactory<int>(() => ++builds),
               builder: (_, value) => Text('val:$value'),
             ),
           ),
@@ -284,13 +284,13 @@ void main() {
   );
 
   testWidgets(
-    'LevitScopeLifecycleController disposes internal notifier on close and ignores post-close listener calls',
+    'LScopeController disposes internal notifier on close and ignores post-close listener calls',
     (tester) async {
-      final lifecycle = LevitScopeLifecycleController();
+      final lifecycle = LScopeController();
       void listener() {}
       lifecycle.addListener(listener);
 
-      await lifecycle.close();
+      await lifecycle.dispose();
       expect(() => lifecycle.addListener(listener), returnsNormally);
       expect(() => lifecycle.removeListener(listener), returnsNormally);
     },

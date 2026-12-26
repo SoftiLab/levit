@@ -45,6 +45,7 @@ class LevitMonitorMiddleware
   // Batch summaries can repeat writes already streamed individually, including
   // in enclosing async batches. The weak keys expire with the runtime changes.
   final _batchWrites = Expando<LevitEventEnvelope>();
+  Expando<bool>? _failedBatchWrites;
   final _redactedThrough = Expando<int>();
   final _redactPrevious = Expando<bool>();
 
@@ -295,6 +296,7 @@ class LevitMonitorMiddleware
       // them, and must not let through what it was meant to hold back.
       _droppedEvents++;
       _recordFailure(error, stack);
+      return null;
     }
     if (!publish && !captureForBatch) return null;
     try {
@@ -428,7 +430,14 @@ class LevitMonitorMiddleware
       }
       final batching = Levit.isBatching;
       final write = _addToBuffer(event, captureForBatch: batching);
-      if (batching) _batchWrites[change] = write;
+      if (batching) {
+        if (write == null) {
+          // A failed capture must never fall back to the raw batch entry.
+          (_failedBatchWrites ??= Expando<bool>())[change] = true;
+        } else {
+          _batchWrites[change] = write;
+        }
+      }
     }
 
     return (value) {
@@ -470,6 +479,18 @@ class LevitMonitorMiddleware
   }
 
   void _logBatch(LevitReactiveBatch change) {
+    final failed = _failedBatchWrites;
+    if (failed != null && change.entries.any((e) => failed[e.$2] == true)) {
+      // Keep the shared change intact for other middlewares.
+      change = LevitReactiveBatch(
+        [
+          for (final entry in change.entries)
+            if (failed[entry.$2] != true) entry
+        ],
+        batchId: change.batchId,
+        isAsync: change.isAsync,
+      );
+    }
     final event = LevitReactiveBatchEvent(sessionId: sessionId, change: change)
       .._writes = _batchWrites
       .._redactedThrough = _redactedThrough;

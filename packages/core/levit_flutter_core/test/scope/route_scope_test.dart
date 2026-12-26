@@ -25,7 +25,7 @@ void main() {
   });
 
   for (final asyncRoute in [false, true]) {
-    final label = asyncRoute ? 'LAsyncRouteScope' : 'LRouteScope';
+    final label = asyncRoute ? 'LRouteScope.async' : 'LRouteScope';
     testWidgets(
         '$label keeps its visibility through scope replacement and closes it on unmount',
         (tester) async {
@@ -37,7 +37,7 @@ void main() {
       });
       Widget route(int version) => MaterialApp(
           home: asyncRoute
-              ? LAsyncRouteScope(
+              ? LRouteScope.async(
                   args: [version],
                   configure: (s) async {
                     scope = s;
@@ -54,7 +54,7 @@ void main() {
       final first = visible;
       final firstScope = scope;
       final viewKey = first.ownerId?.split(':').last;
-      expect(viewKey, startsWith('$label#'));
+      expect(viewKey, startsWith('LRouteScope#'));
       expect(first.ownerId, 'view:${firstScope.id}:$viewKey');
       var closed = false;
       final subscription =
@@ -80,18 +80,18 @@ void main() {
     late LxReactive<LRouteVisibility> failed;
     late LevitScope attempted;
     await tester.pumpWidget(MaterialApp(
-        home: LAsyncRouteScope(
+        home: LRouteScope.async(
       configure: (scope) async {
         attempted = scope;
         await gate.future;
         throw StateError('Inspection unavailable');
       },
       loading: (context) {
-        loading = _requireVisibility(LAsyncRouteScope.visibilityOf(context));
+        loading = _requireVisibility(LRouteScope.visibilityOf(context));
         return const SizedBox();
       },
       error: (context, error) {
-        failed = _requireVisibility(LAsyncRouteScope.visibilityOf(context));
+        failed = _requireVisibility(LRouteScope.visibilityOf(context));
         return Text(failed.value.name);
       },
       child: const SizedBox(),
@@ -125,7 +125,7 @@ void main() {
                         children: [
                           Text('count:${controller.count}'),
                           Text('route:${route?.settings.name}'),
-                          LBuilder<LRouteVisibility>(
+                          LWatch.value<LRouteVisibility>(
                             visibility,
                             (value) => Text('visibility:${value.name}'),
                           ),
@@ -194,7 +194,7 @@ void main() {
                 await Future<void>.delayed(Duration.zero);
                 return TestController()..count = 11;
               },
-              child: LAsyncView<TestController>(
+              child: LView<TestController>.async(
                 loading: (context) {
                   final route = LRouteScope.routeOf(context, listen: true);
                   final visibility = LRouteScope.visibilityValueOf(
@@ -299,7 +299,7 @@ void main() {
     });
   });
 
-  group('LAsyncRouteScope', () {
+  group('LRouteScope.async', () {
     testWidgets('initializes async dependencies and exposes route bindings', (
       tester,
     ) async {
@@ -307,7 +307,7 @@ void main() {
         MaterialApp(
           theme: ThemeData(splashFactory: NoSplash.splashFactory),
           routes: {
-            '/': (_) => LAsyncRouteScope(
+            '/': (_) => LRouteScope.async(
                   configure: (scope) async {
                     await Future<void>.delayed(Duration.zero);
                     scope.put<TestController>(
@@ -315,9 +315,9 @@ void main() {
                     );
                   },
                   loading: (context) {
-                    final visibility = _requireVisibility(
-                        LAsyncRouteScope.visibilityOf(context));
-                    return LBuilder<LRouteVisibility>(
+                    final visibility =
+                        _requireVisibility(LRouteScope.visibilityOf(context));
+                    return LWatch.value<LRouteVisibility>(
                       visibility,
                       (value) => Text('loading:${value.name}'),
                     );
@@ -325,15 +325,15 @@ void main() {
                   child: Builder(
                     builder: (context) {
                       final controller = context.levit.find<TestController>();
-                      final route = LAsyncRouteScope.routeOf(context);
-                      final visibility = _requireVisibility(
-                          LAsyncRouteScope.visibilityOf(context));
+                      final route = LRouteScope.routeOf(context);
+                      final visibility =
+                          _requireVisibility(LRouteScope.visibilityOf(context));
 
                       return Column(
                         children: [
                           Text('count:${controller.count}'),
                           Text('route:${route?.settings.name}'),
-                          LBuilder<LRouteVisibility>(
+                          LWatch.value<LRouteVisibility>(
                             visibility,
                             (value) => Text('visibility:${value.name}'),
                           ),
@@ -367,19 +367,19 @@ void main() {
               children: [
                 Builder(
                   builder: (context) => Text(
-                    'outside:${LAsyncRouteScope.visibilityValueOf(context).name}',
+                    'outside:${LRouteScope.visibilityValueOf(context).name}',
                   ),
                 ),
-                LAsyncRouteScope(
+                LRouteScope.async(
                   configure: (_) async {
                     await Future<void>.delayed(Duration.zero);
                   },
                   loading: (context) => Text(
-                    'loading:${LAsyncRouteScope.visibilityValueOf(context, listen: true).name}',
+                    'loading:${LRouteScope.visibilityValueOf(context, listen: true).name}',
                   ),
                   child: Builder(
                     builder: (context) => Text(
-                      'inside:${LAsyncRouteScope.visibilityValueOf(context, listen: true).name}',
+                      'inside:${LRouteScope.visibilityValueOf(context, listen: true).name}',
                     ),
                   ),
                 ),
@@ -440,7 +440,7 @@ void main() {
         MaterialApp(
           theme: ThemeData(splashFactory: NoSplash.splashFactory),
           routes: {
-            '/': (_) => LAsyncRouteScope(
+            '/': (_) => LRouteScope.async(
                   configure: (scope) async {
                     scope.put<_ClosingRouteController>(
                       () =>
@@ -546,7 +546,7 @@ class _HomeRoutePage extends StatelessWidget {
             final visibility =
                 _requireVisibility(LRouteScope.visibilityOf(context));
             return Center(
-              child: LBuilder<LRouteVisibility>(
+              child: LWatch.value<LRouteVisibility>(
                 visibility,
                 (value) => Text('home:${value.name}'),
               ),
@@ -576,7 +576,7 @@ class _DetailsRoutePage extends StatelessWidget {
             final visibility =
                 _requireVisibility(LRouteScope.visibilityOf(context));
             return Center(
-              child: LBuilder<LRouteVisibility>(
+              child: LWatch.value<LRouteVisibility>(
                 visibility,
                 (value) => Text('details:${value.name}'),
               ),
@@ -599,15 +599,15 @@ class _AsyncHomeRoutePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LAsyncRouteScope(
+    return LRouteScope.async(
       configure: (_) async {},
       child: Scaffold(
         body: Builder(
           builder: (context) {
             final visibility =
-                _requireVisibility(LAsyncRouteScope.visibilityOf(context));
+                _requireVisibility(LRouteScope.visibilityOf(context));
             return Center(
-              child: LBuilder<LRouteVisibility>(
+              child: LWatch.value<LRouteVisibility>(
                 visibility,
                 (value) => Text('async-home:${value.name}'),
               ),
@@ -630,15 +630,15 @@ class _AsyncDetailsRoutePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LAsyncRouteScope(
+    return LRouteScope.async(
       configure: (_) async {},
       child: Scaffold(
         body: Builder(
           builder: (context) {
             final visibility =
-                _requireVisibility(LAsyncRouteScope.visibilityOf(context));
+                _requireVisibility(LRouteScope.visibilityOf(context));
             return Center(
-              child: LBuilder<LRouteVisibility>(
+              child: LWatch.value<LRouteVisibility>(
                 visibility,
                 (value) => Text('async-details:${value.name}'),
               ),

@@ -17,7 +17,7 @@ void main() {
       source.value++;
       await Future<void>.delayed(Duration.zero);
       expect(monitor.sink.events, delivered);
-      await Future<void>.sync(source.close);
+      await Future<void>.sync(source.dispose);
     }
   });
 }

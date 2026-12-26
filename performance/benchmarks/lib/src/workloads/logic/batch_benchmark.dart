@@ -107,9 +107,9 @@ class LevitBatchBenchmark extends BenchmarkImplementation {
   @override
   Future<void> teardown() async {
     sum.removeListener(listener);
-    await sum.close();
+    await sum.dispose();
     for (final s in sources) {
-      await s.close();
+      await s.dispose();
     }
   }
 }

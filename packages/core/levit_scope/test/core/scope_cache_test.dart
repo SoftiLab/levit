@@ -72,7 +72,7 @@ void main() {
         addTearDown(root.dispose);
         root.put(() => 'default');
         root.put(() => 'named', tag: 'name');
-        root.bindExisting<Object, String>(sourceTag: 'name', tag: 'alias');
+        root.alias<Object, String>(sourceTag: 'name', tag: 'alias');
         final middle = root.createScope('middle');
         final child = middle.createScope('child', ownedByParent: false);
         addTearDown(child.dispose);
@@ -335,7 +335,7 @@ void main() {
       // Consumer is registered before repo, but resolves repo through an alias.
       scope.lazyPut(() => _Consumer(scope.find<_Repo>(), log));
       scope.put(() => _HttpRepo(log));
-      scope.bindExisting<_Repo, _HttpRepo>();
+      scope.alias<_Repo, _HttpRepo>();
 
       // Warm the tag-less alias cache before constructing consumer.
       expect(scope.find<_Repo>(), isA<_HttpRepo>());

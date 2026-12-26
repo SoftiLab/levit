@@ -271,16 +271,17 @@ class LevitStateSnapshot {
             'Unsupported scope progress version: ${data['version']}',
           );
         }
-        final decoded = _decodeScopeProgress(data['scope']);
-        final id = decoded['id'] as int;
+        final record = _validateScopeProgress(data['scope']);
+        final id = record[0] as int;
+        final ancestry = record[4] as List;
         final scope = scopes[id] ??
             LevitScopeModel(
               id: id,
-              name: decoded['name'] as String,
-              parentScopeId: decoded['parentScopeId'] as int?,
+              name: record[1] as String,
+              parentScopeId: ancestry.isEmpty ? null : ancestry.first[0] as int,
             );
-        scope.progress = decoded;
-        scope._wireProgress = data['scope'] as List;
+        scope._wireProgress = record;
+        scope._progress = null;
         _putScope(id, scope);
       case 'scope_create':
         _putScope(
@@ -403,7 +404,7 @@ class LevitStateSnapshot {
     }
   }
 
-  static Map<String, dynamic> _decodeScopeProgress(Object? raw) {
+  static List _validateScopeProgress(Object? raw) {
     if (raw is! List || raw.length < 7) {
       throw const FormatException('Invalid scope progress record.');
     }
@@ -423,7 +424,6 @@ class LevitStateSnapshot {
         registrations is! List) {
       throw const FormatException('Invalid scope progress field types.');
     }
-    final parsedAncestry = <Map<String, dynamic>>[];
     for (final parent in ancestry) {
       if (parent is! List ||
           parent.length < 2 ||
@@ -431,9 +431,7 @@ class LevitStateSnapshot {
           parent[1] is! String) {
         throw const FormatException('Invalid scope progress ancestry entry.');
       }
-      parsedAncestry.add({'id': parent[0], 'name': parent[1]});
     }
-    final parsedChildren = <Map<String, dynamic>>[];
     for (final child in ownedChildren) {
       if (child is! List ||
           child.length < 2 ||
@@ -441,9 +439,7 @@ class LevitStateSnapshot {
           child[1] is! String) {
         throw const FormatException('Invalid scope progress child entry.');
       }
-      parsedChildren.add({'id': child[0], 'name': child[1]});
     }
-    final parsedRegistrations = <Map<String, dynamic>>[];
     for (final entry in registrations) {
       if (entry is! List ||
           entry.length < 6 ||
@@ -457,6 +453,21 @@ class LevitStateSnapshot {
           'Invalid scope progress registration entry.',
         );
       }
+    }
+    return raw;
+  }
+
+  static Map<String, dynamic> _expandScopeProgress(List record) {
+    final flags = record[2] as int;
+    final parsedAncestry = <Map<String, dynamic>>[
+      for (final parent in record[4] as List)
+        {'id': parent[0], 'name': parent[1]},
+    ];
+    final parsedChildren = <Map<String, dynamic>>[
+      for (final child in record[5] as List) {'id': child[0], 'name': child[1]},
+    ];
+    final parsedRegistrations = <Map<String, dynamic>>[];
+    for (final entry in record[6] as List) {
       final entryFlags = entry[3] as int;
       parsedRegistrations.add({
         'key': entry[0] as String,
@@ -473,11 +484,11 @@ class LevitStateSnapshot {
       });
     }
     return {
-      'id': id,
-      'name': name,
+      'id': record[0],
+      'name': record[1],
       'isClosing': flags & 1 != 0,
       'isDisposed': flags & 2 != 0,
-      'pendingInitializations': pending,
+      'pendingInitializations': record[3],
       'parentScopeId':
           parsedAncestry.isEmpty ? null : parsedAncestry.first['id'] as int,
       'ancestry': parsedAncestry,
@@ -726,7 +737,8 @@ class LevitScopeModel {
   final int? parentScopeId;
 
   /// Initialization and cleanup metadata from the latest progress event.
-  Map<String, dynamic> get progress => _progress;
+  Map<String, dynamic> get progress =>
+      _progress ??= LevitStateSnapshot._expandScopeProgress(_wireProgress!);
 
   /// Registrations with in-flight initialization or cleanup, including those
   /// being removed. Older producers can omit registration progress.
@@ -757,7 +769,9 @@ class LevitScopeModel {
     _wireProgress = null;
   }
 
-  Map<String, dynamic> _progress = const {};
+  // Envelopes are deeply frozen and validated on arrival. Expand their
+  // compact records only if this revision is inspected before it is replaced.
+  Map<String, dynamic>? _progress = const {};
   List? _wireProgress;
 
   /// Creates a scope snapshot model.

@@ -28,10 +28,10 @@ class Levit {
 }
 ''');
     newPackage('levit_reactive').addFile('lib/levit_reactive.dart', '''
-class LxWorker { Future<void> close() async {} }
+class LxWorker { Future<void> dispose() async {} }
 ''');
     newPackage('levit_dart').addFile('lib/utilities.dart', '''
-class LevitAsyncMap { Future<void> invalidateAll() async {} }
+class LxAsyncMap { Future<void> invalidateAll() async {} }
 ''');
     newPackage('flutter').addFile('lib/widgets.dart', '''
 class Widget {}
@@ -174,7 +174,7 @@ class DiscardedFutureTest extends AnalysisRuleTest with ApiFixtures {
   Future<void> test_asyncMapLifecycle() async {
     const source = '''
 import 'package:levit_dart/utilities.dart';
-Future<void> example(LevitAsyncMap m) async {
+Future<void> example(LxAsyncMap m) async {
   m.invalidateAll();
   await m.invalidateAll();
 }
@@ -197,13 +197,13 @@ import 'package:levit_dart_core/levit_dart_core.dart';
 import 'package:levit_reactive/levit_reactive.dart';
 void close(LevitScope scope, LxWorker worker) {
   scope.dispose();
-  (worker.close());
+  (worker.dispose());
   Levit.reset();
 }
 ''';
     await assertDiagnostics(source, [
       lint(source.indexOf('scope.dispose()'), 'scope.dispose()'.length),
-      lint(source.indexOf('worker.close()'), 'worker.close()'.length),
+      lint(source.indexOf('worker.dispose()'), 'worker.dispose()'.length),
       lint(source.indexOf('Levit.reset()'), 'Levit.reset()'.length),
     ]);
   }
@@ -215,13 +215,13 @@ import 'package:levit_dart_core/levit_dart_core.dart';
 import 'package:levit_reactive/levit_reactive.dart';
 Future<void> close(LevitScope scope, LxWorker worker) async {
   await scope.dispose();
-  final pending = worker.close();
+  final pending = worker.dispose();
   await pending;
   unawaited(Levit.reset());
 }
-Future<void> delegate(LxWorker worker) => worker.close();
-class Unrelated { Future<void> close() async {} }
-void other(Unrelated resource) { resource.close(); }
+Future<void> delegate(LxWorker worker) => worker.dispose();
+class Unrelated { Future<void> dispose() async {} }
+void other(Unrelated resource) { resource.dispose(); }
 ''');
   }
 }

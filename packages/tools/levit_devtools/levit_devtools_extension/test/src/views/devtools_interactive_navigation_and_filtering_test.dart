@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_devtools_extension/src/client/devtools_client.dart';
 import 'package:levit_devtools_extension/src/views/levit_devtools_screen.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 import 'package:levit_monitor/spi.dart';
 
 import '../../inspector_controller_test.dart';
@@ -435,7 +435,7 @@ void main() {
       (tester) async {
         late FakeDevToolsClient scopedClient;
         var factoryCalls = 0;
-        final lifecycle = LevitScopeLifecycleController();
+        final lifecycle = LScopeController();
 
         await tester.pumpWidget(
           MaterialApp(

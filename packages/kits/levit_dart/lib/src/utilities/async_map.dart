@@ -45,12 +45,12 @@ class _AsyncProducer<T> extends LxFuture<T> {
   }
 
   @override
-  Future<void> close() {
+  Future<void> dispose() {
     // Only the owning map can reach this producer. Its public wait boundaries
     // reject self-joins before starting or joining retirement.
     return _queryClose ??= () async {
       try {
-        await super.close();
+        await super.dispose();
         final failure = execution._takeCleanupFailure?.call();
         if (failure != null) throw LevitDisposalException.aggregate([failure]);
       } finally {
@@ -232,7 +232,7 @@ final class _AsyncMapResource<T>
     final errors = <AsyncError>[];
     if (cancel) previous.requestCancel();
     try {
-      await previous.close();
+      await previous.dispose();
     } catch (e, s) {
       errors.add(AsyncError(e, s));
     }
@@ -333,7 +333,7 @@ final class _AsyncMapResource<T>
         }
       }
       try {
-        await _state.close();
+        await _state.dispose();
       } catch (e, s) {
         _failures.add(AsyncError(e, s));
       }
@@ -347,15 +347,15 @@ final class _AsyncMapResource<T>
   }
 }
 
-/// Read-only reactive observation of one retained key in a [LevitAsyncMap].
+/// Read-only reactive observation of one retained key in an [LxAsyncMap].
 ///
 /// Implements [LxReadable] over [LxStatus] (`LxStatus<T>`), so it can be read inside
-/// `LxComputed`, `LWatch`, `LBuilder`, or `LStatusBuilder`.
+/// `LxComputed`, `LWatch`, `LWatch.value`, or `LWatch.status`.
 ///
 /// {@category Tasks & Concurrency}
-final class LevitAsyncMapEntry<T> implements LxReadable<LxStatus<T>> {
+final class LxAsyncMapEntry<T> implements LxReadable<LxStatus<T>> {
   final _AsyncMapResource<T> _resource;
-  LevitAsyncMapEntry._(this._resource);
+  LxAsyncMapEntry._(this._resource);
   int _operations = 0;
   Future<void>? _refresh;
   Future<T>? _refreshValue;
@@ -363,8 +363,8 @@ final class LevitAsyncMapEntry<T> implements LxReadable<LxStatus<T>> {
   /// Whether this entry currently has active listeners or observers.
   bool get isActive => _resource.isActive;
 
-  /// Whether this entry has been retired or its owning map is closing.
-  bool get isClosed => _resource.isClosed;
+  /// Whether this entry has been retired or its owning map is disposing.
+  bool get isDisposed => _resource.isClosed;
 
   /// Whether this entry is currently replacing its underlying producer.
   bool get isReplacing => _resource.isReplacing;
@@ -376,10 +376,10 @@ final class LevitAsyncMapEntry<T> implements LxReadable<LxStatus<T>> {
   ///
   /// Exposes replacement errors as [LxError.fromPrevious] and in-flight
   /// replacements as [LxWaiting.fromPrevious] so UI can keep displaying the
-  /// previous value. Throws a [StateError] if [isClosed] is `true`.
+  /// previous value. Throws a [StateError] if [isDisposed] is `true`.
   @override
   LxStatus<T> get value {
-    if (isClosed) throw StateError('Entry is closed.');
+    if (isDisposed) throw StateError('Entry is disposed.');
     return _resource.readStatus();
   }
 
@@ -391,17 +391,17 @@ final class LevitAsyncMapEntry<T> implements LxReadable<LxStatus<T>> {
 
   /// A broadcast [Stream] emitting status transitions for this key.
   ///
-  /// Closes immediately if [isClosed] is already `true`.
+  /// Closes immediately if [isDisposed] is already `true`.
   @override
   Stream<LxStatus<T>> get stream => Stream.multi((output) {
-        if (isClosed) {
+        if (isDisposed) {
           output.closeSync();
           return;
         }
         // Sample the status at notification time, including the drain phase. An
         // asynchronous map of the raw producer stream would lose that transition.
         void publish() {
-          if (!isClosed) output.addSync(value);
+          if (!isDisposed) output.addSync(value);
         }
 
         addListener(publish);
@@ -423,19 +423,23 @@ final class LevitAsyncMapEntry<T> implements LxReadable<LxStatus<T>> {
 /// reads it. Call [fetch] to reuse fresh results or load stale ones, and
 /// [refresh] to join pending work or force a reload.
 ///
-/// Own [LevitAsyncMap] in a [LevitController] via `own(...)` or await [close]
-/// / [dispose] when done. To pass a custom `LevitTaskEngine` or
+/// Use `lxAsyncMap` for a controller-owned field. For a standalone map,
+/// await [dispose] when done. To pass a custom `LevitTaskEngine` or
 /// `LevitTaskCachePolicy`, import `package:levit_dart/tasks.dart` (or
 /// `package:levit/tasks.dart` / `package:levit_flutter/tasks.dart`).
 ///
 /// ```dart
-/// class UsersController extends LevitController {
-///   late final users = own(
-///     LevitAsyncMap<String, User>(
-///       (id, ctx) => api.fetchUser(id),
-///       staleTime: const Duration(minutes: 5),
-///       name: 'users',
-///     ),
+/// import 'package:levit_dart/levit_dart.dart';
+/// import 'package:levit_dart/utilities.dart';
+///
+/// class UsersController<User> extends LevitController {
+///   UsersController(this.fetchUser);
+///   final Future<User> Function(String id) fetchUser;
+///
+///   late final users = lxAsyncMap<String, User>(
+///     (id, ctx) => fetchUser(id),
+///     staleTime: const Duration(minutes: 5),
+///     name: 'users',
 ///   );
 ///
 ///   LxStatus<User> statusFor(String id) => users[id];
@@ -444,7 +448,7 @@ final class LevitAsyncMapEntry<T> implements LxReadable<LxStatus<T>> {
 /// ```
 ///
 /// {@category Tasks & Concurrency}
-final class LevitAsyncMap<K, T>
+final class LxAsyncMap<K, T>
     implements LevitDisposable, LevitDrainable, LevitExecutionBoundary {
   final FutureOr<T> Function(K, LevitTaskContext) _load;
   final LevitTaskEngine _engine;
@@ -479,13 +483,13 @@ final class LevitAsyncMap<K, T>
   /// opaque task and owner identifiers and redact producer values, retained
   /// results and errors in reactive monitoring from creation. Diagnostic
   /// names remain visible. Keep private keys out of [debugKey] and
-  /// [LevitTaskMetadata.debugName].
-  final LevitTaskMetadata? metadata;
+  /// [LevitTaskMeta.debugName].
+  final LevitTaskMeta? metadata;
   final _entries = LxSpi.createOwned(
-    () => LxMap<K, LevitAsyncMapEntry<T>>(isSensitive: true),
+    () => LxMap<K, LxAsyncMapEntry<T>>(isSensitive: true),
   );
   final _inactive =
-      LinkedHashMap<K, ({LevitAsyncMapEntry<T> entry, DateTime expiresAt})>();
+      LinkedHashMap<K, ({LxAsyncMapEntry<T> entry, DateTime expiresAt})>();
   Timer? _graceTimer;
   K? _graceTimerKey;
   final _retiring = <Future<void>>{};
@@ -508,13 +512,13 @@ final class LevitAsyncMap<K, T>
   /// * [cachePolicy]: Optional per-key `LevitTaskCachePolicy` factory.
   /// * [name] / [debugKey]: Optional diagnostic naming hooks. Without
   ///   [debugKey], entry labels use a hash of the key rather than the key.
-  /// * [metadata]: Optional [LevitTaskMetadata] for every load. Defaults to
+  /// * [metadata]: Optional [LevitTaskMeta] for every load. Defaults to
   ///   `null`, which keeps the engine's default metadata.
   /// * [now]: Optional clock override for deterministic testing.
   ///
   /// Throws a [RangeError] if [maxInactiveEntries] < 1 or an [ArgumentError]
   /// if [staleTime] or [gracePeriod] is negative.
-  LevitAsyncMap(
+  LxAsyncMap(
     this._load, {
     LevitTaskEngine? engine,
     this.staleTime = const Duration(seconds: 30),
@@ -563,7 +567,7 @@ final class LevitAsyncMap<K, T>
 
   /// Returns the existing entry for [key] without tracking dependencies or
   /// triggering a load, or `null` if absent.
-  LevitAsyncMapEntry<T>? peek(K key) => Lx.untracked(() => _entries[key]);
+  LxAsyncMapEntry<T>? peek(K key) => Lx.untracked(() => _entries[key]);
 
   /// Acquires [entry] for [key] (starting an initial load if absent) and reads
   /// its reactive [LxStatus].
@@ -586,7 +590,7 @@ final class LevitAsyncMap<K, T>
     _producerExecutionIds.remove(producer.execution.executionId);
   }
 
-  LevitAsyncMapEntry<T> _acquire(K key, {bool pin = false}) {
+  LxAsyncMapEntry<T> _acquire(K key, {bool pin = false}) {
     _open();
     var item = peek(key);
     if (item != null) {
@@ -622,7 +626,7 @@ final class LevitAsyncMap<K, T>
         if (item != null) _touch(key, item);
       },
     );
-    item = LevitAsyncMapEntry._(resource);
+    item = LxAsyncMapEntry._(resource);
     if (pin) item._operations++;
     _entries[key] = item;
     try {
@@ -634,11 +638,11 @@ final class LevitAsyncMap<K, T>
     return item;
   }
 
-  /// Returns the stable [LevitAsyncMapEntry] for [key], creating it and
+  /// Returns the stable [LxAsyncMapEntry] for [key], creating it and
   /// starting its initial load if not yet retained.
   ///
   /// Throws a [StateError] if this map is closing or disposed.
-  LevitAsyncMapEntry<T> entry(K key) => _acquire(key);
+  LxAsyncMapEntry<T> entry(K key) => _acquire(key);
 
   void _removeInactive(K key) {
     final removed = _inactive.remove(key);
@@ -677,7 +681,7 @@ final class LevitAsyncMap<K, T>
     _armGraceTimer();
   }
 
-  void _touch(K key, LevitAsyncMapEntry<T> item) {
+  void _touch(K key, LxAsyncMapEntry<T> item) {
     if (_closing || !identical(peek(key), item)) return;
     _removeInactive(key);
     if (!item.isActive && item._operations == 0) {
@@ -700,7 +704,7 @@ final class LevitAsyncMap<K, T>
   /// dependency or start a load if [key] is absent.
   bool isFresh(K key) {
     final item = peek(key);
-    if (item == null || item.isClosed) return false;
+    if (item == null || item.isDisposed) return false;
     final frame = Lx.untracked(() => item._resource._state.value);
     if (frame.replacing ||
         frame.failure != null ||
@@ -756,7 +760,7 @@ final class LevitAsyncMap<K, T>
 
   Future<void> _refreshEntry(
     K key,
-    LevitAsyncMapEntry<T> item, {
+    LxAsyncMapEntry<T> item, {
     bool releasePin = false,
     bool first = false,
   }) {
@@ -773,7 +777,7 @@ final class LevitAsyncMap<K, T>
             !item._resource.producer.isWaiting) {
           await item._resource.refresh();
         }
-        if (_closing || item.isClosed) throw const LxCancelledException();
+        if (_closing || item.isDisposed) throw const LxCancelledException();
         final result = await item._resource.producer.wait;
         resultDone.complete(result);
         done.complete();
@@ -839,7 +843,7 @@ final class LevitAsyncMap<K, T>
     return _retire(key, item).then((_) => true);
   }
 
-  Future<void> _retire(K key, LevitAsyncMapEntry<T> item) {
+  Future<void> _retire(K key, LxAsyncMapEntry<T> item) {
     _removeInactive(key);
     final closing = item._resource.close();
     final pending = item._refresh;
@@ -918,15 +922,12 @@ final class LevitAsyncMap<K, T>
     if (errors.isNotEmpty) throw LevitDisposalException.aggregate(errors);
   }
 
-  /// Alias for [close] implementing [LevitDisposable].
-  @override
-  Future<void> dispose() => close();
-
-  /// Cancels, drains, and retires every entry, closes the internal entry map,
+  /// Cancels, drains, and retires every entry, disposes the internal entry map,
   /// and disposes the task engine if owned by this map.
   ///
   /// Idempotent; throws [LevitDisposalException] if any cleanup step fails.
-  Future<void> close() {
+  @override
+  Future<void> dispose() {
     assertCanDispose();
     if (_closingFuture case final pending?) return pending;
     final done = Completer<void>();
@@ -957,7 +958,7 @@ final class LevitAsyncMap<K, T>
           item,
         ).then<void>((_) {}, onError: (Object _, StackTrace __) {});
       }
-      await attempt(_entries, _entries.close);
+      await attempt(_entries, _entries.dispose);
       if (_ownsEngine) await attempt(_engine, _engine.dispose);
       _disposed = true;
       if (_failures.isEmpty) {
@@ -970,18 +971,18 @@ final class LevitAsyncMap<K, T>
   }
 }
 
-/// Owned [LevitAsyncMap] shorthand for [LevitController].
+/// Owned [LxAsyncMap] shorthand for [LevitController].
 ///
 /// {@category Tasks & Concurrency}
 extension LevitControllerAsyncMapExtension on LevitController {
-  /// Creates a [LevitAsyncMap] and registers it with [own].
+  /// Creates an [LxAsyncMap] and registers it with [own].
   ///
-  /// When [engine] is omitted on a controller mixing in [LevitTasksMixin] or
-  /// [LevitReactiveTasksMixin], the controller's `taskEngine` is used
-  /// automatically so in-flight loads drain alongside controller tasks in
-  /// `onBeforeClose`. Pass [metadata] to mark every load, for example
-  /// `const LevitTaskMetadata(sensitive: true)` for private reads.
-  LevitAsyncMap<K, T> lxAsyncMap<K, T>(
+  /// When [engine] is omitted on a controller mixing in [LevitTasksMixin], the
+  /// controller's `taskEngine` is used automatically so in-flight loads drain
+  /// alongside controller tasks in `onBeforeClose`. Pass [metadata] to mark
+  /// every load, for example `const LevitTaskMeta(sensitive: true)` for private
+  /// reads.
+  LxAsyncMap<K, T> lxAsyncMap<K, T>(
     FutureOr<T> Function(K key, LevitTaskContext context) load, {
     LevitTaskEngine? engine,
     Duration staleTime = const Duration(seconds: 30),
@@ -991,17 +992,16 @@ extension LevitControllerAsyncMapExtension on LevitController {
     LevitTaskCachePolicy<T>? Function(K key)? cachePolicy,
     String? name,
     String Function(K key)? debugKey,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     DateTime Function()? now,
   }) {
     final resolvedEngine = engine ??
         switch (this) {
           LevitTasksMixin(:final taskEngine) => taskEngine,
-          LevitReactiveTasksMixin(:final taskEngine) => taskEngine,
           _ => null,
         };
     return own(
-      LevitAsyncMap<K, T>(
+      LxAsyncMap<K, T>(
         load,
         engine: resolvedEngine,
         staleTime: staleTime,
@@ -1018,12 +1018,12 @@ extension LevitControllerAsyncMapExtension on LevitController {
   }
 }
 
-/// Owned [LevitAsyncMap] shorthand for [LevitRef].
+/// Owned [LxAsyncMap] shorthand for [LevitRef].
 ///
 /// {@category Tasks & Concurrency}
 extension LevitRefAsyncMapExtension on LevitRef {
-  /// Creates a [LevitAsyncMap] and registers it with [own].
-  LevitAsyncMap<K, T> lxAsyncMap<K, T>(
+  /// Creates an [LxAsyncMap] and registers it with [own].
+  LxAsyncMap<K, T> lxAsyncMap<K, T>(
     FutureOr<T> Function(K key, LevitTaskContext context) load, {
     LevitTaskEngine? engine,
     Duration staleTime = const Duration(seconds: 30),
@@ -1033,11 +1033,11 @@ extension LevitRefAsyncMapExtension on LevitRef {
     LevitTaskCachePolicy<T>? Function(K key)? cachePolicy,
     String? name,
     String Function(K key)? debugKey,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     DateTime Function()? now,
   }) =>
       own(
-        LevitAsyncMap<K, T>(
+        LxAsyncMap<K, T>(
           load,
           engine: engine,
           staleTime: staleTime,

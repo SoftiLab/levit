@@ -112,7 +112,7 @@ The adapter never takes ownership of its source, and this example uses no storag
 ## Local widget state
 
 Run `flutter run -t lib/local_state.dart` from this directory. `HoverCard`
-keeps hover and tap state inline with `LStateBuilder`: no scope, no controller,
+keeps hover and tap state inline with `LLocalState`: no scope, no controller,
 and every reactive it creates closes when the card unmounts. `Spinner` is an
 ordinary `StatefulWidget` that keeps Flutter's ticker and lifecycle and adds
 Levit ownership with `LevitStateMixin`, so its `AnimationController` and

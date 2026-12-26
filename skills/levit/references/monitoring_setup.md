@@ -64,7 +64,7 @@ Attach the socket directly for grouped delivery. With multiple destinations
 each event is still delivered separately.
 
 The task bridge reports execution metadata across engines in this isolate.
-Set `LevitTaskMetadata(sensitive: true)` on private tasks. Reattach the bridge
+Set `LevitTaskMeta(sensitive: true)` on private tasks. Reattach the bridge
 when the user changes to rotate opaque identifiers. Mark sensitive reactives
 at construction with `isSensitive: true`. Log data is redacted inside `toJson()`
 results too. Names remain visible. The monitor

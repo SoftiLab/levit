@@ -360,18 +360,35 @@ class _LevitReactiveCore {
     _updateFastRead();
   }
 
-  /// Context data for the current listener registration operation.
-  /// Used to associate listeners with high-level constructs (e.g., Widgets).
-  static LxListenerContext? listenerContext;
+  // A dependency can finish construction and initialization without creating
+  // any listeners or reactives. Only allocate owner metadata on first read.
+  static String? _ownerId;
+  static LxListenerContext? _listenerContext;
+  static LxListenerContext? get listenerContext {
+    final owner = _ownerId;
+    if (owner == null) return _listenerContext;
+    return _listenerContext ??= LxListenerContext(
+      type: 'Owner',
+      id: 0,
+      data: {'ownerId': owner},
+    );
+  }
 
-  /// Executes [fn] with [context] set as the current listener context.
-  static T runWithContext<T>(LxListenerContext context, T Function() fn) {
-    final previousCheck = listenerContext;
-    listenerContext = context;
+  static T runWithContext<T>(
+    T Function() fn, {
+    LxListenerContext? context,
+    String? ownerId,
+  }) {
+    assert((context == null) != (ownerId == null));
+    final previousContext = _listenerContext;
+    final previousOwner = _ownerId;
+    _listenerContext = context;
+    _ownerId = ownerId;
     try {
       return fn();
     } finally {
-      listenerContext = previousCheck;
+      _listenerContext = previousContext;
+      _ownerId = previousOwner;
     }
   }
 
@@ -513,13 +530,13 @@ abstract interface class LxReactive<T> implements LxReadable<T> {
   /// and any associated streams emit the latest value.
   void refresh();
 
-  /// Permanently closes the reactive object and releases all internal resources.
+  /// Permanently disposes the reactive object and releases all internal resources.
   ///
-  /// Closing immediately stops further notifications and async admission,
+  /// Disposing immediately stops further notifications and async admission,
   /// drains pending async work and subscriptions, and aggregates cleanup
   /// failures into [LxCleanupException].
   ///
-  /// Post-close behavior by type:
+  /// Post-dispose behavior by type:
   /// - [LxVar]: writes (`value =`, `mutate`, `updateValue`, `refresh`) silently
   ///   no-op while reading `value` returns the last stored value; `bind` throws
   ///   [StateError].
@@ -529,7 +546,7 @@ abstract interface class LxReactive<T> implements LxReadable<T> {
   ///   [StateError] on access or listen.
   /// - [LxStream], [LxFuture]: `restart`/`restartDeferred` and `valueStream`
   ///   throw [StateError].
-  Future<void> close();
+  Future<void> dispose();
 
   /// An optional descriptive name for debugging and profiling.
   String? get name;
@@ -932,17 +949,16 @@ class LevitReactiveNotifier {
   }
 
   /// Disposes the raw notifier synchronously.
+  /// Clears all listeners and marks this notifier as disposed.
   ///
-  /// Clears all listeners and marks the notifier as disposed.
-  ///
-  /// **Warning:** Do **not** call `dispose()` directly on [LxBase] or
-  /// [LxReactive] instances ([LxVar], [LxComputed], [LxAsyncComputed],
-  /// [LxStream], [LxFuture], [LxWorker], [LxList], [LxMap], [LxSet]). Calling
-  /// `dispose()` bypasses stream controller closure, upstream subscription
-  /// cancellation, async work draining, [LxBase.onCancel], and
-  /// [LevitReactiveMiddleware.onDispose]. Always call `await reactive.close()`
-  /// instead.
-  void dispose() {
+  /// [LxBase] and [LxReactive] subclasses override this method to run full
+  /// asynchronous teardown (stream closure, binding cancellation, async drain,
+  /// and [LevitReactiveMiddleware.onDispose]).
+  FutureOr<void> dispose() {
+    _disposeNotifier();
+  }
+
+  void _disposeNotifier() {
     _disposed = true;
     // A computed value has to run again without this input.
     if (this is! _EntryChannel) {
@@ -1200,6 +1216,11 @@ abstract class LxBase<T> extends LevitReactiveNotifier
       return;
     }
 
+    // Keep the restore and setter closures off the ordinary write path.
+    _setWithMiddleware(val, notifyListeners);
+  }
+
+  void _setWithMiddleware(T val, bool notifyListeners) {
     // Slow path builds change payload for middleware and time-travel hooks.
     if (_isEqual(_value, val)) return;
 
@@ -1273,13 +1294,13 @@ abstract class LxBase<T> extends LevitReactiveNotifier
     return _controller?.hasListener ?? false;
   }
 
-  /// Hook for subclasses to clean up binding resources during [close].
+  /// Hook for subclasses to clean up binding resources during [dispose].
   /// Overridden by [LxVar] and precise collections.
   FutureOr<void> _cleanupBinding() {}
 
   Future<void>? _closeFuture;
 
-  /// Closes synchronously when possible, returning `null` if finished or a
+  /// Disposes synchronously when possible, returning `null` if finished or a
   /// [Future] when asynchronous cleanup is required.
   FutureOr<void> _closeSyncOrAsync() {
     if (_closeFuture != null) return _closeFuture!;
@@ -1287,7 +1308,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
         onCancel == null &&
         (LevitReactiveMiddleware.bypassMiddleware ||
             !LevitReactiveMiddleware._hasDisposeMiddlewares)) {
-      super.dispose();
+      super._disposeNotifier();
       AsyncError? bindingFailure;
       FutureOr<void> binding;
       try {
@@ -1325,7 +1346,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
   /// Middleware failures cannot skip cleanup; all failures are reported together
   /// after every cleanup attempt finishes.
   @override
-  Future<void> close() {
+  Future<void> dispose() {
     final result = _closeSyncOrAsync();
     if (result is Future<void>) return result;
     return _closeFuture!;
@@ -1359,7 +1380,7 @@ abstract class LxBase<T> extends LevitReactiveNotifier
       if (released) return;
       released = true;
       // Stop synchronous observers before awaiting stream cancellation.
-      super.dispose();
+      super._disposeNotifier();
       attempt(_cleanupBinding);
       attempt(() => _controller?.close());
       attempt(_checkActive);
@@ -1520,7 +1541,7 @@ extension LxReadableSelection<T> on LxReadable<T> {
   /// are not re-tracked dynamically.
   ///
   /// The caller owns the returned [LxComputed] and must `own(...)` or call
-  /// [LxReactive.close] when no longer needed.
+  /// [LxReactive.dispose] when no longer needed.
   LxComputed<R> select<R>(R Function(T value) selector) =>
       LxComputed(() => selector(value), staticDeps: true, eager: true);
 }

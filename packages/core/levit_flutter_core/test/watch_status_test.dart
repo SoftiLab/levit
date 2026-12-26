@@ -14,7 +14,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: LStatusBuilder<String>(
+          home: LWatch.status<String>(
             rx,
             onSuccess: (data) => Text('Data: $data'),
           ),
@@ -29,7 +29,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: LStatusBuilder<String>(
+          home: LWatch.status<String>(
             rx,
             onSuccess: (data) => Text('Data: $data'),
             onWaiting: (status) => const Text('Loading...'),
@@ -50,7 +50,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: LStatusBuilder<String>(
+          home: LWatch.status<String>(
             rx,
             onSuccess: (data) => Text('Data: $data'),
             onError: (status) => Text('Error: ${status.error}'),
@@ -66,7 +66,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: LStatusBuilder<String>(
+          home: LWatch.status<String>(
             rx,
             onSuccess: (data) => Text('Data: $data'),
             onWaiting: (status) => const Text('Waiting...'),
@@ -83,7 +83,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: LStatusBuilder<String>(
+          home: LWatch.status<String>(
             rx1,
             onSuccess: (data) => Text('Data: $data'),
           ),
@@ -94,7 +94,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: LStatusBuilder<String>(
+          home: LWatch.status<String>(
             rx2,
             onSuccess: (data) => Text('Data: $data'),
           ),
@@ -109,7 +109,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: LStatusBuilder<String>(
+          home: LWatch.status<String>(
             rx,
             onSuccess: (data) => Text('Data: $data'),
           ),

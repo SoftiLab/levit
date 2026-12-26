@@ -15,11 +15,123 @@ class _Resource extends LevitScopeDisposable {
 }
 
 void main() {
+  for (final route in [false, true]) {
+    testWidgets(
+        'a returned setup future delays the ${route ? 'route' : 'widget'} child',
+        (tester) async {
+      final gate = Completer<void>();
+      final child = Container();
+      Future<void> setup(LevitScope scope) => gate.future;
+      await tester.pumpWidget(route
+          ? LRouteScope(configure: setup, child: child)
+          : LScope(configure: setup, child: child));
+      final mounted = find.byWidget(child).evaluate().isNotEmpty;
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(mounted, isFalse);
+      expect(find.byWidget(child), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('replacement waits for the pending initializer by default',
+      (tester) async {
+    final controller = LScopeController();
+    final gate = Completer<void>();
+    final parent = LevitScope.root('test');
+    final opened = <String>[];
+    controller.replace(
+        parent: parent, name: 'one', initialize: (_) => gate.future);
+    final settled = controller.replace(
+        parent: parent,
+        name: 'two',
+        initialize: (scope) {
+          opened.add(scope.name);
+        });
+    await tester.pump(const Duration(minutes: 1));
+    expect(opened, isEmpty);
+    gate.complete();
+    await tester.pump();
+    await settled;
+    expect(opened, ['two']);
+    await controller.dispose();
+    await parent.dispose();
+  });
+
+  testWidgets('initialization and cleanup share the same replacement deadline',
+      (tester) async {
+    final gate = Completer<void>();
+    final release = Completer<void>();
+    final controller =
+        LScopeController(replacementTimeout: const Duration(seconds: 5));
+    final parent = LevitScope.root('test');
+    controller.replace(
+        parent: parent,
+        name: 'one',
+        initialize: (scope) {
+          scope.put(() => _Resource(release.future));
+          return gate.future;
+        });
+    controller.replace(parent: parent, name: 'two', initialize: (_) {});
+    await tester.pump(const Duration(seconds: 4));
+    gate.complete();
+    await tester.pump();
+    expect(controller.isReady, isFalse);
+    await tester.pump(const Duration(seconds: 1));
+    final current = controller.scope?.name;
+    final error = tester.takeException();
+    release.complete();
+    await tester.pump();
+    await controller.dispose();
+    await parent.dispose();
+    expect(current, 'two');
+    expect(error, isA<TimeoutException>());
+  });
+
+  for (final route in [false, true]) {
+    testWidgets(
+        'switching ${route ? 'route' : 'widget'} scope modes waits for the new dependencies',
+        (tester) async {
+      final gate = Completer<void>();
+      final seen = <int>[];
+      Widget child() => Builder(builder: (context) {
+            seen.add(context.levit.find<int>());
+            return const SizedBox();
+          });
+      void sync(LevitScope scope) {
+        scope.put<int>(() => 1);
+      }
+
+      Future<void> configure(LevitScope scope) async {
+        await gate.future;
+        scope.put<int>(() => 2);
+      }
+
+      Widget synchronous() => route
+          ? LRouteScope(configure: sync, child: child())
+          : LScope(configure: sync, child: child());
+      await tester.pumpWidget(synchronous());
+      expect(seen, [1]);
+      await tester.pumpWidget(route
+          ? LRouteScope.async(configure: configure, child: child())
+          : LScope.async(configure: configure, child: child()));
+      await tester.pump();
+      expect(seen, [1]);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(seen, [1, 2]);
+      await tester.pumpWidget(synchronous());
+      await tester.pumpAndSettle();
+      expect(seen, [1, 2, 1]);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('scope replacement drains old cleanup and coalesces rapid args', (
     tester,
   ) async {
     final release = Completer<void>();
-    final lifecycle = LevitScopeLifecycleController();
+    final lifecycle = LScopeController();
     final initialized = <int>[];
     Widget build(int id) => LScope(
           lifecycle: lifecycle,
@@ -43,16 +155,16 @@ void main() {
     expect(initialized, [1, 3]);
     expect(find.text('ready 3'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
-    await lifecycle.close();
+    await lifecycle.dispose();
   });
 
   testWidgets('obsolete initialization failure cannot close the replacement', (
     tester,
   ) async {
     final initialize = Completer<void>();
-    final lifecycle = LevitScopeLifecycleController();
+    final lifecycle = LScopeController();
     final scopes = <LevitScope>[];
-    Widget build(int id) => LAsyncScope(
+    Widget build(int id) => LScope.async(
           lifecycle: lifecycle,
           args: [id],
           configure: (scope) async {
@@ -70,16 +182,16 @@ void main() {
     expect(scopes.last.isClosing, isFalse);
     expect(find.text('ready'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
-    await lifecycle.close();
+    await lifecycle.dispose();
   });
 
   testWidgets('unmount completion includes pending initialization', (
     tester,
   ) async {
     final initialize = Completer<void>();
-    final lifecycle = LevitScopeLifecycleController();
+    final lifecycle = LScopeController();
     await tester.pumpWidget(
-      LAsyncScope(
+      LScope.async(
         lifecycle: lifecycle,
         configure: (_) => initialize.future,
         child: const SizedBox(),
@@ -87,7 +199,7 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox());
     var closed = false;
-    final cleanup = lifecycle.close().then((_) => closed = true);
+    final cleanup = lifecycle.dispose().then((_) => closed = true);
     await tester.pump();
     expect(closed, isFalse);
     initialize.complete();
@@ -119,7 +231,8 @@ void main() {
   testWidgets('a predecessor that never closes delays replacement only briefly',
       (tester) async {
     final release = Completer<void>();
-    final lifecycle = LevitScopeLifecycleController();
+    final lifecycle =
+        LScopeController(replacementTimeout: const Duration(seconds: 5));
     Widget build(int id) => LScope(
           lifecycle: lifecycle,
           args: [id],
@@ -145,14 +258,17 @@ void main() {
     expect(tester.takeException(), isA<LevitDisposalException>());
     expect(lifecycle.isReady, isTrue);
     await tester.pumpWidget(const SizedBox());
-    await lifecycle.close();
+    await lifecycle.dispose();
   });
 
   testWidgets('an initializer that never finishes delays replacement briefly', (
     tester,
   ) async {
     final hang = Completer<void>();
-    Widget build(int id) => LAsyncScope(
+    final lifecycle =
+        LScopeController(replacementTimeout: const Duration(seconds: 5));
+    Widget build(int id) => LScope.async(
+          lifecycle: lifecycle,
           args: [id],
           configure: (_) => id == 1 ? hang.future : null,
           child: Text('ready $id', textDirection: TextDirection.ltr),
@@ -174,7 +290,7 @@ void main() {
     tester,
   ) async {
     final release = Completer<void>();
-    final lifecycle = LevitScopeLifecycleController();
+    final lifecycle = LScopeController();
     Widget build(int id) => LScope(
           lifecycle: lifecycle,
           args: [id],
@@ -185,7 +301,7 @@ void main() {
     await tester.pumpWidget(build(2));
     await tester.pumpWidget(const SizedBox());
     var closed = false;
-    final cleanup = lifecycle.close().then((_) => closed = true);
+    final cleanup = lifecycle.dispose().then((_) => closed = true);
     await tester.pump(const Duration(minutes: 1));
     expect(closed, isFalse);
     release.complete();
@@ -194,9 +310,9 @@ void main() {
     expect(closed, isTrue);
   });
 
-  testWidgets('a replacement can wait without a limit', (tester) async {
+  testWidgets('replacement waits for cleanup by default', (tester) async {
     final release = Completer<void>();
-    final lifecycle = LevitScopeLifecycleController(replacementTimeout: null);
+    final lifecycle = LScopeController();
     Widget build(int id) => LScope(
           lifecycle: lifecycle,
           args: [id],
@@ -211,10 +327,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('ready 2'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
-    await lifecycle.close();
+    await lifecycle.dispose();
     expect(
-      () => LevitScopeLifecycleController(
-          replacementTimeout: const Duration(seconds: -1)),
+      () => LScopeController(replacementTimeout: const Duration(seconds: -1)),
       throwsArgumentError,
     );
   });
@@ -222,7 +337,7 @@ void main() {
   testWidgets('retry reopens a scope whose initialization was reported', (
     tester,
   ) async {
-    final lifecycle = LevitScopeLifecycleController();
+    final lifecycle = LScopeController();
     var fail = true;
     await tester.pumpWidget(
       LScope(
@@ -242,6 +357,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('ready'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
-    await lifecycle.close();
+    await lifecycle.dispose();
   });
 }

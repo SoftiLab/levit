@@ -47,17 +47,18 @@ class Lx {
     _LevitReactiveCore.captureStackTrace = value;
   }
 
-  static bool _enableWatchMonitoring = false;
+  static bool _enableWorkerStats = false;
 
-  /// Global flag to enable or disable performance monitoring for all [LxWorker] instances.
-  ///
-  /// When `true`, watchers track execution counts and durations.
-  static bool get enableWatchMonitoring => _enableWatchMonitoring;
-
-  /// Sets whether performance monitoring is enabled globally for [LxWorker]
+  /// Global flag to enable or disable performance statistics for all [LxWorker]
   /// instances.
-  static set enableWatchMonitoring(bool value) {
-    _enableWatchMonitoring = value;
+  ///
+  /// When `true`, workers track execution counts and durations.
+  static bool get enableWorkerStats => _enableWorkerStats;
+
+  /// Sets whether performance statistics are collected globally for [LxWorker]
+  /// instances.
+  static set enableWorkerStats(bool value) {
+    _enableWorkerStats = value;
   }
 
   /// Registers a new [LevitReactiveMiddleware] to intercept or observe state changes.
@@ -326,24 +327,24 @@ abstract final class LxSpi {
   /// changes triggered synchronously inside [fn]. The previous context is
   /// restored when [fn] completes or throws.
   static T runWithContext<T>(LxListenerContext context, T Function() fn) {
-    return _LevitReactiveCore.runWithContext(context, fn);
+    return _LevitReactiveCore.runWithContext(fn, context: context);
   }
 
   /// Returns the current active listener context, if any.
   static LxListenerContext? get listenerContext =>
       _LevitReactiveCore.listenerContext;
 
-  /// Executes [fn] while associating any created reactive variables with [ownerId].
+  /// Associates reactive allocations with [ownerId] during the synchronous
+  /// part of [fn]. Reads of [listenerContext] share one context for this call.
+  /// Restores the previous context when [fn] throws or returns, including
+  /// when it returns a future.
   static T runWithOwner<T>(String ownerId, T Function() fn) {
     // A producer factory can resolve another owner. Let the nested owner
     // capture its own allocations before its construction completes.
     final outerConstruction = _construction;
     _construction = null;
     try {
-      return _LevitReactiveCore.runWithContext(
-        LxListenerContext(type: 'Owner', id: 0, data: {'ownerId': ownerId}),
-        fn,
-      );
+      return _LevitReactiveCore.runWithContext(fn, ownerId: ownerId);
     } finally {
       _construction = outerConstruction;
     }
@@ -372,13 +373,13 @@ abstract final class LxSpi {
     notifier._graphDepth = value;
   }
 
-  /// Closes [reactive] synchronously when no stream, binding, or dispose
+  /// Disposes [reactive] synchronously when no stream, binding, or dispose
   /// middleware requires asynchronous teardown; otherwise returns its [Future].
   static FutureOr<void> closeSyncOrAsync(LxReactive reactive) {
     if (reactive is LxBase && reactive is! _LxAsyncLifecycle) {
       return reactive._closeSyncOrAsync();
     }
-    return reactive.close();
+    return reactive.dispose();
   }
 
   /// Whether [variable] has no pending binding cancellations or failures.

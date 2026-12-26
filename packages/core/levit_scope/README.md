@@ -15,7 +15,7 @@ Building an application? Start with [`levit`](https://pub.dev/packages/levit) (p
 
 ```yaml
 dependencies:
-  levit_scope: ^0.4.0
+  levit_scope: ^0.5.0
 ```
 
 ```dart
@@ -56,7 +56,7 @@ Use an explicit `LevitScope` reference directly, or `Ls.currentScope` / `Ls.find
 
 ## Aliases, Factories & Failed Setup
 
-### Non-owning singleton aliases (`bindExisting`)
+### Non-owning singleton aliases (`alias`)
 
 ```dart
 abstract interface class Reader {}
@@ -64,22 +64,22 @@ abstract interface class Writer {}
 final class Repository implements Reader, Writer {}
 
 scope.put(Repository.new);
-scope.bindExisting<Reader, Repository>();
-scope.bindExisting<Writer, Repository>();
+scope.alias<Reader, Repository>();
+scope.alias<Writer, Repository>();
 
 assert(identical(scope.find<Reader>(), scope.find<Writer>()));
 ```
 
 Deleting an alias leaves the canonical singleton alive; deleting the canonical registration removes its aliases (notifying alias observers) and disposes the instance once.
 
-### Scoped factory ownership (`isFactory: true`)
+### Scoped factory ownership (`putFactory` / `putFactoryAsync`)
 
 Disposable factory results belong to the registering scope (even when resolved through a child) and close in reverse creation order on removal or disposal. Call `await scope.releaseFactoryInstance(instance)` to release one early. Pass `permanent: true` only when a registration should survive a non-forced `reset()`.
 
 ### Setup failure recovery
 
 - **Singletons:** If `onInit` or `didAttachToScope` throws, a lazy registration evicts its cached value and keeps its builder and aliases for retry; a failed `put` removes the binding and its aliases before notifying deletion observers.
-- **Factories:** If a synchronous hook throws, the lookup rethrows the original error while the registering scope cancels, drains, and closes the aborted instance. The factory stays ready for subsequent calls; await `scope.waitForInitialization()` from outside rollback callbacks to wait for cleanup, or await removal to observe cleanup errors.
+- **Factories:** If a synchronous hook throws, the lookup rethrows the original error while the registering scope cancels, drains, and closes the aborted instance. This also applies to resolution middleware failures on both lookup paths. Only newly admitted results are rolled back. The factory stays ready for subsequent calls; await `scope.waitForInitialization()` from outside rollback callbacks to wait for cleanup, or await removal to observe cleanup errors.
 
 ---
 

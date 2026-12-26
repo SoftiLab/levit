@@ -100,14 +100,14 @@ void main() {
     expect(closed, 1);
   });
 
-  testWidgets('LAsyncScope disposes scope on dependencyFactory error', (
+  testWidgets('LScope.async disposes scope on dependencyFactory error', (
     tester,
   ) async {
     int closed = 0;
 
     await tester.pumpWidget(
       MaterialApp(
-        home: LAsyncScope(
+        home: LScope.async(
           configure: (scope) async {
             scope.put(() => _TestController('x', onClosed: () => closed++));
             await Future<void>.delayed(Duration.zero);
@@ -127,11 +127,11 @@ void main() {
   });
 
   testWidgets(
-    'LAsyncScope + LView autoWatch:false bridges scope for Levit.find',
+    'LScope.async + LView autoWatch:false bridges scope for Levit.find',
     (tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: LAsyncScope(
+          home: LScope.async(
             configure: (scope) async {
               scope.put(() => _TestController('local'));
             },
@@ -152,7 +152,7 @@ void main() {
     },
   );
 
-  testWidgets('LAsyncScope rebinds to new parent scope on re-parent', (
+  testWidgets('LScope.async rebinds to new parent scope on re-parent', (
     tester,
   ) async {
     Widget buildStage(String label) {
@@ -161,7 +161,7 @@ void main() {
           name: 'parent_$label',
           configure: (scope) =>
               scope.put<_TestController>(() => _TestController(label)),
-          child: LAsyncScope(
+          child: LScope.async(
             configure: (_) async {},
             child: Builder(
               builder: (context) {
@@ -219,12 +219,12 @@ void main() {
   });
 
   testWidgets(
-    'LAsyncScope rebinds when keyed child scope moves across parents',
+    'LScope.async rebinds when keyed child scope moves across parents',
     (tester) async {
       final childKey = GlobalKey();
 
       Widget buildChild(Key key) {
-        return LAsyncScope(
+        return LScope.async(
           key: key,
           configure: (_) async {},
           child: Builder(

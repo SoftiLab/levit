@@ -20,7 +20,7 @@ changing APIs.
 | Computed state, collections, workers, and Flutter bindings | [Reactive state](references/reactive_state.md) |
 | Conflicts, retries, isolates, async maps, and loops | [Tasks and loops](references/tasks_and_loops.md) |
 | Reproduce a bug, verify cleanup, or resolve a `levit_lints` warning | [Tests and lints](references/testing_and_lints.md) |
-| Upgrade across Levit `0.1`–`0.4` releases | See `docs/using/UPGRADING.md` (legacy pre-0.1: [0.1 migration](references/migration_0.1.0.md)) |
+| Upgrade across Levit `0.1`–`0.5` releases | See `docs/using/UPGRADING.md` (legacy pre-0.1: [0.1 migration](references/migration_0.1.0.md)) |
 
 For live runtime investigations, use the tools the connected server advertises,
 pin `sessionId`, and distinguish retained observations from live state. Without
@@ -33,7 +33,7 @@ instructions.
 - **Imports:** Start with `package:levit_flutter/levit_flutter.dart` or
   `package:levit/levit.dart`. Add the same kit's `utilities.dart` (async maps,
   loops, timers), `tasks.dart` (engines, groups, isolates, telemetry), and
-  `levit_testing.dart` (`LevitTestScope`) only when needed.
+  `testing.dart` (`LevitTestScope`) only when needed.
 - **Scoped DI:** Always register via builders inside block-bodied `configure`
   callbacks (`configure: (scope) { scope.put(MyController.new); }`). Resolve
   with `context.levit.find<T>()` in Flutter widgets — never bare `Levit.find`.
@@ -60,10 +60,10 @@ instructions.
 | Need | Use |
 | :-- | :-- |
 | One screen owns a controller + view | `LScopedView.put(MyController.new, ...)` |
-| Subtree shares multiple dependencies | `LScope` (or `LAsyncScope` for async setup) |
-| View consumes an existing scoped dependency | `LView` or `LAsyncView` |
-| Lifetime & visibility tied to a route | `LRouteScope` or `LAsyncRouteScope` |
-| Ephemeral UI state for one widget | `LStateBuilder` (inline) or `LevitStateMixin` (ordinary `State`) |
+| Subtree shares multiple dependencies | `LScope` (or `LScope.async` for async setup) |
+| View consumes an existing scoped dependency | `LView` or `LView.async` |
+| Lifetime & visibility tied to a route | `LRouteScope` or `LRouteScope.async` |
+| Ephemeral UI state for one widget | `LLocalState` (inline) or `LevitStateMixin` (ordinary `State`) |
 | Dialog / bottom sheet inheriting caller's scope | `showLevitDialog` / `showLevitModalBottomSheet` (or `LScope.capture`) |
 | Lightweight shared/overridable state recipe | `LevitStore` / `LevitAsyncStore` + `context.levit.findStore` |
 | Pure Dart short-lived scope / unit test | `await Levit.runInScope(() async { ... })` or `LevitTestScope` |
@@ -72,9 +72,9 @@ instructions.
 | Derived synchronous / async state | `lxComputed(() => ...)` / `lxAsyncComputed(() async => ...)` |
 | Single entry without whole-collection rebuilds | `map.entry(key)` / `list.entry(index)` / `set.contains(id)` |
 | Reconnectable live stream | `lxStream(() => ..., completionPolicy: LxStreamCompletionPolicy.retain)` + `restartDeferred` |
-| Keyed task-backed async loading | `lxAsyncMap<K, T>(...)` + `LStatusBuilder(queries.entry(k), ...)` |
+| Keyed task-backed async loading | `lxAsyncMap<K, T>(...)` + `LWatch.status(queries.entry(k), ...)` |
 | Side effects reacting to state changes | `LxWorker(source, (value) async { ... })` in `onInit()` |
-| Controller task orchestration / retries / isolates | `LevitTasksMixin` / `LevitReactiveTasksMixin` |
+| Controller task orchestration / retries / isolates | `LevitTasksMixin` |
 
 ## Canonical Flutter Feature
 

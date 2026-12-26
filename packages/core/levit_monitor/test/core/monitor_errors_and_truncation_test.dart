@@ -187,7 +187,39 @@ void main() {
               .map((event) => '${event['newValue']}'),
           ['1']);
       await middleware.close();
-      await rx.close();
+      await rx.dispose();
+    });
+
+    test('a failed write filter omits only that change from the batch',
+        () async {
+      final transport = MockTransport();
+      final private = 'initial'.lx;
+      final other = 'before'.lx;
+      final monitor = LevitMonitorMiddleware(transport: transport)..enable();
+      addTearDown(() async {
+        LevitMonitor.setFilter(null);
+        await monitor.close().catchError((Object _) {});
+        await private.dispose();
+        await other.dispose();
+      });
+      LevitMonitor.setFilter((event) {
+        if (event is LevitReactiveChangeEvent &&
+            identical(event.reactive, private)) {
+          throw StateError('filter');
+        }
+        return true;
+      });
+      Levit.batch(() {
+        private.value = 'sensitive-marker';
+        other.value = 'after';
+      });
+      await expectLater(monitor.flush(), throwsA(isA<LevitMonitorException>()));
+      final sent = transport.sentEvents.map((event) => event.toJson()).toList();
+      expect(sent.toString(), isNot(contains('sensitive-marker')));
+      final batch = sent.singleWhere((event) => event['type'] == 'batch');
+      expect(batch['count'], 1);
+      expect((batch['entries'] as List).single['newValue'], 'after');
+      expect(private(), 'sensitive-marker');
     });
 
     test('a throwing filter holds events back without breaking the app',
@@ -208,7 +240,7 @@ void main() {
       );
       expect(transport.sentEvents, isEmpty);
       await middleware.close().catchError((Object _) {});
-      await rx.close();
+      await rx.dispose();
     });
 
     test(
@@ -226,7 +258,7 @@ void main() {
           middleware.close(),
           throwsA(isA<LevitMonitorException>()),
         );
-        await rx.close();
+        await rx.dispose();
       },
     );
   });
@@ -252,7 +284,7 @@ void main() {
         monitor.updateTransport(transport: Sink()),
         throwsStateError,
       );
-      await value.close();
+      await value.dispose();
       expect(LevitMonitor.snapshot, isNull);
       expect(LevitMonitor.history, isEmpty);
       expect(LevitMonitor.droppedEvents, 0);
@@ -281,7 +313,7 @@ void main() {
           LevitMonitorException([AsyncError(failure, null)]).toString(),
           contains('1 recorded failures'),
         );
-        await value.close();
+        await value.dispose();
       },
     );
 
@@ -512,8 +544,8 @@ void main() {
         expect(evaluated, before);
         expect(lines.single, contains('INIT: lazy'));
         await transport.close();
-        await lazy.close();
-        await src.close();
+        await lazy.dispose();
+        await src.dispose();
       },
     );
 
@@ -551,7 +583,7 @@ void main() {
           await Future<void>.delayed(Duration.zero);
         }
         await middleware.close();
-        await reactive.close();
+        await reactive.dispose();
       },
     );
 

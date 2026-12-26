@@ -159,7 +159,7 @@ void main() {
         v.bind(controller.stream);
 
         // Create a computed that relies on v. This naturally invokes stream listeners locally.
-        final comp = (() => v.value * 2).lx;
+        final comp = LxComputed(() => v.value * 2);
 
         final compEvents = <int>[];
         final compSub = comp.stream.listen(compEvents.add);
@@ -185,7 +185,7 @@ void main() {
         () async {
       var listenCount = 0;
       final value = LxVar<int>(0, onListen: () => listenCount++);
-      await value.close();
+      await value.dispose();
 
       var done = false;
       final sub = value.stream.listen((_) {}, onDone: () => done = true);
@@ -200,7 +200,7 @@ void main() {
         'asReadable.wait on closed LxAsyncComputed fails promptly with StateError',
         () async {
       final computed = LxComputed.async(() async => 1);
-      await computed.close();
+      await computed.dispose();
 
       await expectLater(
         computed.asReadable.wait.timeout(const Duration(seconds: 1)),
@@ -236,11 +236,11 @@ void main() {
         expect(await folded.wait, 7);
         for (final output in outputs.reversed) {
           expect(output.isSensitive, sensitive);
-          await output.close();
+          await output.dispose();
         }
-        await computed.close();
-        await value.close();
-        await source.close();
+        await computed.dispose();
+        await value.dispose();
+        await source.dispose();
       });
     }
   });

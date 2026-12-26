@@ -15,7 +15,7 @@ Building a Flutter app? Start with [`levit_flutter`](https://pub.dev/packages/le
 
 ```yaml
 dependencies:
-  levit_flutter_core: ^0.4.0
+  levit_flutter_core: ^0.5.0
 ```
 
 ```dart
@@ -61,22 +61,22 @@ Register shared dependencies in `LScope.configure` using a block body (`configur
 | API | Use when |
 | :-- | :-- |
 | `LWatch` | Rebuild a focused subtree whenever any reactive read during `build` changes (skips rebuilds when read `LxComputed` results stay equal). |
-| `LBuilder` | Observe one explicit `LxReadable<T>` directly. |
-| `LSelectorBuilder` | Derive and observe a small local projection for one subtree. |
-| `LStatusBuilder` | Render `LxStatus<T>` (`onIdle`, `onWaiting`, `onError`, `onSuccess`) with retained `status.hasLastValue` support. |
-| `LStateBuilder` | Own ephemeral UI state for one subtree inline without a scope or controller. |
+| `LWatch.value` | Observe one explicit `LxReadable<T>` directly. |
+| `LWatch.select` | Derive and observe a small local projection for one subtree. |
+| `LWatch.status` | Render `LxStatus<T>` (`onIdle`, `onWaiting`, `onError`, `onSuccess`) with retained `status.hasLastValue` support. |
+| `LLocalState` | Own ephemeral UI state for one subtree inline without a scope or controller. |
 | `LevitStateMixin` | Add `own(...)` and `lx*` ownership to an ordinary `StatefulWidget` (`State` keeps vsync, keep-alive, restoration, and lifecycle hooks). |
-| `LView` / `LAsyncView` | Consume an already-registered sync or async dependency from the nearest scope. |
+| `LView` / `LView.async` | Consume an already-registered sync or async dependency from the nearest scope. |
 | `LScopedView` | Create a child scope, register one primary dependency (`.put`, `.store`, or `onConfigureScope`), and render it. |
-| `LScope` / `LAsyncScope` | Own a sync or async dependency scope for a subtree. |
-| `LRouteScope` / `LAsyncRouteScope` | Bind scope lifetime to a `ModalRoute` and observe reactive `LRouteVisibility`. |
+| `LScope` / `LScope.async` | Own a sync or async dependency scope for a subtree. |
+| `LRouteScope` / `LRouteScope.async` | Bind scope lifetime to a `ModalRoute` and observe reactive `LRouteVisibility`. |
 
 ---
 
 ## Reactive Tracking, Routes & Overlays
 
-- **Identity-based tracking:** `LWatch`, `LBuilder`, and `LStatusBuilder` track sources by object identity (names and owner IDs are diagnostic only). Keep stream wrappers on their owner (`late final count = lxStream(() => repo.counts);`) instead of allocating new wrappers in getters.
-- **Route scopes (`LRouteScope` / `LAsyncRouteScope`):** Reset the local scope when the bound `ModalRoute` changes and expose a stable reactive `LRouteVisibility` signal via `LRouteScope.visibilityOf(context)`.
+- **Identity-based tracking:** `LWatch`, `LWatch.value`, and `LWatch.status` track sources by object identity (names and owner IDs are diagnostic only). Keep stream wrappers on their owner (`late final count = lxStream(() => repo.counts);`) instead of allocating new wrappers in getters.
+- **Route scopes (`LRouteScope` / `LRouteScope.async`):** Reset the local scope when the bound `ModalRoute` changes and expose a stable reactive `LRouteVisibility` signal via `LRouteScope.visibilityOf(context)`.
 - **Overlay capture (`LScope.capture`):** Re-provide the nearest scope into dialogs or bottom sheets mounted above the caller's subtree (in `levit_flutter`, prefer `showLevitDialog` and `showLevitModalBottomSheet`):
 
 ```dart
@@ -93,10 +93,10 @@ showDialog<void>(
 
 ## Serialized Scope Replacement
 
-Attach a stable `LevitScopeLifecycleController` to `LScope` or `LAsyncScope` to observe setup state, retry failed setup (`retry()`), and await terminal cleanup (`close()`):
+Attach a stable `LScopeController` to `LScope` or `LScope.async` to observe setup state, retry failed setup (`retry()`), and await terminal cleanup (`dispose()`):
 
 ```dart
-LAsyncScope(
+LScope.async(
   lifecycle: lifecycle,
   args: [sessionId],
   configure: (scope) async {
@@ -111,9 +111,9 @@ LAsyncScope(
 );
 ```
 
-- Rapid `args` changes coalesce to the latest generation while the previous scope drains.
-- If a previous scope fails to close or exceeds `replacementTimeout` (5 seconds by default; pass `null` to wait without a limit), the issue is reported to `FlutterError.reportError` and the new scope still opens.
-- `configure` and `LAsyncView` resolver errors render `error:` (defaulting to a user-safe message without raw exception text) and report to `FlutterError.reportError`.
+- Switching between synchronous and asynchronous configuration replaces the scope. Rapid `args` changes coalesce to the latest generation while the previous scope drains.
+- Replacement waits for initialization and cleanup by default. A finite `LScopeController(replacementTimeout: ...)` allows overlap after that combined limit. Timeouts and cleanup failures reach `FlutterError.reportError`. For exclusive resources, also set `scope.drainTimeout = null` so teardown waits for each step.
+- A future returned by `configure` delays the child until setup finishes. Both synchronous and asynchronous `configure` and `LView.async` resolver errors render `error:` (defaulting to a user-safe message without raw exception text) and report to `FlutterError.reportError`.
 
 ---
 
@@ -123,7 +123,7 @@ LAsyncScope(
 
 ```dart
 // Inline: local reactives close automatically on unmount.
-LStateBuilder(
+LLocalState(
   create: () => (hovered: false.lx, taps: 0.lx),
   builder: (context, s) => MouseRegion(
     onEnter: (_) => s.hovered.value = true,

@@ -80,7 +80,7 @@ void main() {
       app.lazyPut(_AppController.new);
       late _AppController shared;
       final owner = page.put(() {
-        final queries = LevitAsyncMap<String, int>((key, _) async {
+        final queries = LxAsyncMap<String, int>((key, _) async {
           shared = page.find<_AppController>();
           return 3;
         });
@@ -99,9 +99,9 @@ void main() {
 
   test('a static computed reconnects to its scalar dependency', () async {
     final source = 0.lx;
-    addTearDown(source.close);
+    addTearDown(source.dispose);
     final derived = LxComputed(() => source.value, staticDeps: true);
-    addTearDown(derived.close);
+    addTearDown(derived.dispose);
     void listen() {}
     derived.addListener(listen);
     derived.removeListener(listen);
@@ -116,12 +116,12 @@ void main() {
     'static async tracking survives detachment from its first result',
     () async {
       final source = 0.lx;
-      addTearDown(source.close);
+      addTearDown(source.dispose);
       final derived = LxComputed.async(
         () async => source.value,
         staticDeps: true,
       );
-      addTearDown(derived.close);
+      addTearDown(derived.dispose);
       void detach() {
         if (derived.isSuccess) derived.removeListener(detach);
       }
@@ -140,7 +140,7 @@ void main() {
   for (final policy in LxAsyncConcurrency.values) {
     test('static async dependencies reconnect after idle ($policy)', () async {
       final source = 0.lx;
-      addTearDown(source.close);
+      addTearDown(source.dispose);
       final derived = LxComputed.async(
         () async {
           await Future<void>.value();
@@ -149,7 +149,7 @@ void main() {
         staticDeps: true,
         concurrency: policy,
       );
-      addTearDown(derived.close);
+      addTearDown(derived.dispose);
       void listen() {}
       derived.addListener(listen);
       await derived.drain();

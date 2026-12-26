@@ -68,7 +68,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       for (final s in sources) {
-        s.close();
+        s.dispose();
       }
       for (final n in notifiers) {
         n.dispose();
@@ -132,7 +132,7 @@ void main() {
       expect(baselineBuilds, greaterThanOrEqualTo(frames));
 
       await tester.pumpWidget(const SizedBox.shrink());
-      source.close();
+      source.dispose();
       notifier.dispose();
     });
 
@@ -178,7 +178,7 @@ void main() {
         'Baseline ValueListenableBuilder: $cycles mount/unmount cycles in ${timing.baseline.inMilliseconds}ms',
       );
 
-      source.close();
+      source.dispose();
       notifier.dispose();
     });
   });

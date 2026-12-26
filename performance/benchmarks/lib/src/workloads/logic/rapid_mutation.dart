@@ -73,7 +73,7 @@ class LevitRapidMutation extends BenchmarkImplementation {
 
   @override
   Future<void> teardown() async {
-    await counter.close();
+    await counter.dispose();
   }
 }
 

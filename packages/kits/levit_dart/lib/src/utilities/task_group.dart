@@ -39,7 +39,7 @@ enum LevitTaskCancellationKind {
   deadlineExceeded,
 
   /// A replacement submission superseded this execution under
-  /// [LevitTaskConflictPolicy.restart].
+  /// [LevitTaskPolicy.restart].
   superseded,
 }
 
@@ -151,7 +151,7 @@ final class LevitTaskQueueFullException implements Exception {
 }
 
 /// Completed asynchronously on a task handle when a submission is ignored under
-/// [LevitTaskConflictPolicy.drop].
+/// [LevitTaskPolicy.drop].
 ///
 /// {@category Tasks & Concurrency}
 final class LevitTaskDroppedException implements Exception {
@@ -163,7 +163,7 @@ final class LevitTaskDroppedException implements Exception {
 }
 
 /// Subtype of [LevitTaskCancelledException] thrown when an execution is
-/// replaced under [LevitTaskConflictPolicy.restart].
+/// replaced under [LevitTaskPolicy.restart].
 ///
 /// {@category Tasks & Concurrency}
 final class LevitTaskSupersededException extends LevitTaskCancelledException {
@@ -223,7 +223,7 @@ final class LevitTaskCancelled<T> extends LevitTaskResult<T> {
 }
 
 /// Terminal [LevitTaskResult] indicating a submission was ignored under
-/// [LevitTaskConflictPolicy.drop].
+/// [LevitTaskPolicy.drop].
 ///
 /// {@category Tasks & Concurrency}
 final class LevitTaskDropped<T> extends LevitTaskResult<T> {
@@ -232,7 +232,7 @@ final class LevitTaskDropped<T> extends LevitTaskResult<T> {
 }
 
 /// Terminal [LevitTaskResult] indicating an execution was replaced under
-/// [LevitTaskConflictPolicy.restart].
+/// [LevitTaskPolicy.restart].
 ///
 /// {@category Tasks & Concurrency}
 final class LevitTaskSuperseded<T> extends LevitTaskResult<T> {
@@ -519,11 +519,11 @@ final class LevitTaskGroup
     FutureOr<T> Function(LevitTaskContext) body, {
     String? id,
     LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitTaskConflictPolicy conflictPolicy = LevitTaskConflictPolicy.reject,
+    LevitTaskPolicy conflictPolicy = LevitTaskPolicy.reject,
     LevitRetryPolicy? retryPolicy,
     DateTime? deadline,
     LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
   }) =>
       engine.submit(
         body,
@@ -547,11 +547,11 @@ final class LevitTaskGroup
     FutureOr<T> Function(LevitTaskContext) body, {
     String? id,
     LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitTaskConflictPolicy conflictPolicy = LevitTaskConflictPolicy.reject,
+    LevitTaskPolicy conflictPolicy = LevitTaskPolicy.reject,
     LevitRetryPolicy? retryPolicy,
     DateTime? deadline,
     LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
   }) =>
       submit(
         body,

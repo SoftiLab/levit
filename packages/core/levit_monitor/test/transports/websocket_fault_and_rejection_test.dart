@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:levit_dart_core/levit_dart_core.dart';
 import 'package:levit_monitor/levit_monitor.dart';
 import 'package:levit_monitor/spi.dart';
@@ -38,10 +39,9 @@ class _MockConnectionWithReadyError extends _MockConnection {
   Future<void> get ready => Future.error('Intentional ready error');
 }
 
-Future<HttpServer> _rejectingRelay(int closeCode, List<DateTime> connected) =>
+Future<HttpServer> _rejectingRelay(int closeCode) =>
     HttpServer.bind('127.0.0.1', 0).then((server) {
       server.transform(WebSocketTransformer()).listen((socket) {
-        connected.add(DateTime.now());
         socket.listen((_) => socket.close(closeCode));
       });
       addTearDown(() => server.close(force: true));
@@ -172,7 +172,7 @@ void main() {
         mockConnection.closed = true;
 
         final rx = 0.lx.named('test');
-        addTearDown(rx.close);
+        addTearDown(rx.dispose);
         unawaited(
           transport.send(LevitReactiveInitEvent(sessionId: 's', reactive: rx)),
         );
@@ -187,7 +187,7 @@ void main() {
   group('websocket rejection', () {
     test('a relay that finds a message too large is reported with a remedy',
         () async {
-      final server = await _rejectingRelay(1009, []);
+      final server = await _rejectingRelay(1009);
       final errors = <Object>[];
       final transport = LevitWebSocketTransport.connect(
         'ws://127.0.0.1:${server.port}/ws',
@@ -203,7 +203,7 @@ void main() {
     });
 
     test('an ordinary close by the relay is not an error', () async {
-      final server = await _rejectingRelay(1001, []);
+      final server = await _rejectingRelay(1001);
       final errors = <Object>[];
       final transport = LevitWebSocketTransport.connect(
         'ws://127.0.0.1:${server.port}/ws',
@@ -217,29 +217,56 @@ void main() {
       await transport.close();
     });
 
-    test('retries slow down while a relay accepts sockets but rejects messages',
-        () async {
-      LevitMonitorTransportSpi.webSocketReconnectBaseDelay =
-          const Duration(milliseconds: 40);
-      addTearDown(() {
-        LevitMonitorTransportSpi.webSocketReconnectBaseDelay =
-            const Duration(seconds: 1);
+    test(
+        'retries back off after rejection and reset only after acknowledgement',
+        () {
+      fakeAsync((clock) {
+        final attempts = <Duration>[];
+        late FakeConnection socket;
+        final transport = LevitWebSocketTransport.connect(
+          'ws://localhost',
+          connectionBuilder: (_) {
+            attempts.add(clock.elapsed);
+            socket = FakeConnection()..connected.complete();
+            return socket;
+          },
+        );
+        clock.flushMicrotasks();
+
+        int sendState() {
+          final event = LevitLogEvent(
+              sessionId: 's', level: LevitLogLevel.info, data: 'state');
+          unawaited(transport.send(event));
+          expect(socket.sent, hasLength(1));
+          return event.seq;
+        }
+
+        try {
+          // Each handshake succeeds, but the relay rejects the first two sends.
+          for (final seconds in [1, 2]) {
+            sendState();
+            socket.input.addError(StateError('Message too large (1009)'));
+            clock.elapse(Duration(seconds: seconds));
+          }
+          expect(attempts, [
+            Duration.zero,
+            const Duration(seconds: 1),
+            const Duration(seconds: 3),
+          ]);
+          expect(transport.droppedEvents, 2);
+
+          final seq = sendState();
+          socket.input.add(jsonEncode({'ack': seq}));
+          unawaited(socket.input.close());
+          clock.elapse(const Duration(seconds: 1));
+          expect(attempts, hasLength(4));
+          expect(attempts.last, const Duration(seconds: 4));
+          expect(transport.droppedEvents, 2);
+        } finally {
+          unawaited(transport.close());
+          clock.flushMicrotasks();
+        }
       });
-
-      final connected = <DateTime>[];
-      final server = await _rejectingRelay(1009, connected);
-      final transport =
-          LevitWebSocketTransport.connect('ws://127.0.0.1:${server.port}/ws');
-      final third = transport.onConnect.take(3).asyncMap((_) {
-        return transport.send(LevitLogEvent(
-            sessionId: 's', level: LevitLogLevel.info, data: 'state'));
-      }).drain<void>();
-      await third.timeout(const Duration(seconds: 5));
-
-      final first = connected[1].difference(connected[0]);
-      final second = connected[2].difference(connected[1]);
-      expect(second.inMilliseconds, greaterThan(first.inMilliseconds + 20));
-      await transport.close();
     });
   });
 

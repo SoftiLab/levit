@@ -15,7 +15,7 @@ Building an application? Start with [`levit`](https://pub.dev/packages/levit) (p
 
 ```yaml
 dependencies:
-  levit_dart_core: ^0.4.0
+  levit_dart_core: ^0.5.0
 ```
 
 ```dart
@@ -88,11 +88,11 @@ Future<void> main() async {
 }
 ```
 
-- Compose stores inside builders with `ref.findStore` / `ref.findAsyncStore` and register cleanup callbacks with `ref.onDispose`.
+- Compose stores inside builders with `ref.findStore` / `ref.findStoreAsync` and register cleanup callbacks with `ref.onDispose`.
 - Circular store lookups (sync or async) throw `StateError`. Failed builders roll back partially owned resources and retry cleanly on the next lookup.
 
 ---
 
-## Testing (`levit_testing.dart`)
+## Testing (`testing.dart`)
 
-Import `package:levit_dart_core/levit_testing.dart` (re-exported by `levit` and `levit_flutter`) for `LevitTestScope`: isolated root scope, typed `overrides:`, explicit `track` / `settle`, and awaited `close()` in `addTearDown` so cleanup failures fail the test.
+Import `package:levit_dart_core/testing.dart` (re-exported by `levit` and `levit_flutter`) for `LevitTestScope`: isolated root scope, typed `overrides:`, explicit `track` / `settle`, and awaited `dispose()` in `addTearDown` so cleanup failures fail the test.

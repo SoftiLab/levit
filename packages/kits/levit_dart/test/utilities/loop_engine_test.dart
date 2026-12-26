@@ -65,7 +65,7 @@ class _Service implements LevitLoopService {
   }
 
   @override
-  Future<void> stop() => status.close();
+  Future<void> stop() => status.dispose();
 }
 
 class _TestService implements LevitLoopService {

@@ -9,7 +9,7 @@ Widget _host(Widget child) =>
 
 // Asynchronous cleanup cannot be awaited once the fake clock has stopped.
 void _closeAfterTest(LxReactive source) =>
-    addTearDown(() => unawaited(source.close()));
+    addTearDown(() => unawaited(source.dispose()));
 
 String _label(LxStatus<Object?> status) => switch (status) {
       LxError(:final error) => 'error $error',

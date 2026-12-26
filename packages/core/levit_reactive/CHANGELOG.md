@@ -1,3 +1,19 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Breaking
+
+- Rename `LxReactive.close()` / `LxWorker.close()` to `dispose()`.
+- Remove the deprecated `showWaiting` parameter on `LxComputed.async`,
+  `LxComputed.deferred`, and `LxAsyncComputed` (use `emitWaitingOnRecompute`).
+- Remove `LxFunctionExtension` and `LxAsyncFunctionExtension` (`(() => ...).lx`
+  and `.lxStatic`); use `LxComputed(...)` or `lxComputed(...)`.
+- Remove `LxFuture.from` (pass the future directly to `LxFuture(...)`).
+- Remove the `isLoading` alias on `LxStatus` and `LxStatusReactiveExtensions`
+  (use `isWaiting`).
+- Rename `Lx.enableWatchMonitoring` to `Lx.enableWorkerStats`.
+
 ## 0.4.0
 
 The planned 0.3.1 release was skipped. Its changes are included here. See the

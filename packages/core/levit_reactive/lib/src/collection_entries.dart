@@ -39,7 +39,7 @@ final class _EntryChannel extends LxBase<Object?> {
     collection._removeChannel(this);
     if (_controller == null &&
         !LevitReactiveMiddleware._hasDisposeMiddlewares) {
-      dispose();
+      _disposeNotifier();
     } else {
       collection._retire(this);
     }
@@ -243,7 +243,7 @@ mixin _PreciseCollection<C> on LxVar<C> {
     pending.add(completion.future);
     Future<void> finish() async {
       try {
-        await channel.close();
+        await channel.dispose();
       } catch (error, stack) {
         (_retirementErrors ??= []).add(AsyncError(error, stack));
       } finally {
@@ -621,14 +621,14 @@ mixin _PreciseCollection<C> on LxVar<C> {
     final bindingCleanup = super._cleanupBinding();
     final pending = <Future<void>>[
       if (bindingCleanup is Future<void>) bindingCleanup,
-      if (sole != null) sole.close(),
+      if (sole != null) sole.dispose(),
       if (elements != null)
-        for (final channel in elements.values) channel.close(),
+        for (final channel in elements.values) channel.dispose(),
       if (memberships != null)
-        for (final channel in memberships.values) channel.close(),
-      if (lengthCh != null) lengthCh.close(),
-      if (emptyCh != null) emptyCh.close(),
-      if (keysCh != null) keysCh.close(),
+        for (final channel in memberships.values) channel.dispose(),
+      if (lengthCh != null) lengthCh.dispose(),
+      if (emptyCh != null) emptyCh.dispose(),
+      if (keysCh != null) keysCh.dispose(),
     ];
     await Future.wait([
       ...?_retirements,

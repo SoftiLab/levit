@@ -421,7 +421,7 @@ void main() {
       LevitTaskExecutionSummary summary(String id, {bool active = false}) =>
           LevitTaskExecutionSummary.fromEvent(LevitTaskEvent(
             taskId: id,
-            metadata: const LevitTaskMetadata(blocksUserInteraction: true),
+            metadata: const LevitTaskMeta(blocksUserInteraction: true),
             type: active
                 ? LevitTaskEventType.started
                 : LevitTaskEventType.finished,
@@ -449,7 +449,7 @@ void main() {
         () {
       final tracker = LevitTaskTracker();
       addTearDown(tracker.dispose);
-      void progress(double value, LevitTaskMetadata metadata) {
+      void progress(double value, LevitTaskMeta metadata) {
         tracker.onTaskEvent(LevitTaskEvent(
           taskId: 'upload',
           type: LevitTaskEventType.progress,
@@ -458,14 +458,14 @@ void main() {
         ));
       }
 
-      const blocking = LevitTaskMetadata(blocksUserInteraction: true);
+      const blocking = LevitTaskMeta(blocksUserInteraction: true);
       progress(0.1, blocking);
       final first = tracker.executions['upload'];
       progress(0.5, blocking);
       expect(first?.progress, 0.1);
       expect(tracker.executions['upload']?.progress, 0.5);
       expect(tracker.hasBlockingTasks.value, isTrue);
-      progress(0.9, LevitTaskMetadata.none);
+      progress(0.9, LevitTaskMeta.none);
       expect(tracker.hasBlockingTasks.value, isFalse);
     });
 
@@ -478,7 +478,7 @@ void main() {
           taskId: id,
           type: type,
           progress: progress,
-          metadata: const LevitTaskMetadata(blocksUserInteraction: true),
+          metadata: const LevitTaskMeta(blocksUserInteraction: true),
         ));
       }
 
@@ -513,7 +513,7 @@ void main() {
           tracker.onTaskEvent(LevitTaskEvent(
             type: type,
             taskId: id,
-            metadata: const LevitTaskMetadata(blocksUserInteraction: true),
+            metadata: const LevitTaskMeta(blocksUserInteraction: true),
           ));
       emit('old', LevitTaskEventType.finished);
       emit('active', LevitTaskEventType.started);
@@ -600,7 +600,7 @@ void main() {
             return 'done';
           },
           id: 'blocking',
-          metadata: const LevitTaskMetadata(
+          metadata: const LevitTaskMeta(
             category: 'foreground',
             blocksUserInteraction: true,
           ),
@@ -653,9 +653,7 @@ void main() {
 
       // A generated group ID can coincide with the caller's sensitive key.
       Future<int> run() => engine.schedule((_) => 1,
-          id: child.id,
-          group: child,
-          metadata: LevitTaskMetadata(sensitive: true));
+          id: child.id, group: child, metadata: LevitTaskMeta(sensitive: true));
       LevitTaskTelemetry.attach(emit: emit);
       await run();
       expect(events.map((e) => e['transition']),

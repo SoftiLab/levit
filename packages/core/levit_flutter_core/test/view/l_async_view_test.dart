@@ -26,6 +26,22 @@ void main() {
   });
 
   group('LAsyncView resolution and updates', () {
+    testWidgets(
+        'a resolver throwing before returning a future uses the error builder',
+        (tester) async {
+      final failure = StateError('resolve');
+      await tester.pumpWidget(MaterialApp(
+          home: LView<int>.async(
+        resolver: (_) => throw failure,
+        error: (_, error) =>
+            Text(identical(error, failure) ? 'unavailable' : 'wrong error'),
+        builder: (_, value) => Text('$value'),
+      )));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), same(failure));
+      expect(find.text('unavailable'), findsOneWidget);
+    });
+
     testWidgets('LAsyncView constructor resolves existing async dependency', (
       tester,
     ) async {
@@ -33,7 +49,7 @@ void main() {
       Levit.lazyPutAsync(() => completer.future);
       await tester.pumpWidget(
         MaterialApp(
-          home: LAsyncView<TestController>(
+          home: LView<TestController>.async(
             loading: (_) => const Text('Loading...'),
             builder: (context, controller) =>
                 Text('Count: ${controller.count}'),
@@ -46,7 +62,7 @@ void main() {
       expect(find.text('Count: 100'), findsOneWidget);
     });
 
-    testWidgets('LAsyncScope + LView supports autoWatch: false', (
+    testWidgets('LScope.async + LView supports autoWatch: false', (
       tester,
     ) async {
       final controller = TestController();
@@ -54,7 +70,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: LAsyncScope(
+          home: LScope.async(
             configure: (scope) async {
               await completer.future;
               scope.put(() => controller);
@@ -83,7 +99,7 @@ void main() {
     ) async {
       var resolutions = 0;
       Widget stage(String label) => MaterialApp(
-            home: LAsyncView<String>(
+            home: LView<String>.async(
               resolver: (_) async {
                 resolutions++;
                 return label;
@@ -107,7 +123,7 @@ void main() {
       Future<int> mockResolver(BuildContext context) async => ++callCount;
 
       Widget buildWith(List<Object?>? args) => MaterialApp(
-            home: LAsyncView<int>(
+            home: LView<int>.async(
               resolver: mockResolver,
               args: args,
               builder: (context, val) => Text('Value: $val'),
@@ -148,7 +164,7 @@ void main() {
       Future<String> resolver2(BuildContext c) async => 'val2';
       await tester.pumpWidget(
         MaterialApp(
-          home: LAsyncView<String>(
+          home: LView<String>.async(
             resolver: resolver1,
             args: const [1],
             builder: (context, value) => Text(value),
@@ -160,7 +176,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: LAsyncView<String>(
+          home: LView<String>.async(
             resolver: resolver2,
             args: const [2],
             builder: (context, value) => Text(value),
@@ -174,7 +190,7 @@ void main() {
     testWidgets('LAsyncView supports autoWatch: false', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: LAsyncView<String>(
+          home: LView<String>.async(
             resolver: (context) async => 'no-watch',
             builder: (context, value) => Text(value),
             autoWatch: false,
@@ -186,12 +202,12 @@ void main() {
     });
 
     testWidgets(
-      'LAsyncView.store renders the resolved asynchronous store value',
+      'LView.asyncStore renders the resolved asynchronous store value',
       (tester) async {
         final state = LevitAsyncStore((ref) async => 'hello');
         await tester.pumpWidget(
           MaterialApp(
-            home: LAsyncView.store(
+            home: LView.asyncStore(
               state,
               builder: (context, value) => Text(value),
             ),
@@ -208,7 +224,7 @@ void main() {
         final state = LevitStore((ref) => 'async_scoped_val');
         await tester.pumpWidget(
           MaterialApp(
-            home: LAsyncScope(
+            home: LScope.async(
               configure: (_) async {},
               child:
                   LView.store(state, builder: (context, value) => Text(value)),
@@ -221,13 +237,13 @@ void main() {
     );
   });
 
-  group('LAsyncView errors, LStatusBuilder, and global context fallback', () {
+  group('LAsyncView errors, LWatch.status, and global context fallback', () {
     testWidgets('LAsyncView renders custom error builder and reports failure', (
       tester,
     ) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: LAsyncView<String>(
+          home: LView<String>.async(
             resolver: (context) async => throw Exception('View Error'),
             builder: (context, value) => Text(value),
             error: (context, err) => Text('Custom Error: $err'),
@@ -244,7 +260,7 @@ void main() {
     ) async {
       final obsolete = Completer<String>();
       Widget build(int id) => MaterialApp(
-            home: LAsyncView<String>(
+            home: LView<String>.async(
               args: [id],
               resolver: (_) => id == 1 ? obsolete.future : Future.value('done'),
               builder: (context, value) => Text(value),
@@ -263,7 +279,7 @@ void main() {
       (tester) async {
         await tester.pumpWidget(
           MaterialApp(
-            home: LAsyncView<int>(resolver: (context) => Future.value(1)),
+            home: LView<int>.async(resolver: (context) => Future.value(1)),
           ),
         );
         await tester.pump();
@@ -276,7 +292,7 @@ void main() {
       (tester) async {
         await tester.pumpWidget(
           MaterialApp(
-            home: LAsyncView<int>(
+            home: LView<int>.async(
               resolver: (context) => Future.error('fail'),
               builder: (context, val) => Text('$val'),
             ),
@@ -290,18 +306,18 @@ void main() {
     );
 
     testWidgets(
-      'LStatusBuilder renders idle, transitions to success, hides error details, and notifies graph middleware',
+      'LWatch.status renders idle, transitions to success, hides error details, and notifies graph middleware',
       (tester) async {
         final mw = _GraphObserverMiddleware();
         LevitReactiveMiddleware.add(mw);
         addTearDown(() => LevitReactiveMiddleware.remove(mw));
 
         final status = LxVar<LxStatus<int>>(LxIdle());
-        addTearDown(status.close);
+        addTearDown(status.dispose);
 
         await tester.pumpWidget(
           MaterialApp(
-            home: LStatusBuilder<int>(
+            home: LWatch.status<int>(
               status,
               onIdle: (_) => const Text('Idle'),
               onSuccess: (val) => Text('Val: $val'),
@@ -320,7 +336,7 @@ void main() {
         expect(find.textContaining('err'), findsNothing);
 
         final counter = 0.lx;
-        addTearDown(counter.close);
+        addTearDown(counter.dispose);
         await tester.pumpWidget(
           MaterialApp(home: LWatch(() => Text('Count: ${counter.value}'))),
         );
@@ -350,10 +366,10 @@ void main() {
               missingAsync = context.levit.findOrNullAsync<String>();
               expect(context.levit.isRegistered<String>(), isFalse);
               expect(context.levit.isInstantiated<String>(), isFalse);
-              context.levit.put(() => 'global');
+              Levit.put(() => 'global');
               registered = context.levit.isRegistered<String>();
               instantiated = context.levit.isInstantiated<String>();
-              context.levit.lazyPutAsync(() async => 'global_async', tag: 'a');
+              Levit.lazyPutAsync(() async => 'global_async', tag: 'a');
               final state = LevitStore((ref) => 7);
               storeValue = context.levit.findStore(state);
               storeRegistered = context.levit.isStoreRegistered(state);

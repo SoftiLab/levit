@@ -348,7 +348,7 @@ void main() {
       test('closing a reactive sets isDisposed', () {
         final rx = 0.lx;
         expect(rx.isDisposed, isFalse);
-        rx.close();
+        rx.dispose();
         expect(rx.isDisposed, isTrue);
       });
     });
@@ -420,7 +420,7 @@ void main() {
       expect(value.value, isNull);
       value.value = 'ready';
       expect(value.value, 'ready');
-      await value.close();
+      await value.dispose();
     });
 
     test('LxNullable setNull', () {
@@ -560,11 +560,11 @@ void main() {
 
         completer.complete('done');
         await Future<void>.delayed(Duration.zero);
-        await lxFuture.close();
-        await lxStream.close();
+        await lxFuture.dispose();
+        await lxStream.dispose();
         await controller.close();
-        await asyncComputed.close();
-        await secret.close();
+        await asyncComputed.dispose();
+        await secret.dispose();
       },
     );
   });
@@ -587,8 +587,8 @@ void main() {
         source.value = null;
         expect(source(), isNull);
         expect(notifications, 1);
-        derived.close();
-        source.close();
+        derived.dispose();
+        source.dispose();
       }
     });
   });
@@ -759,12 +759,12 @@ void main() {
 
   group('lx watch monitoring accessor', () {
     test('Lx.enableWatchMonitoring setter works', () {
-      final original = Lx.enableWatchMonitoring;
+      final original = Lx.enableWorkerStats;
       try {
-        Lx.enableWatchMonitoring = !original;
-        expect(Lx.enableWatchMonitoring, !original);
+        Lx.enableWorkerStats = !original;
+        expect(Lx.enableWorkerStats, !original);
       } finally {
-        Lx.enableWatchMonitoring = original;
+        Lx.enableWorkerStats = original;
       }
     });
   });
@@ -821,6 +821,57 @@ void main() {
   });
 
   group('lx run with owner context', () {
+    test('first listener after a nested failure receives the outer owner', () {
+      final middleware = ListeningContextMiddleware();
+      LevitReactiveMiddleware.add(middleware);
+      addTearDown(() => LevitReactiveMiddleware.remove(middleware));
+      final source = LxVar(0);
+      addTearDown(source.dispose);
+      void listen() {}
+
+      LxSpi.runWithOwner('outer', () {
+        expect(
+          () => LxSpi.runWithOwner<void>('inner', () {
+            expect(LxSpi.listenerContext?.data, {'ownerId': 'inner'});
+            throw StateError('failed setup');
+          }),
+          throwsStateError,
+        );
+
+        source.addListener(listen);
+        final owner = middleware.lastContext;
+        expect(owner?.toJson(), {
+          'type': 'Owner',
+          'id': 0,
+          'data': {'ownerId': 'outer'},
+        });
+        expect(LxSpi.listenerContext, same(owner));
+        const view = LxListenerContext(type: 'View', id: 1);
+        LxSpi.runWithContext(view, () {
+          LxSpi.runWithOwner('unused', () {});
+          expect(LxSpi.listenerContext, same(view));
+        });
+        source.removeListener(listen);
+        expect(middleware.lastContext, same(owner));
+        expect(middleware.stopCount, 1);
+      });
+      expect(LxSpi.listenerContext, isNull);
+    });
+
+    test('owner context ends when an async callback returns its future',
+        () async {
+      const caller = LxListenerContext(type: 'View', id: 2);
+      await LxSpi.runWithContext(caller, () {
+        final work = LxSpi.runWithOwner('setup', () async {
+          expect(LxSpi.listenerContext?.data, {'ownerId': 'setup'});
+          await Future<void>.value();
+          expect(LxSpi.listenerContext, isNull);
+        });
+        expect(LxSpi.listenerContext, same(caller));
+        return work;
+      });
+    });
+
     test('Lx runWithOwner and listenerContext', () {
       String? currentOwner;
       LxSpi.runWithOwner('test-owner', () {

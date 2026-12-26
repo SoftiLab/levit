@@ -5,27 +5,33 @@ part of '../kit_library.dart';
 /// Provides weighted fair priority scheduling (`4 high : 2 normal : 1 low`),
 /// bounded concurrency, structured concurrency via [rootGroup], cooperative
 /// cancellation, retries, caching, and isolate execution. Conflict policies
-/// ([LevitTaskConflictPolicy]) define ordering for submissions that share a
+/// ([LevitTaskPolicy]) define ordering for submissions that share a
 /// logical task ID.
 ///
 /// Always own this engine in a controller via `own(...)` or await [dispose]
 /// when done; disposal waits cooperatively for active runners to finish.
-/// Cancelled work that does not stop gives up its slot to waiting work after
-/// [cancellationGrace].
+/// Cancelled work keeps its slot until it exits by default. Set a finite
+/// [cancellationGrace] to allow waiting work to overlap it.
 ///
 /// ```dart
-/// final engine = LevitTaskEngine(maxConcurrent: 4);
-/// final execution = engine.submit<String>(
-///   (ctx) async {
-///     ctx.reportProgress(0.5);
-///     ctx.throwIfCancelled();
-///     return await fetchReport();
-///   },
-///   id: 'report',
-///   conflictPolicy: LevitTaskConflictPolicy.restart,
-/// );
-/// final outcome = await execution.outcome;
-/// await engine.dispose();
+/// import 'package:levit_dart/tasks.dart';
+///
+/// Future<String> fetchReport() async => 'Report ready';
+///
+/// Future<void> main() async {
+///   final engine = LevitTaskEngine(maxConcurrent: 4);
+///   final execution = engine.submit<String>(
+///     (ctx) async {
+///       ctx.reportProgress(0.5);
+///       ctx.throwIfCancelled();
+///       return await fetchReport();
+///     },
+///     id: 'report',
+///     conflictPolicy: LevitTaskPolicy.restart,
+///   );
+///   print(await execution.outcome);
+///   await engine.dispose();
+/// }
 /// ```
 ///
 /// {@category Tasks & Concurrency}
@@ -130,18 +136,18 @@ class LevitTaskEngine
   Duration? _cancellationGrace;
 
   /// How long cancelled or superseded work may keep its worker slot while
-  /// other work waits for one (defaults to 1 second).
+  /// other work waits for one. The default, `null`, keeps the slot until the
+  /// runner exits. With [maxConcurrent] set to one, this serializes runners.
   ///
   /// Cancellation is cooperative, so an operation that ignores it, such as a
-  /// plain HTTP request, keeps running. The time starts when a task has to wait
+  /// plain HTTP request, keeps running. A finite grace period starts when a task has to wait
   /// because every slot is taken. Afterwards, cancelled executions no longer
   /// count towards [maxConcurrent] and the waiting work starts beside them.
   /// They still count in [runningCount], and [drain] and [dispose] still wait
   /// for them.
   ///
-  /// Set `null` to keep the slot until the work has really ended, for example
-  /// when [maxConcurrent] is `1` to prevent any overlap. Work that never ends
-  /// then blocks its slot for good.
+  /// A runner that never exits can block a slot indefinitely. Use a finite
+  /// grace period only where concurrent side effects are safe.
   ///
   /// Throws an [ArgumentError] when set to a negative duration.
   Duration? get cancellationGrace => _cancellationGrace;
@@ -200,7 +206,7 @@ class LevitTaskEngine
   /// * [maxPending]: Queue capacity limit (defaults to `256`; `null` for
   ///   unbounded; must be >= 1 when non-null).
   /// * [cancellationGrace]: How long cancelled work may keep a slot that other
-  ///   work waits for (defaults to 1 second; `null` for no limit).
+  ///   work waits for (default `null`, until the runner exits).
   /// * [cacheProvider]: Cache backend; defaults to
   ///   [LevitTaskCacheProvider.inMemory].
   /// * [onTaskError]: Optional fallback handler for terminal task errors.
@@ -213,7 +219,7 @@ class LevitTaskEngine
   LevitTaskEngine({
     required int maxConcurrent,
     this.maxPending = 256,
-    Duration? cancellationGrace = const Duration(seconds: 1),
+    Duration? cancellationGrace,
     LevitTaskCacheProvider? cacheProvider,
     this.onTaskError,
     this.onTaskEvent,
@@ -327,7 +333,7 @@ class LevitTaskEngine
   /// via [LevitTaskExecution.outcome].
   ///
   /// Throws [LevitTaskConflictException] synchronously under
-  /// [LevitTaskConflictPolicy.reject], [LevitTaskQueueFullException] when
+  /// [LevitTaskPolicy.reject], [LevitTaskQueueFullException] when
   /// [maxPending] is exceeded, or [StateError] when disposed. Cancellation,
   /// dropping, and superseding reject the returned [Future] with
   /// [LevitTaskCancelledException], [LevitTaskDroppedException], or
@@ -336,7 +342,7 @@ class LevitTaskEngine
     FutureOr<T> Function(LevitTaskContext context) task, {
     String? id,
     LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitTaskConflictPolicy conflictPolicy = LevitTaskConflictPolicy.reject,
+    LevitTaskPolicy conflictPolicy = LevitTaskPolicy.reject,
     LevitRetryPolicy? retryPolicy,
     LevitTaskGroup? group,
     DateTime? deadline,
@@ -347,7 +353,7 @@ class LevitTaskEngine
     void Function(double progress)? onProgress,
     void Function()? onCancel,
     void Function(LevitTaskEvent event)? onEvent,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     String? debugName,
   }) {
     return submit<T>(
@@ -387,7 +393,7 @@ class LevitTaskEngine
   ///   `(group, id)` pair.
   /// * [priority]: Scheduling priority (defaults to [LevitTaskPriority.normal]).
   /// * [conflictPolicy]: Behavior when [id] already has outstanding work in the
-  ///   same [group] (defaults to [LevitTaskConflictPolicy.reject]).
+  ///   same [group] (defaults to [LevitTaskPolicy.reject]).
   /// * [retryPolicy]: Optional retry schedule for failures.
   /// * [group]: Owning [LevitTaskGroup] (defaults to the active group on this
   ///   engine, or [rootGroup]).
@@ -406,7 +412,7 @@ class LevitTaskEngine
   /// * [StateError] if this engine is disposed.
   /// * [ArgumentError] if [group] belongs to a different [LevitTaskEngine].
   /// * [LevitTaskCancelledException] if [group] is already cancelled.
-  /// * [LevitTaskConflictException] under [LevitTaskConflictPolicy.reject]
+  /// * [LevitTaskConflictException] under [LevitTaskPolicy.reject]
   ///   when `(group, id)` already has outstanding work.
   /// * [LevitTaskQueueFullException] when [maxPending] is reached.
   ///
@@ -416,7 +422,7 @@ class LevitTaskEngine
     FutureOr<T> Function(LevitTaskContext context) task, {
     String? id,
     LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitTaskConflictPolicy conflictPolicy = LevitTaskConflictPolicy.reject,
+    LevitTaskPolicy conflictPolicy = LevitTaskPolicy.reject,
     LevitRetryPolicy? retryPolicy,
     LevitTaskGroup? group,
     DateTime? deadline,
@@ -427,7 +433,7 @@ class LevitTaskEngine
     void Function(double progress)? onProgress,
     void Function()? onCancel,
     void Function(LevitTaskEvent event)? onEvent,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     String? debugName,
   }) {
     _ensureUsable();
@@ -439,8 +445,8 @@ class LevitTaskEngine
     final taskId = id ?? _generateTaskId();
     final taskMetadata = metadata ??
         (debugName == null
-            ? LevitTaskMetadata.none
-            : LevitTaskMetadata(debugName: debugName));
+            ? LevitTaskMeta.none
+            : LevitTaskMeta(debugName: debugName));
     final resolvedGroup = _resolveGroup(group);
     final config = _TaskExecutionConfig(
       task: task,
@@ -476,7 +482,7 @@ class LevitTaskEngine
     I input, {
     String? id,
     LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitTaskConflictPolicy conflictPolicy = LevitTaskConflictPolicy.reject,
+    LevitTaskPolicy conflictPolicy = LevitTaskPolicy.reject,
     LevitRetryPolicy? retryPolicy,
     LevitTaskGroup? group,
     DateTime? deadline,
@@ -487,7 +493,7 @@ class LevitTaskEngine
     void Function(double progress)? onProgress,
     void Function()? onCancel,
     void Function(LevitTaskEvent event)? onEvent,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     String? debugName,
   }) {
     return submitIsolate<I, T>(
@@ -523,7 +529,7 @@ class LevitTaskEngine
     I input, {
     String? id,
     LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitTaskConflictPolicy conflictPolicy = LevitTaskConflictPolicy.reject,
+    LevitTaskPolicy conflictPolicy = LevitTaskPolicy.reject,
     LevitRetryPolicy? retryPolicy,
     LevitTaskGroup? group,
     DateTime? deadline,
@@ -534,7 +540,7 @@ class LevitTaskEngine
     void Function(double progress)? onProgress,
     void Function()? onCancel,
     void Function(LevitTaskEvent event)? onEvent,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
     String? debugName,
   }) {
     return submit<T>(
@@ -560,7 +566,7 @@ class LevitTaskEngine
   LevitTaskExecution<T> _submitConfig<T>({
     required String taskId,
     required _TaskExecutionConfig config,
-    required LevitTaskConflictPolicy conflictPolicy,
+    required LevitTaskPolicy conflictPolicy,
   }) {
     // Root work needs no composite identity. Child keys are typed records, so
     // arbitrary user task IDs cannot collide across ownership boundaries.
@@ -571,7 +577,7 @@ class LevitTaskEngine
 
     if (existing != null) {
       switch (conflictPolicy) {
-        case LevitTaskConflictPolicy.reject:
+        case LevitTaskPolicy.reject:
           final executionId = _generateExecutionId();
           _emitUnadmittedEvent(
             taskId: taskId,
@@ -581,9 +587,9 @@ class LevitTaskEngine
             outcome: LevitTaskOutcome.rejected,
           );
           throw LevitTaskConflictException(taskId);
-        case LevitTaskConflictPolicy.join:
+        case LevitTaskPolicy.join:
           return _handleFor<T>(existing, LevitTaskSubmissionDisposition.joined);
-        case LevitTaskConflictPolicy.drop:
+        case LevitTaskPolicy.drop:
           final executionId = _generateExecutionId();
           _emitUnadmittedEvent(
             taskId: taskId,
@@ -600,8 +606,9 @@ class LevitTaskEngine
             result: Future<T>.error(LevitTaskDroppedException(taskId)),
             cancel: () {},
           );
-        case LevitTaskConflictPolicy.restart:
-          final freed = group!.outstanding
+        case LevitTaskPolicy.restart:
+          final previous = group!.snapshot();
+          final freed = previous
               .where((item) => item.state == _TaskExecutionState.queued)
               .length;
           if (maxPending != null && pendingCount - freed >= maxPending!) {
@@ -614,11 +621,12 @@ class LevitTaskEngine
             );
             throw LevitTaskQueueFullException(maxPending!);
           }
-          _supersedeGroup(group);
-          group = null;
-        case LevitTaskConflictPolicy.enqueue:
+          _supersedeGroup(group, previous);
+          // Cancellation callbacks may have admitted new work under this key.
+          group = _groups[schedulingKey];
+        case LevitTaskPolicy.enqueue:
           break;
-        case LevitTaskConflictPolicy.coalesceLatest:
+        case LevitTaskPolicy.coalesceLatest:
           final tail = group!.coalescedTail;
           if (tail != null && tail.state == _TaskExecutionState.queued) {
             _moveQueuedExecution(tail, config.priority);
@@ -662,19 +670,15 @@ class LevitTaskEngine
       config: config,
     );
     config.group._admitTask(execution);
-    group ??= _groups.putIfAbsent(
-      schedulingKey,
-      () => _TaskGroup(schedulingKey),
-    );
-    group.outstanding.add(execution);
+    group ??= _groups[schedulingKey] = _TaskGroup(schedulingKey);
+    group.add(execution);
     _executions[execution.executionId] = execution;
     _pendingCount++;
-    if (existing != null &&
-        conflictPolicy == LevitTaskConflictPolicy.coalesceLatest) {
+    if (existing != null && conflictPolicy == LevitTaskPolicy.coalesceLatest) {
       group.coalescedTail = execution;
     }
     if (pendingCount == 1) _priorityCursor = 0;
-    if (group.outstanding.length == 1) {
+    if (identical(group.head, execution)) {
       execution.inPriorityQueue = true;
       _queueFor(execution.config.priority).add(execution);
     }
@@ -689,7 +693,7 @@ class LevitTaskEngine
     _processQueue();
 
     final disposition =
-        existing != null && conflictPolicy == LevitTaskConflictPolicy.restart
+        existing != null && conflictPolicy == LevitTaskPolicy.restart
             ? LevitTaskSubmissionDisposition.restarted
             : LevitTaskSubmissionDisposition.admitted;
     return _handleFor<T>(execution, disposition);
@@ -1253,23 +1257,15 @@ class LevitTaskEngine
     execution.deadlineTimer?.cancel();
     execution.deadlineTimer = null;
     _activeExecutions.remove(execution);
-    _withoutSlot.remove(execution);
+    if (_withoutSlot.isNotEmpty) _withoutSlot.remove(execution);
     _executions.remove(execution.executionId);
     final group = _groups[execution.schedulingKey];
     if (group != null) {
-      if (group.outstanding.isNotEmpty &&
-          identical(group.outstanding.first, execution)) {
-        group.outstanding.removeFirst();
-      } else {
-        group.outstanding.remove(execution);
-      }
-      if (identical(group.coalescedTail, execution)) {
-        group.coalescedTail = null;
-      }
-      if (group.outstanding.isEmpty) {
+      group.remove(execution);
+      final nextHead = group.head;
+      if (nextHead == null) {
         _groups.remove(execution.schedulingKey);
       } else {
-        final nextHead = group.outstanding.first;
         if (nextHead.state == _TaskExecutionState.queued &&
             !nextHead.inPriorityQueue) {
           nextHead.inPriorityQueue = true;
@@ -1411,9 +1407,7 @@ class LevitTaskEngine
     }
   }
 
-  void _supersedeGroup(_TaskGroup group) {
-    final previous = List<_TaskExecution>.of(group.outstanding);
-    group.outstanding.clear();
+  void _supersedeGroup(_TaskGroup group, List<_TaskExecution> previous) {
     group.coalescedTail = null;
     _groups.remove(group.key);
     for (final execution in previous) {
@@ -1575,7 +1569,7 @@ class LevitTaskEngine
         _highPriorityQueue.clear();
         _normalPriorityQueue.clear();
         _lowPriorityQueue.clear();
-        await _taskTree?.close();
+        await _taskTree?.dispose();
       }
     }();
   }

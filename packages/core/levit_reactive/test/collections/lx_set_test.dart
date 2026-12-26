@@ -196,14 +196,14 @@ void main() {
   group('lx set notifications', () {
     test('contains reevaluates only when the queried membership changes', () {
       final selected = <int?>{}.lx;
-      addTearDown(selected.close);
+      addTearDown(selected.dispose);
       final evaluations = <bool>[];
       final member = LxComputed(() {
         final present = selected.contains(null);
         evaluations.add(present);
         return present;
       });
-      addTearDown(member.close);
+      addTearDown(member.dispose);
       member.addListener(() => member.value);
       var aggregate = 0;
       selected.addListener(() => aggregate++);
@@ -232,7 +232,7 @@ void main() {
       final a = _Tag('a');
       final otherA = _Tag('a');
       final selected = <_Tag>{}.lx;
-      addTearDown(selected.close);
+      addTearDown(selected.dispose);
 
       List<bool> observeMembership(_Tag tag) {
         final evaluations = <bool>[];
@@ -241,7 +241,7 @@ void main() {
           evaluations.add(present);
           return present;
         });
-        addTearDown(member.close);
+        addTearDown(member.dispose);
         member.addListener(() => member.value);
         return evaluations;
       }
@@ -270,14 +270,14 @@ void main() {
 
     test('cast writes notify once and follow the current backing set', () {
       final selected = {1}.lx;
-      addTearDown(selected.close);
+      addTearDown(selected.dispose);
       final numbers = selected.cast<num>();
       var runs = 0;
       final twos = LxComputed(() {
         runs++;
         return selected.cast<num>().contains(2);
       });
-      addTearDown(twos.close);
+      addTearDown(twos.dispose);
       final seen = <bool>[];
       twos.addListener(() => seen.add(twos.value));
       var aggregate = 0;
@@ -300,7 +300,7 @@ void main() {
     test('copies of a cast identity set preserve distinct equal members', () {
       final selected =
           LxSet(initial: Set<_Tag>.identity()..addAll([_Tag('a'), _Tag('a')]));
-      addTearDown(selected.close);
+      addTearDown(selected.dispose);
       final view = selected.cast<Object>();
       expect(view.toSet().length, 2);
       expect(view.union({42}).length, 3);
@@ -320,11 +320,11 @@ void main() {
     for (final entry in views.entries) {
       test('cached ${entry.key} tracks iteration and backing replacement', () {
         final selected = {1, 2}.lx;
-        addTearDown(selected.close);
+        addTearDown(selected.dispose);
         final project = entry.value;
         final view = project(selected);
         final contents = LxComputed(() => view.toList());
-        addTearDown(contents.close);
+        addTearDown(contents.dispose);
         contents.addListener(() => contents.value);
 
         expect(contents.value, project({1, 2}));
@@ -338,13 +338,13 @@ void main() {
     test('partial writes and refresh update the active membership channel',
         () async {
       final selected = <int>{}.lx;
-      addTearDown(selected.close);
+      addTearDown(selected.dispose);
       var runs = 0;
       final member = LxComputed(() {
         runs++;
         return selected.contains(1);
       });
-      addTearDown(member.close);
+      addTearDown(member.dispose);
       member.addListener(() => member.value);
       Iterable<int> interrupted() sync* {
         yield 1;
@@ -359,16 +359,16 @@ void main() {
       expect(member.value, isFalse);
       expect(runs, 4);
       expect(selected.observedChannelCount, 1);
-      await member.close();
+      await member.dispose();
       expect(selected.observedChannelCount, 0);
     });
 
     test('in-place updates publish completed and partially failed mutations',
         () {
       final selected = <int>{}.lx;
-      addTearDown(selected.close);
+      addTearDown(selected.dispose);
       final member = LxComputed(() => selected.contains(1));
-      addTearDown(member.close);
+      addTearDown(member.dispose);
       final membership = <bool>[];
       member.addListener(() => membership.add(member.value));
       final snapshots = <Set<int>>[];

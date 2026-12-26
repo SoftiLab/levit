@@ -62,14 +62,15 @@ void main() {
       },
     );
 
-    testWidgets('context.levit.lazyPut works both globally and inside LScope', (
+    testWidgets(
+        'context.levit resolves lazy dependencies globally and in scope', (
       tester,
     ) async {
+      Levit.lazyPut(() => TestController()..count = 11);
       await tester.pumpWidget(
         MaterialApp(
           home: Builder(
             builder: (context) {
-              context.levit.lazyPut(() => TestController()..count = 11);
               return Text(
                 'Count: ${context.levit.find<TestController>().count}',
               );
@@ -82,10 +83,11 @@ void main() {
       await Levit.reset(force: true);
       await tester.pumpWidget(
         LScope(
+          configure: (scope) =>
+              scope.lazyPut(() => TestController()..count = 22),
           child: MaterialApp(
             home: Builder(
               builder: (context) {
-                context.levit.lazyPut(() => TestController()..count = 22);
                 return Text(
                   'Count: ${context.levit.find<TestController>().count}',
                 );
@@ -97,23 +99,22 @@ void main() {
       expect(find.text('Count: 22'), findsOneWidget);
     });
 
-    testWidgets('context.levit.lazyPutAsync returns a working finder function',
-        (
+    testWidgets('context.levit resolves lazy async dependencies from LScope', (
       tester,
     ) async {
       _TestService? resolved;
       await tester.pumpWidget(
         MaterialApp(
           home: LScope(
-            configure: (s) => s.put<String>(() => 'dummy'),
+            configure: (s) {
+              s.put<String>(() => 'dummy');
+              s.lazyPutAsync<_TestService>(() async => _TestService());
+            },
             child: Builder(
               builder: (context) {
-                final finder = context.levit.lazyPutAsync<_TestService>(
-                  () async => _TestService(),
-                );
                 return TextButton(
                   onPressed: () async {
-                    resolved = await finder();
+                    resolved = await context.levit.findAsync<_TestService>();
                   },
                   child: const Text('Find'),
                 );
@@ -135,8 +136,8 @@ void main() {
       final second = LevitStore((_) => 9);
       final remote = LevitAsyncStore((_) async => 42);
       late LevitScope parent;
-      final outer = LevitScopeLifecycleController();
-      final lifecycle = LevitScopeLifecycleController();
+      final outer = LScopeController();
+      final lifecycle = LScopeController();
       late Future<int> resolved;
       late Future<int> resolvedSync;
       await tester.pumpWidget(
@@ -163,7 +164,7 @@ void main() {
                   expect(context.levit.findStore(first, tag: 'same'), 7);
                   expect(context.levit.findStore(second, tag: 'same'), 9);
                   expect(context.levit.findStore(first), 11);
-                  resolved = context.levit.findAsyncStore(
+                  resolved = context.levit.findStoreAsync(
                     remote,
                     localOnly: true,
                   );
@@ -185,8 +186,8 @@ void main() {
       expect(await resolvedSync, 9);
       expect(first.findIn(parent), 7);
       await tester.pumpWidget(const SizedBox());
-      await lifecycle.closed;
-      await outer.closed;
+      await lifecycle.disposed;
+      await outer.disposed;
     });
 
     testWidgets('LView resolves dependency from enclosing LScope', (
@@ -229,7 +230,7 @@ void main() {
             configure: (s) => s.lazyPutAsync<_TestService>(
               () => completer.future,
             ),
-            child: LAsyncView<_TestService>(
+            child: LView<_TestService>.async(
               resolver: (context) => context.levit.findAsync<_TestService>(),
               loading: (context) => const Text('Loading...'),
               builder: (context, controller) => const Text('Resolved'),

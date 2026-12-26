@@ -104,7 +104,7 @@ final class LevitEventEnvelope {
     Map<String, dynamic> Function(Map<String, dynamic> fields) build, {
     String? category,
   }) {
-    final fields = _EnvelopeFields();
+    final fields = _EnvelopeFields(category == 'di' ? _DependencyFields() : {});
     try {
       final result = build(fields);
       if (!identical(result, fields)) {
@@ -180,9 +180,9 @@ final class LevitEventEnvelope {
           // The backing copy is private and never escapes independently.
           return UnmodifiableMapView<String, dynamic>(copy);
         }
+        if ((value as List).isEmpty) return const <Object?>[];
         return List<Object?>.unmodifiable(
-          (value as List)
-              .map((item) => _freeze(item, active, depth: depth + 1)),
+          value.map((item) => _freeze(item, active, depth: depth + 1)),
         );
       } finally {
         active.remove(value);
@@ -364,8 +364,105 @@ final class _ScalarPreview extends UnmodifiableMapBase<String, Object?> {
   bool containsKey(Object? key) => key == 'value';
 }
 
+// DI producers append a small, fixed set of fields in wire order. Share
+// those keys across retained history. Custom encoders can still use the full
+// map API and switch to ordinary storage on the first nonstandard write.
+final class _DependencyFields extends UnmodifiableMapBase<String, dynamic> {
+  static const _metadata = ['seq', 'timestamp', 'sessionId'];
+  static const _scope = [..._metadata, 'scopeId', 'scopeName'];
+  static const _binding = [
+    ..._scope,
+    'key',
+    'isLazy',
+    'isFactory',
+    'isAsync',
+    'permanent',
+    'isInstantiated',
+    'type'
+  ];
+  static const _standard = [..._binding, 'source', 'category'];
+  static const _create = [..._binding, 'category'];
+  static const _ready = [
+    ..._binding,
+    'instance',
+    'instanceType',
+    'dependencyType',
+    'category'
+  ];
+  static const _progress = [
+    ..._metadata,
+    'type',
+    'version',
+    'scope',
+    'category'
+  ];
+  static const _open = [..._scope, 'type', 'parentScopeId', 'category'];
+  static const _close = [..._scope, 'type', 'category'];
+
+  List<String> _keys = _standard;
+  final _values = List<Object?>.filled(_ready.length, null);
+  int _count = 0;
+
+  bool append(String key, Object? value) {
+    if (_count == _keys.length) return false;
+    if (_keys[_count] != key) {
+      // Only switch layouts when the entire prefix matches.
+      if (identical(_keys, _standard)) {
+        if (_count == _metadata.length && key == 'type') {
+          _keys = _progress;
+        } else if (_count == _scope.length && key == 'type') {
+          _keys = _open;
+        } else if (_count == _binding.length && key == 'category') {
+          _keys = _create;
+        } else if (_count == _binding.length && key == 'instance') {
+          _keys = _ready;
+        } else {
+          return false;
+        }
+      } else if (identical(_keys, _open) &&
+          _count == _scope.length + 1 &&
+          key == 'category') {
+        _keys = _close;
+      } else {
+        return false;
+      }
+    }
+    _values[_count++] = value;
+    return true;
+  }
+
+  int _index(Object? key) => key is String ? _keys.indexOf(key) : -1;
+
+  @override
+  dynamic operator [](Object? key) {
+    final index = _index(key);
+    return index < 0 || index >= _count ? null : _values[index];
+  }
+
+  @override
+  bool containsKey(Object? key) {
+    final index = _index(key);
+    return index >= 0 && index < _count;
+  }
+
+  @override
+  int get length => _count;
+
+  @override
+  Iterable<String> get keys =>
+      _count == _keys.length ? _keys : _keys.take(_count);
+
+  @override
+  void forEach(void Function(String, dynamic) action) {
+    for (var i = 0; i < _count; i++) {
+      action(_keys[i], _values[i]);
+    }
+  }
+}
+
 final class _EnvelopeFields extends MapBase<String, dynamic> {
-  final Map<String, dynamic> _data = {};
+  Map<String, dynamic> _data;
+  _EnvelopeFields(this._data);
   bool _sealed = false;
   void _checkMutable() {
     if (_sealed) throw UnsupportedError('Captured event fields are immutable.');
@@ -376,32 +473,42 @@ final class _EnvelopeFields extends MapBase<String, dynamic> {
   @override
   void operator []=(String key, dynamic value) {
     _checkMutable();
-    _data[key] = value == null ||
+    final captured = value == null ||
             value is String ||
             value is bool ||
             (value is num && value.isFinite)
         ? value
         : LevitEventEnvelope._freeze(value, HashSet<Object>.identity());
+    final fields = _data;
+    if (fields is _DependencyFields && fields.append(key, captured)) return;
+    _mutable[key] = captured;
+  }
+
+  // A builder may retain a live keys view or edit previously written fields.
+  Map<String, dynamic> get _mutable {
+    if (_data is _DependencyFields) _data = Map.of(_data);
+    return _data;
   }
 
   @override
-  Iterable<String> get keys => _data.keys;
+  Iterable<String> get keys => (_sealed ? _data : _mutable).keys;
   @override
   int get length => _data.length;
   @override
   bool containsKey(Object? key) => _data.containsKey(key);
   @override
-  void forEach(void Function(String, dynamic) action) => _data.forEach(action);
+  void forEach(void Function(String, dynamic) action) =>
+      (_sealed ? _data : _mutable).forEach(action);
   @override
   dynamic remove(Object? key) {
     _checkMutable();
-    return _data.remove(key);
+    return _mutable.remove(key);
   }
 
   @override
   void clear() {
     _checkMutable();
-    _data.clear();
+    _mutable.clear();
   }
 }
 

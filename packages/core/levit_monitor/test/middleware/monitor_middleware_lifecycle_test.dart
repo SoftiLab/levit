@@ -252,7 +252,7 @@ void main() {
           );
           release.complete();
           await work;
-          source.close();
+          source.dispose();
         },
       );
 
@@ -300,7 +300,7 @@ void main() {
 
       test('captures graph change events', () async {
         final source = 0.lx;
-        final computed = (() => source.value * 2).lx;
+        final computed = LxComputed(() => source.value * 2);
 
         // Trigger computation to establish dependency
         final _ = computed.value;
@@ -316,7 +316,7 @@ void main() {
         final reactive = 0.lx.named('disposable');
         await Future.delayed(Duration.zero);
 
-        reactive.close();
+        reactive.dispose();
         await Future.delayed(Duration.zero);
 
         final disposeEvents = transport.events.where(
@@ -488,7 +488,7 @@ void main() {
       transport.release.complete();
       await closed;
       expect(transport.closed, isTrue);
-      await value.close();
+      await value.dispose();
     });
   });
 

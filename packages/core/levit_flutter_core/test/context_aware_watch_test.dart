@@ -47,7 +47,7 @@ void main() {
     final count = 0.lx.named('consumer_count');
 
     await tester.pumpWidget(
-      LBuilder<int>(
+      LWatch.value<int>(
         count,
         (c) => Text('${c}', textDirection: TextDirection.ltr),
       ),
@@ -65,7 +65,7 @@ void main() {
     final count2 = 100.lx;
 
     await tester.pumpWidget(
-      LBuilder<int>(
+      LWatch.value<int>(
         count1,
         (c) => Text('${c}', textDirection: TextDirection.ltr),
       ),
@@ -74,7 +74,7 @@ void main() {
 
     // Swap reactive by rebuilding widget with new reactive
     await tester.pumpWidget(
-      LBuilder<int>(
+      LWatch.value<int>(
         count2,
         (c) => Text('${c}', textDirection: TextDirection.ltr),
       ),
@@ -136,13 +136,13 @@ void main() {
   });
 
   testWidgets(
-    'LSelectorBuilder skips rebuilds when selected value stays equal',
+    'LWatch.select skips rebuilds when selected value stays equal',
     (tester) async {
       final count = 1.lx;
       var builds = 0;
 
       await tester.pumpWidget(
-        LSelectorBuilder<bool>(() => count.value.isEven, (isEven) {
+        LWatch.select<bool>(() => count.value.isEven, (isEven) {
           builds++;
           return Text('$isEven', textDirection: TextDirection.ltr);
         }),

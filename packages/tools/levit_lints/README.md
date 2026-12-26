@@ -20,7 +20,7 @@ Add `levit_lints` to the **root** `analysis_options.yaml` of your package or wor
 ```yaml
 plugins:
   levit_lints:
-    version: ^0.4.0
+    version: ^0.5.0
     diagnostics:
       await_levit_lifecycle: true
       avoid_global_levit_in_widgets: true
@@ -36,7 +36,7 @@ plugins:
       avoid_inline_reactive_in_builder: true
 ```
 
-When developing inside a local checkout of the Levit monorepo, replace `version: ^0.4.0` with `path: /absolute/path/to/levit/packages/tools/levit_lints`.
+When developing inside a local checkout of the Levit monorepo, replace `version: ^0.5.0` with `path: /absolute/path/to/levit/packages/tools/levit_lints`.
 
 Restart the Dart analysis server after editing `analysis_options.yaml`, and run `dart analyze --fatal-infos` or `flutter analyze` in CI. Uses Dart's [supported native analyzer plugin mechanism](https://dart.dev/tools/analyzer-plugins).
 
@@ -48,16 +48,16 @@ Restart the Dart analysis server after editing `analysis_options.yaml`, and run 
 | :-- | :-- |
 | `must_call_super_levit_lifecycle` | Missing `super.onInit()`, `super.onBeforeClose()`, or `super.onClose()` in `LevitController` overrides. |
 | `await_levit_lifecycle` | Async `super.onInit` / `onBeforeClose` / `onClose` calls that are neither awaited nor directly returned (`unawaited(...)` is not accepted). |
-| `discarded_levit_future` | Directly discarded futures from Levit disposal, scope (`delete`, `reset`, `runInScope`), reactive/worker cleanup, `LevitAsyncMap`, `LevitLoopEngine`/`LevitLoopService`, and `LevitTaskEngine`/`LevitTaskGroup` APIs. |
-| `unowned_levit_resource` | Discarded subscriptions/timers and unowned `late` reactive, `LevitDisposable`, `LevitAsyncMap`, or `LevitValueListenable` fields outside `own(...)` or `lx*` shorthands (and non-`late` / `LxWorker` allocations in `State` classes using `LevitStateMixin`). |
+| `discarded_levit_future` | Directly discarded futures from Levit disposal, scope (`delete`, `reset`, `runInScope`), reactive/worker cleanup, `LxAsyncMap`, `LevitLoopEngine`/`LevitLoopService`, and `LevitTaskEngine`/`LevitTaskGroup` APIs. |
+| `unowned_levit_resource` | Discarded subscriptions/timers and unowned `late` reactive, `LevitDisposable`, `LxAsyncMap`, or `LevitValueListenable` fields outside `own(...)` or `lx*` shorthands (and non-`late` / `LxWorker` allocations in `State` classes using `LevitStateMixin`). |
 | `avoid_late_lx_worker` | `late` `LxWorker` fields with inline initializers (which never start observing until first read); create workers in `onInit()` instead. |
 | `avoid_plain_lx_status_fields` | Mutable plain `LxStatus` fields or retained `.status` snapshots on resource owners. |
 | `avoid_preconstructed_levit_put` | `Levit.put(() => existingOwner)` returning an already constructed controller/owner. |
 | `avoid_void_levit_put` | A Levit `put` inferred as `void` inside an arrow-bodied `void` callback (`configure: (scope) => scope.put(C.new)`). Use a block body or explicit `put<C>(...)`. |
 | `avoid_global_levit_in_widgets` | Global `Levit.find*` calls inside Flutter `Widget` or `State` classes instead of `context.levit.find*`. |
-| `avoid_redundant_outer_lwatch` | Returning a root `LWatch` from an `autoWatch: true` `LView`, `LScopedView`, or `LAsyncView`. |
+| `avoid_redundant_outer_lwatch` | Returning a root `LWatch` from an `autoWatch: true` `LView`, `LScopedView`, or `LView.async`. |
 | `avoid_unscoped_overlay` | Raw `showDialog` / `showModalBottomSheet` in Levit Flutter widgets without `LScope.capture` (use `showLevitDialog` / `showLevitModalBottomSheet`). |
-| `avoid_inline_reactive_in_builder` | An `LBuilder` / `LStatusBuilder` source allocated inline (`LBuilder(false.lx, ...)`), which resets on every rebuild and leaks; use `LStateBuilder` or an owner field. |
+| `avoid_inline_reactive_in_builder` | An `LWatch.value` / `LWatch.status` source allocated inline (`LWatch.value(false.lx, ...)`), which resets on every rebuild and leaks; use `LLocalState` or an owner field. |
 
 ### Scope & Suppression
 

@@ -223,7 +223,7 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
         _activeSubscription = null;
         if (completionPolicy == LxStreamCompletionPolicy.close) {
           unawaited(
-            close().catchError((Object error, StackTrace stack) {
+            dispose().catchError((Object error, StackTrace stack) {
               Zone.current.handleUncaughtError(error, stack);
             }),
           );
@@ -253,7 +253,7 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
   ///   only while it has active subscribers.
   ///
   /// Throws a [StateError] if no source stream is currently bound (e.g., an
-  /// unbound [LxStream.idle]) or after [close] / [requestCancel].
+  /// unbound [LxStream.idle]) or after [dispose] / [requestCancel].
   Stream<T> get valueStream {
     if (!_hasBoundSource) {
       throw StateError('No source stream bound or stream has been closed.');
@@ -358,8 +358,7 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
   /// Throws a [StateError] if no source stream is bound or this stream is
   /// closed.
   LxFuture<T> reduce(T Function(T previous, T element) combine) {
-    return LxFuture<T>.from(() => valueStream.reduce(combine),
-        isSensitive: isSensitive);
+    return LxFuture<T>(valueStream.reduce(combine), isSensitive: isSensitive);
   }
 
   /// Folds the stream into a single caller-owned [LxFuture] result.
@@ -370,7 +369,7 @@ class LxStream<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
     R initialValue,
     R Function(R previous, T element) combine,
   ) {
-    return LxFuture<R>.from(() => valueStream.fold(initialValue, combine),
+    return LxFuture<R>(valueStream.fold(initialValue, combine),
         isSensitive: isSensitive);
   }
 }
@@ -414,20 +413,6 @@ class LxFuture<T> extends _LxAsyncVal<T> with _LxAsyncLifecycle<LxStatus<T>> {
           onCancel: null,
         ) {
     _run(future);
-  }
-
-  /// Convenience factory that invokes [futureCallback] immediately and tracks
-  /// the returned [Future].
-  ///
-  /// Note that [futureCallback] runs eagerly on construction, not lazily on
-  /// subscription.
-  ///
-  /// [name] and [isSensitive] apply before initialization observers run.
-  /// Defaults to unnamed and visible. Labels remain visible.
-  factory LxFuture.from(Future<T> Function() futureCallback,
-      {T? initial, String? name, bool isSensitive = false}) {
-    return LxFuture<T>(futureCallback(),
-        initial: initial, name: name, isSensitive: isSensitive);
   }
 
   /// Creates an [LxFuture] without starting an asynchronous operation.

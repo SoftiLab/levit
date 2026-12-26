@@ -53,7 +53,7 @@ with `dart run scripts/check_test_names.dart`. See
    `<T>` in backticks, and specify a language on every fenced code block.
 4. Mark `spi.dart` APIs with `{@category SPI}` and internal/unstable notices;
    show explicit sub-barrel imports (`utilities.dart`, `tasks.dart`,
-   `levit_testing.dart`) when snippets use them.
+   `testing.dart`) when snippets use them.
 5. Do not add resolution-dependent doc lints (`comment_references`,
    `public_member_api_docs`) to `analysis_options.yaml` — they break
    unresolved-import source-only analysis (`scripts/check_source_lints.dart` and

@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 
 import '../example/lib/countdown_interop.dart';
 
@@ -36,6 +36,11 @@ class _StreamControllerOwner extends LevitController {
     super.onInit();
     own(_stream.listen((_) {}));
   }
+}
+
+class _SessionWriter extends LevitController with LevitTasksMixin {
+  @override
+  int get maxConcurrentTasks => 1;
 }
 
 class _FailingCloseOwner extends LevitController {
@@ -75,6 +80,54 @@ void main() {
     });
   });
 
+  testWidgets('session replacement drains an observed write before reopening',
+      (tester) async {
+    final lifecycle = LScopeController();
+    final release = Completer<void>();
+    final events = <String>[];
+    Widget session(int version) => LScope(
+          lifecycle: lifecycle,
+          args: [version],
+          configure: (scope) {
+            scope.drainTimeout = null;
+            events.add('open $version');
+            scope.put(_SessionWriter.new);
+          },
+          child: Builder(builder: (context) {
+            final writer = context.levit.find<_SessionWriter>();
+            return LWatch(() => Text(
+                  writer.isBusy() ? 'busy' : 'idle',
+                  textDirection: TextDirection.ltr,
+                ));
+          }),
+        );
+
+    await tester.pumpWidget(session(1));
+    final writer = lifecycle.scope!.find<_SessionWriter>();
+    final write = writer.runLatestOrNull<int>('save', (_) async {
+      events.add('write');
+      await release.future;
+      events.add('finish');
+      return 1;
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('busy'), findsOneWidget);
+
+    await tester.pumpWidget(session(2));
+    await tester.pump(const Duration(minutes: 1));
+    expect(events, ['open 1', 'write']);
+    expect(writer.isClosing, isTrue);
+
+    release.complete();
+    await tester.pumpAndSettle();
+    expect(await write, isNull);
+    expect(writer.isClosed, isTrue);
+    expect(events, ['open 1', 'write', 'finish', 'open 2']);
+    expect(find.text('idle'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await lifecycle.dispose();
+  });
+
   group('flutter test scope change notifier', () {
     test(
       'LevitTestScope from levit_flutter initializes ChangeNotifier disposal automatically',
@@ -87,7 +140,7 @@ void main() {
         expect(controller.queryController.text, 'levit');
         expect(controller.spy.disposed, isFalse);
 
-        await harness.close();
+        await harness.dispose();
 
         expect(controller.spy.disposed, isTrue);
         expect(
@@ -136,7 +189,7 @@ void main() {
         final streamController = StreamController<int>.broadcast();
         addTearDown(streamController.close);
 
-        final lifecycle = LevitScopeLifecycleController();
+        final lifecycle = LScopeController();
         late _StreamControllerOwner owner;
 
         await tester.pumpWidget(
@@ -167,7 +220,7 @@ void main() {
     testWidgets(
       'closeScopeLifecycleInTest rethrows asynchronous close errors cleanly',
       (tester) async {
-        final lifecycle = LevitScopeLifecycleController();
+        final lifecycle = LScopeController();
 
         await tester.pumpWidget(
           LScope(

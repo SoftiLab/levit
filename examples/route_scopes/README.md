@@ -9,7 +9,7 @@
 The example focuses on:
 
 - `LRouteScope` for route-owned synchronous controller setup.
-- `LAsyncRouteScope` for route-owned async initialization with loading UI.
+- `LRouteScope.async` for route-owned async initialization with loading UI.
 - Reactive `current` / `covered` visibility updates through `LRouteVisibility`.
 - Deterministic disposal when a route is popped or replaced.
 

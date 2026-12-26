@@ -128,7 +128,7 @@ Because missing types can occasionally cause misleading lints, confirmed false p
   ```
 
 - **Directory structure:** Mirror the source directory inside `test/` and split complex suites into focused files by behavior.
-- **Isolation & teardown:** Prefer `LevitTestScope` (from each kit's `levit_testing.dart`) or `await Levit.runInScope(...)` over mutating and resetting the global root scope. In Flutter widget tests with `LScope`/`LAsyncScope`, attach a `LevitScopeLifecycleController` and await `lifecycle.close()` (or `closeScopeLifecycleInTest` when owned broadcast `StreamSubscription`s close inside `FakeAsync`).
+- **Isolation & teardown:** Prefer `LevitTestScope` (from each kit's `testing.dart`) or `await Levit.runInScope(...)` over mutating and resetting the global root scope. In Flutter widget tests with `LScope`/`LScope.async`, attach a `LScopeController` and await `lifecycle.dispose()` (or `closeScopeLifecycleInTest` when owned broadcast `StreamSubscription`s close inside `FakeAsync`).
 - **Coverage discipline:** Publishable packages target 100% instrumented line coverage verified by `dart run scripts/check_coverage.dart --fail-under=100`. Never add `// coverage:ignore-*` directives in `lib/` (rejected by `test/lcov_report_validation_test.dart`).
 
 ---
@@ -208,13 +208,13 @@ Each of the four Pana groups shares a temporary workspace registry across its pa
 
 ### Release a package
 
-1. For `0.4.0`, bump all public packages together.
+1. For `0.5.0`, bump all public packages together.
    Update their pubspec versions, changelogs, and sibling constraints, including
    constraints in examples and benchmarks. Keep the DevTools extension pubspec,
    `extension/devtools/config.yaml`, and the MCP handshake default in sync.
 2. Merge to `main`. Once **Main CI gate** passes, **main_push** pushes one tag
    per unpublished package version at the tested commit. For example, the
-   Flutter kit gets the tag `levit_flutter-v0.4.0`.
+   Flutter kit gets the tag `levit_flutter-v0.5.0`.
 3. The tag run checks the commit's successful **Main CI gate** and publishes the
    matching package using OIDC. If a required sibling version is pending, the
    run waits up to 25 minutes and reports the missing tags on timeout. After

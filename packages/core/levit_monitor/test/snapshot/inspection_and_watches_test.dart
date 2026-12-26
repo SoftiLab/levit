@@ -21,8 +21,8 @@ void main() {
         'a mounted route owns its signal through reconnect and scope replacement',
         () {
       final state = LevitStateSnapshot();
-      const view = 'view:LAsyncRouteScope#12';
-      expect(LevitReactiveModel.nodeForOwnerPath('view::LAsyncRouteScope#12'),
+      const view = 'view:LRouteScope.async#12';
+      expect(LevitReactiveModel.nodeForOwnerPath('view::LRouteScope.async#12'),
           view);
       expect(LevitReactiveModel.nodeForOwnerPath('2:InspectionController'),
           'registration:2:InspectionController');
@@ -31,7 +31,7 @@ void main() {
       state.applyEnvelope(event(2, 'reactive_init', {
         'reactiveId': '7',
         'name': 'routeVisibility',
-        'ownerId': 'view:2:LAsyncRouteScope#12',
+        'ownerId': 'view:2:LRouteScope.async#12',
       }));
       final restored = LevitStateSnapshot()
         ..applyEnvelope(event(3, 'snapshot', {'state': state.toJson()}));
@@ -47,7 +47,7 @@ void main() {
       restored.applyEnvelope(
           event(5, 'scope_create', {'scopeId': 3, 'scopeName': 'Inspection'}));
       restored.applyEnvelope(event(6, 'reactive_metadata',
-          {'reactiveId': '7', 'ownerId': 'view:3:LAsyncRouteScope#12'}));
+          {'reactiveId': '7', 'ownerId': 'view:3:LRouteScope.async#12'}));
       expect(related(view), unorderedEquals(['scope:3', 'reactive:7']));
       restored.applyEnvelope(event(7, 'reactive_dispose', {'reactiveId': '7'}));
       expect(related('scope:3'), isEmpty);
@@ -335,7 +335,7 @@ void main() {
           disabled,
           ...values.reversed
         ]) {
-          await v.close();
+          await v.dispose();
         }
       });
       refresh();
@@ -364,7 +364,7 @@ void main() {
           snapshot.inspectDependencies(
               anchor: 'reactive:${worker.id}')['nodes'],
           contains(containsPair('id', 'reactive:${count.id}')));
-      await worker.close();
+      await worker.dispose();
       refresh();
       expect(
           snapshot.inspectDependencies(anchor: 'reactive:${count.id}')['nodes'],
@@ -391,8 +391,8 @@ void main() {
                     .then((_) => throw StateError('private worker failure')),
               ]),
           enableMonitoring: true));
-      addTearDown(input.close);
-      addTearDown(worker.close);
+      addTearDown(input.dispose);
+      addTearDown(worker.dispose);
       Map stats() {
         refresh();
         return snapshot.variables[worker.id]!.structuredValue!['value'] as Map;
@@ -420,8 +420,8 @@ void main() {
         () async {
       final rx = LxVar<Object?>(null);
       final secret = LxVar('private', isSensitive: true);
-      addTearDown(rx.close);
-      addTearDown(secret.close);
+      addTearDown(rx.dispose);
+      addTearDown(secret.dispose);
       // A monitor may publish just the batch, even when nested values are mutable.
       LevitMonitor.setFilter((event) => event is! LevitReactiveChangeEvent);
       addTearDown(() => LevitMonitor.setFilter(null));
@@ -461,7 +461,7 @@ void main() {
         'enabling sensitivity within a batch keeps earlier writes scrubbed after it is disabled',
         () {
       final rx = LxVar<Object?>(null);
-      addTearDown(rx.close);
+      addTearDown(rx.dispose);
       Levit.batch(() {
         rx.value = {'retained': 'private sample'};
         rx.isSensitive = true;
@@ -485,8 +485,8 @@ void main() {
       addTearDown(() => LevitMonitor.setObfuscator(null));
       final secret = LxVar('private', isSensitive: true);
       final container = LxVar([secret]);
-      addTearDown(secret.close);
-      addTearDown(container.close);
+      addTearDown(secret.dispose);
+      addTearDown(container.dispose);
       refresh();
       final preview = snapshot.variables[container.id]?.structuredValue;
       expect(preview, containsPair('truncated', true));
@@ -495,7 +495,7 @@ void main() {
 
     test('status previews preserve successful and retained null fields', () {
       final source = LxVar<LxStatus<int?>>(LxIdle<int?>());
-      addTearDown(source.close);
+      addTearDown(source.dispose);
       Map? preview() {
         refresh();
         return snapshot.variables[source.id]?.structuredValue?['value'] as Map?;
@@ -525,7 +525,7 @@ void main() {
         'previews bound cyclic and oversized values and distinguish retained null',
         () async {
       final rx = LxVar<Object?>(null);
-      addTearDown(rx.close);
+      addTearDown(rx.dispose);
       Map? preview() {
         refresh();
         return snapshot.variables[rx.id]?.structuredValue;
@@ -549,7 +549,7 @@ void main() {
       rx.value = {1: 'numeric key', '1': 'string key'};
       expect(preview(), containsPair('truncated', true));
       final nested = 7.lx;
-      addTearDown(nested.close);
+      addTearDown(nested.dispose);
       rx.value = [nested];
       expect(preview()?['value'], ['<reactive #${nested.id}>']);
       rx.value = LxError<int>(StateError('failed'));

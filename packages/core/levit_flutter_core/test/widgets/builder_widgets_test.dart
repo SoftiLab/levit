@@ -22,15 +22,16 @@ class _MovableSelector extends StatefulWidget {
 class _MovableSelectorState extends State<_MovableSelector> {
   String read() => context.levit.find<String>();
   @override
-  Widget build(BuildContext context) => LSelectorBuilder<String>(
+  Widget build(BuildContext context) => LWatch.select<String>(
         read,
         (v) => Text(v, textDirection: TextDirection.ltr),
       );
 }
 
 void main() {
-  group('LBuilder, LSelectorBuilder, and LStatusBuilder contracts', () {
-    testWidgets('LBuilder watches updates and switches replacement sources', (
+  group('LWatch.value, LWatch.select, and LWatch.status contracts', () {
+    testWidgets('LWatch.value watches updates and switches replacement sources',
+        (
       tester,
     ) async {
       final rx1 = 100.lx;
@@ -39,7 +40,7 @@ void main() {
 
       Widget buildWidget(LxVar<int> rx) => Directionality(
             textDirection: TextDirection.ltr,
-            child: LBuilder<int>(
+            child: LWatch.value<int>(
               rx,
               (r) {
                 buildCount++;
@@ -72,8 +73,8 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       expect(rx1.hasListener, isFalse);
       expect(rx2.hasListener, isFalse);
-      await rx1.close();
-      await rx2.close();
+      await rx1.dispose();
+      await rx2.dispose();
     });
 
     testWidgets(
@@ -83,8 +84,8 @@ void main() {
     ) async {
       final a = _Equivalent(1);
       final b = _Equivalent(2);
-      Widget view(_Equivalent<int> source) =>
-          LBuilder(source, (x) => Text('$x', textDirection: TextDirection.ltr));
+      Widget view(_Equivalent<int> source) => LWatch.value(
+          source, (x) => Text('$x', textDirection: TextDirection.ltr));
       await tester.pumpWidget(view(a));
       await tester.pumpWidget(view(b));
       b.value = 3;
@@ -93,13 +94,12 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       expect(a.hasListener, isFalse);
       expect(b.hasListener, isFalse);
-      await a.close();
-      await b.close();
+      await a.dispose();
+      await b.dispose();
 
       final sa = _Equivalent<LxStatus<int>>(const LxSuccess(1));
       final sb = _Equivalent<LxStatus<int>>(const LxSuccess(2));
-      Widget statusView(_Equivalent<LxStatus<int>> input) =>
-          LStatusBuilder<int>(
+      Widget statusView(_Equivalent<LxStatus<int>> input) => LWatch.status<int>(
             input,
             onSuccess: (v) => Text('$v', textDirection: TextDirection.ltr),
           );
@@ -111,12 +111,12 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       expect(sa.hasListener, isFalse);
       expect(sb.hasListener, isFalse);
-      await sa.close();
-      await sb.close();
+      await sa.dispose();
+      await sb.dispose();
     });
 
     testWidgets(
-        'LSelectorBuilder computes, updates, switches builder, and disposes', (
+        'LWatch.select computes, updates, switches builder, and disposes', (
       tester,
     ) async {
       final count = 2.lx;
@@ -124,7 +124,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: LSelectorBuilder<int>(
+          home: LWatch.select<int>(
             () => count.value * 2,
             (value) => Text('Value: $value'),
           ),
@@ -139,7 +139,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: LSelectorBuilder<int>(
+          home: LWatch.select<int>(
             () => count.value * 3,
             (value) => Text('Value: $value'),
           ),
@@ -149,7 +149,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
       expect(count.hasListener, isFalse);
-      await count.close();
+      await count.dispose();
     });
 
     testWidgets('moving a stable selector reads the new scope', (tester) async {
@@ -176,7 +176,7 @@ void main() {
     });
 
     testWidgets(
-        'LStatusBuilder renders transitions, replacement source, and safe sensitive fallback',
+        'LWatch.status renders transitions, replacement source, and safe sensitive fallback',
         (
       tester,
     ) async {
@@ -184,7 +184,7 @@ void main() {
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: LStatusBuilder<String>(
+          child: LWatch.status<String>(
             status,
             onSuccess: (data) => Text('Success: $data'),
             onWaiting: (_) => const Text('Waiting'),
@@ -206,7 +206,7 @@ void main() {
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: LStatusBuilder<String>(
+          child: LWatch.status<String>(
             status2,
             onSuccess: (data) => Text('Success: $data'),
           ),
@@ -221,7 +221,7 @@ void main() {
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: LStatusBuilder<int>(
+          child: LWatch.status<int>(
             sensitive,
             onSuccess: (_) => const SizedBox(),
           ),
@@ -232,9 +232,9 @@ void main() {
       expect(find.text('Unable to load data.'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
-      await status.close();
-      await status2.close();
-      await sensitive.close();
+      await status.dispose();
+      await status2.dispose();
+      await sensitive.dispose();
     });
 
     testWidgets('status builder retains null during refresh and failure', (
@@ -245,7 +245,7 @@ void main() {
       await handle.wait;
       await tester.pumpWidget(
         MaterialApp(
-          home: LStatusBuilder<String?>(
+          home: LWatch.status<String?>(
             handle,
             onSuccess: (value) => Text('success:$value'),
             onWaiting: (status) =>
@@ -269,7 +269,7 @@ void main() {
       expect(find.textContaining('error:true:null'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
-      await handle.close();
+      await handle.dispose();
     });
 
     testWidgets('query switch cannot render an obsolete completion', (
@@ -285,7 +285,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: LWatch(
-            () => LStatusBuilder<int>(
+            () => LWatch.status<int>(
               futures[selected.value]!,
               onSuccess: (value) => Text('$value'),
               onWaiting: (_) => const Text('waiting'),
@@ -305,9 +305,9 @@ void main() {
       expect(find.text('2'), findsOneWidget);
       expect(find.text('1'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
-      await selected.close();
+      await selected.dispose();
       for (final item in futures.values) {
-        await item.close();
+        await item.dispose();
       }
     });
   });

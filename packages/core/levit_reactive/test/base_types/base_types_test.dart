@@ -89,7 +89,7 @@ void main() {
         expect(flag.isTrue, isTrue);
 
         aliased.removeListener(listener);
-        aliased.close();
+        aliased.dispose();
       });
     });
   });
@@ -200,12 +200,12 @@ void main() {
         expect(readableVar.value, 5);
         expect(readableComputed.value, 10);
 
-        computed.close();
-        set.close();
-        map.close();
-        list.close();
-        flag.close();
-        variable.close();
+        computed.dispose();
+        set.dispose();
+        map.dispose();
+        list.dispose();
+        flag.dispose();
+        variable.dispose();
       });
     });
 
@@ -230,8 +230,8 @@ void main() {
         expect(copied.name, 'copiedRows');
         expect(copied.isSensitive, isTrue);
 
-        list.close();
-        copied.close();
+        list.dispose();
+        copied.dispose();
       });
 
       test('LxMap supports named initial, name, and isSensitive', () {
@@ -254,8 +254,8 @@ void main() {
         expect(copied.name, 'copiedTokens');
         expect(copied.isSensitive, isTrue);
 
-        map.close();
-        copied.close();
+        map.dispose();
+        copied.dispose();
       });
 
       test('LxSet supports named initial, name, and isSensitive', () {
@@ -278,8 +278,8 @@ void main() {
         expect(copied.name, 'copiedTags');
         expect(copied.isSensitive, isTrue);
 
-        set.close();
-        copied.close();
+        set.dispose();
+        copied.dispose();
       });
     });
   });

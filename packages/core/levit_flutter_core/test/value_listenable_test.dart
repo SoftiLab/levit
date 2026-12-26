@@ -31,7 +31,7 @@ void main() {
       expect(values, [1, null]);
       expect(() => adapter.value, throwsStateError);
       expect(() => adapter.addListener(changed), throwsStateError);
-      await source.close();
+      await source.dispose();
     },
   );
 
@@ -55,7 +55,7 @@ void main() {
       source.add(2);
       expect(notifications, 3);
       adapter.dispose();
-      await source.close();
+      await source.dispose();
     },
   );
 
@@ -70,7 +70,7 @@ void main() {
     expect(adapter.isDisposed, isTrue);
     expect(source.hasListener, isFalse);
     source.value = 2;
-    await source.close();
+    await source.dispose();
   });
 
   test(
@@ -85,7 +85,7 @@ void main() {
       expect(adapter.isDisposed, isTrue);
       expect(source.hasListener, isFalse);
       expect(source.isDisposed, isFalse);
-      await source.close();
+      await source.dispose();
     },
   );
 
@@ -107,7 +107,7 @@ void main() {
     expect((adapter.value as LxSuccess<int>).value, 2);
     expect(statuses.any((s) => s is LxSuccess<int> && s.value == 2), isTrue);
     adapter.dispose();
-    await stream.close();
+    await stream.dispose();
   });
 
   testWidgets(
@@ -131,7 +131,7 @@ void main() {
       expect(source.hasListener, isFalse);
       adapter.dispose();
       expect(source.isDisposed, isFalse);
-      await source.close();
+      await source.dispose();
     },
   );
 

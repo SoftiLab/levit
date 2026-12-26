@@ -168,9 +168,9 @@ class LevitComputedChain extends BenchmarkImplementation {
 
   @override
   Future<void> teardown() async {
-    await root.close();
+    await root.dispose();
     for (var c in chain) {
-      await c.close();
+      await c.dispose();
     }
   }
 }

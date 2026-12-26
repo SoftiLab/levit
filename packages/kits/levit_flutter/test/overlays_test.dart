@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 import 'package:levit_flutter/utilities.dart';
 
 class _PageController extends LevitController {
@@ -235,8 +235,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('captured-value:1'), findsOneWidget);
-        await showLauncher.close();
-        await rebuildDialog.close();
+        await showLauncher.dispose();
+        await rebuildDialog.dispose();
       },
     );
 
@@ -262,7 +262,7 @@ void main() {
   });
 
   group('overlay await removal', () {
-    late LevitScopeLifecycleController lifecycle;
+    late LScopeController lifecycle;
 
     /// Mounts a scope owning [_Workspace] and a launcher that shows the overlay
     /// through [show]. Tapping 'open' records the result in the returned outcome.
@@ -273,7 +273,7 @@ void main() {
       bool nested = false,
     }) async {
       final outcome = _Outcome();
-      lifecycle = LevitScopeLifecycleController();
+      lifecycle = LScopeController();
       final Widget button = Builder(
         builder: (context) => ElevatedButton(
           onPressed: () async {
@@ -437,7 +437,7 @@ void main() {
     testWidgets('awaitRemoval resolves with a zero-duration sheet transition',
         (tester) async {
       final outcome = _Outcome();
-      lifecycle = LevitScopeLifecycleController();
+      lifecycle = LScopeController();
       final instant = AnimationController(
         vsync: const TestVSync(),
         duration: Duration.zero,

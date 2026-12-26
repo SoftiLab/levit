@@ -86,7 +86,7 @@ Future<void> _unrelatedAsyncWork() async {
                 deliveries.every((total) => total == n),
           );
         } finally {
-          await source.close();
+          await source.dispose();
         }
       }
     } finally {
@@ -112,7 +112,7 @@ Future<void> _unrelatedAsyncWork() async {
         () => values.length == n && values.every((v) => v.ownerId == null),
         afterBlock: () async {
           for (final value in values) {
-            await value.close();
+            await value.dispose();
           }
           values.clear();
         },
@@ -196,9 +196,9 @@ Future<void> _computed(int width, {required int passes}) async {
           observed == (width * (width - 1) ~/ 2 + inputs.first.value) * passes,
     );
   } finally {
-    await sum.close();
+    await sum.dispose();
     for (final input in inputs) {
-      await input.close();
+      await input.dispose();
     }
   }
 }
@@ -218,7 +218,7 @@ Future<void> _listEdit() async {
       }
     }, () => hits == n && list[10] == n - 1);
   } finally {
-    await list.close();
+    await list.dispose();
   }
 }
 
@@ -238,7 +238,7 @@ Future<void> _tasks(int history) async {
       type: LevitTaskEventType.progress,
       taskId: 'active',
       progress: 0.5,
-      metadata: const LevitTaskMetadata(blocksUserInteraction: true),
+      metadata: const LevitTaskMeta(blocksUserInteraction: true),
     );
     await _measure(
       'Progress with $history completed tasks',

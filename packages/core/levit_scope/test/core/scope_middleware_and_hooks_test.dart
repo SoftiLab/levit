@@ -305,7 +305,7 @@ void main() {
         final observer = _TestCreateObserver(myHook);
 
         LevitScope.addMiddleware(observer);
-        levit.lazyPut(() => 'test', isFactory: true);
+        levit.putFactory(() => 'test');
         levit.find<String>();
 
         expect(hookCalled, isTrue);
@@ -352,7 +352,7 @@ void main() {
         LevitScope.addMiddleware(obs1);
         LevitScope.addMiddleware(obs2);
 
-        levit.lazyPut(() => 'test', isFactory: true);
+        levit.putFactory(() => 'test');
         levit.find<String>();
 
         // Since obs2 is added AFTER obs1...
@@ -385,7 +385,7 @@ void main() {
         LevitScope.addMiddleware(observer);
         LevitScope.removeMiddleware(observer);
 
-        levit.lazyPut(() => 'test', isFactory: true);
+        levit.putFactory(() => 'test');
         levit.find<String>();
 
         expect(hookCalled, isFalse);
@@ -404,7 +404,7 @@ void main() {
         LevitScope.addMiddleware(observer);
         addTearDown(() => LevitScope.removeMiddleware(observer));
         final service = _Service();
-        scope.lazyPut(() => service, isFactory: true);
+        scope.putFactory(() => service);
         expect(scope.find<_Service>(), same(service));
         service.failure = ArgumentError('attachment failed');
         expect(() => scope.find<_Service>(), throwsA(same(service.failure)));
@@ -493,7 +493,7 @@ void main() {
 
       test('called on putFactory instantiation', () {
         final scope = levit.createScope('test');
-        scope.lazyPut(() => LifecycleService(), isFactory: true);
+        scope.putFactory(() => LifecycleService());
 
         final service = scope.find<LifecycleService>();
 
@@ -524,8 +524,7 @@ void main() {
 
       test('called on putFactoryAsync instantiation', () async {
         final scope = levit.createScope('test');
-        scope.lazyPutAsync(() async => AsyncLifecycleService(),
-            isFactory: true);
+        scope.putFactoryAsync(() async => AsyncLifecycleService());
 
         final service = await scope.findAsync<AsyncLifecycleService>();
 
@@ -660,15 +659,44 @@ void main() {
       await scope.dispose();
     });
 
+    for (final lookup in ['find', 'findAsync', 'async factory']) {
+      test(
+          'a failed $lookup observer releases only newly admitted factory results',
+          () async {
+        final scope = LevitScope.root();
+        addTearDown(scope.dispose);
+        var result = _TrackedService();
+        if (lookup == 'async factory') {
+          scope.putFactoryAsync(() async => result);
+        } else {
+          scope.putFactory(() => result);
+        }
+        Future<_TrackedService> resolve() async => lookup == 'find'
+            ? scope.find<_TrackedService>()
+            : await scope.findAsync<_TrackedService>();
+        final original = await resolve();
+        middleware.failResolve = true;
+        await expectLater(resolve(), throwsStateError);
+        await scope.waitForInitialization();
+        expect(original.disposed, isFalse);
+        result = _TrackedService();
+        await expectLater(resolve(), throwsStateError);
+        await scope.waitForInitialization();
+        expect(result.disposed, isTrue);
+        expect(await scope.releaseFactoryInstance(original), isTrue);
+        expect(original.disposed, isTrue);
+      });
+    }
+
     test(
         'throwing onDependencyResolve rolls back newly created factory instance',
         () async {
       final scope = LevitScope.root();
       late _TrackedService created;
-      scope.lazyPut(() {
+      scope.putFactory(() {
         created = _TrackedService();
         return created;
-      }, isFactory: true);
+      });
 
       middleware.failResolve = true;
       expect(() => scope.find<_TrackedService>(), throwsStateError);

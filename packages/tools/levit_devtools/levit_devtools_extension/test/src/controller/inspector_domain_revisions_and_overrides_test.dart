@@ -9,7 +9,7 @@ import 'package:levit_devtools_extension/src/controller/inspector_scope.dart';
 import 'package:levit_devtools_extension/src/controller/inspector_session_controller.dart';
 import 'package:levit_devtools_extension/src/controller/tasks_controller.dart';
 import 'package:levit_devtools_extension/src/controller/timeline_controller.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 import 'package:levit_monitor/spi.dart';
 
 import '../../inspector_controller_test.dart' show FakeDevToolsClient;
@@ -35,7 +35,7 @@ void main() {
       'log events only invalidate timelineRevision while keeping graph and task models memoized',
       () async {
         final testScope = LevitTestScope(name: 'domain_revisions');
-        addTearDown(testScope.close);
+        addTearDown(testScope.dispose);
         final scope = testScope.scope;
         final client = scope.put<FakeDevToolsClient>(
           () => FakeDevToolsClient(
@@ -99,7 +99,7 @@ void main() {
       'scoped inspectorPreferencesStore override customizes diagnostic thresholds',
       () async {
         final testScope = LevitTestScope(name: 'preferences_override');
-        addTearDown(testScope.close);
+        addTearDown(testScope.dispose);
         final scope = testScope.scope;
         scope.applyOverrides([
           inspectorPreferencesStore.overrideWith((_) {
@@ -158,7 +158,7 @@ void main() {
       'overlapping refresh calls supersede stale snapshots via runLatest',
       () async {
         final testScope = LevitTestScope(name: 'refresh_restart');
-        addTearDown(testScope.close);
+        addTearDown(testScope.dispose);
         final scope = testScope.scope;
         final client = scope.put<_ControllableSnapshotClient>(
           _ControllableSnapshotClient.new,

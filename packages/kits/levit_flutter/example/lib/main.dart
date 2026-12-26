@@ -51,8 +51,8 @@ class CircleData {
 
   /// Closes the reactive state owned by this circle.
   void dispose() {
-    position.close();
-    radius.close();
+    position.dispose();
+    radius.dispose();
   }
 }
 

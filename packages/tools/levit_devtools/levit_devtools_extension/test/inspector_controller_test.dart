@@ -9,7 +9,7 @@ import 'package:levit_devtools_extension/src/controller/inspector_scope.dart';
 import 'package:levit_devtools_extension/src/controller/inspector_session_controller.dart';
 import 'package:levit_devtools_extension/src/controller/tasks_controller.dart';
 import 'package:levit_devtools_extension/src/controller/timeline_controller.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 import 'package:levit_monitor/spi.dart';
 
 import '../../../../../test/fixtures/inspector_events.dart';
@@ -79,7 +79,7 @@ void main() {
     test('comparison is frozen across live events and resets with the producer',
         () async {
       final harness = LevitTestScope();
-      addTearDown(harness.close);
+      addTearDown(harness.dispose);
       final client = harness.put(() => FakeDevToolsClient(
             snapshotResult: const LevitRemoteSnapshotResult(
                 attached: true, snapshot: {'sessionId': 'field', 'lastSeq': 0}),
@@ -142,7 +142,7 @@ void main() {
     test('pending work and related events match the producer records',
         () async {
       final harness = LevitTestScope();
-      addTearDown(harness.close);
+      addTearDown(harness.dispose);
       final client = harness.put(_DelayedHistoryClient.new);
       configureInspectorScope(harness.scope, client: client);
       final session = harness.find<InspectorSessionController>();
@@ -177,7 +177,7 @@ void main() {
         'errors during refresh appear once in diagnostics and respect redaction',
         () async {
       final harness = LevitTestScope();
-      addTearDown(harness.close);
+      addTearDown(harness.dispose);
       final client = harness.put(_DelayedHistoryClient.new);
       client.snapshotResult = const LevitRemoteSnapshotResult(
         attached: true,
@@ -231,7 +231,7 @@ void main() {
     test('a first history error after an empty snapshot reaches Diagnostics',
         () async {
       final harness = LevitTestScope();
-      addTearDown(harness.close);
+      addTearDown(harness.dispose);
       final client = harness.put(_DelayedHistoryClient.new);
       client.snapshotResult = const LevitRemoteSnapshotResult(
         attached: true,
@@ -249,7 +249,7 @@ void main() {
     test('the newest errors survive a busy refresh and stay in order',
         () async {
       final harness = LevitTestScope();
-      addTearDown(harness.close);
+      addTearDown(harness.dispose);
       final client = harness.put(_DelayedHistoryClient.new);
       client.snapshotResult = LevitRemoteSnapshotResult(
         attached: true,
@@ -284,7 +284,7 @@ void main() {
         'a task arriving during refresh survives overflow of the live event queue',
         () async {
       final testScope = LevitTestScope(name: 'task_refresh');
-      addTearDown(testScope.close);
+      addTearDown(testScope.dispose);
       final scope = testScope.scope;
       final client =
           scope.put<_DelayedHistoryClient>(_DelayedHistoryClient.new);
@@ -335,7 +335,7 @@ void main() {
           });
 
       final testScope = LevitTestScope(name: 'task_inspector');
-      addTearDown(testScope.close);
+      addTearDown(testScope.dispose);
       final scope = testScope.scope;
       final client = scope.put<FakeDevToolsClient>(
         () => FakeDevToolsClient(
@@ -394,7 +394,7 @@ void main() {
       final snapshot = LevitStateSnapshot(maxEvents: 0)..applyEnvelope(start);
 
       final testScope = LevitTestScope(name: 'isolate_inspector');
-      addTearDown(testScope.close);
+      addTearDown(testScope.dispose);
       final scope = testScope.scope;
       final client = scope.put<FakeDevToolsClient>(
         () => FakeDevToolsClient(
@@ -560,7 +560,7 @@ void main() {
         expect(timeline.filteredTimeline, isEmpty);
         expect(session.snapshot.scopes.length, 1);
 
-        await testScope.close();
+        await testScope.dispose();
         expect(client.disposed, isTrue);
       },
     );

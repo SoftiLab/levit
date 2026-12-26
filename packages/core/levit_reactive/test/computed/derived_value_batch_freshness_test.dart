@@ -352,9 +352,9 @@ void main() {
       rate = 5;
       price.refresh();
       expect(values, [45, 55]);
-      await total.close();
-      await price.close();
-      await amount.close();
+      await total.dispose();
+      await price.dispose();
+      await amount.dispose();
     });
 
     test('fixing a newly read input recovers a failed eager branch', () async {
@@ -369,9 +369,9 @@ void main() {
       expect(values, [10]);
       enabled.value = false;
       expect(divisor.hasListener, isFalse);
-      await result.close();
-      await enabled.close();
-      await divisor.close();
+      await result.dispose();
+      await enabled.dispose();
+      await divisor.dispose();
     });
   });
 
@@ -441,7 +441,7 @@ void main() {
       expect(await profile.wait, 'profile of secret');
       expect(profile.isSensitive, isTrue);
       expect(recorder.visible, isEmpty);
-      await profile.close();
+      await profile.dispose();
     });
 
     test('declaring a derived value visible stops inheritance', () {
@@ -488,7 +488,7 @@ void main() {
         config.refresh();
 
         expect(await result.wait, 2);
-        await result.close();
+        await result.dispose();
       });
     });
   });

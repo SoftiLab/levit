@@ -39,13 +39,13 @@ void main() {
       expect(caughtError, isNull);
     });
 
-    testWidgets('LBuilder bridges ancestor LScope into Levit.find', (
+    testWidgets('LWatch.value bridges ancestor LScope into Levit.find', (
       tester,
     ) async {
       Levit.put(() => _BridgedService('Global'), tag: 'test');
 
       final count = LxVar(0);
-      addTearDown(count.close);
+      addTearDown(count.dispose);
       String? foundValue;
 
       await tester.pumpWidget(
@@ -53,7 +53,7 @@ void main() {
           configure: (scope) {
             scope.put(() => _BridgedService('Scoped'), tag: 'test');
           },
-          child: LBuilder(count, (val) {
+          child: LWatch.value(count, (val) {
             foundValue = Levit.find<_BridgedService>(tag: 'test').value;
             return Container();
           }),
@@ -63,7 +63,8 @@ void main() {
       expect(foundValue, 'Scoped');
     });
 
-    testWidgets('LBuilder and LWatch track scope replacement and reparenting', (
+    testWidgets(
+        'LWatch.value and LWatch track scope replacement and reparenting', (
       tester,
     ) async {
       final tick = 0.lx;
@@ -75,8 +76,8 @@ void main() {
       final statusKey = GlobalKey();
 
       addTearDown(() async {
-        await tick.close();
-        await status.close();
+        await tick.dispose();
+        await status.dispose();
       });
 
       Widget buildTree({required String generation, required bool moveChild}) {
@@ -86,17 +87,17 @@ void main() {
               key: watchKey,
               () => Text('W:${Levit.find<String>()}:${tick()}'),
             ),
-            LBuilder(
+            LWatch.value(
               tick,
               key: builderKey,
               (v) => Text('B:${Levit.find<String>()}:$v'),
             ),
-            LSelectorBuilder(
+            LWatch.select(
               () => tick() * 2,
               key: selectorKey,
               (v) => Text('S:${Levit.find<String>()}:$v'),
             ),
-            LStatusBuilder(
+            LWatch.status(
               status,
               key: statusKey,
               onSuccess: (v) => Text('ST:${Levit.find<String>()}:$v'),

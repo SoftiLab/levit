@@ -42,7 +42,7 @@ class _Plain extends LevitController with LevitTasksMixin {
   final void Function(Object, StackTrace)? onTaskError;
 }
 
-class _Reactive extends LevitController with LevitReactiveTasksMixin {}
+class _Reactive extends LevitController with LevitTasksMixin {}
 
 Never _fail(LevitTaskContext _) => throw StateError('failed');
 
@@ -59,6 +59,67 @@ Future<List<Object>> _uncaught(Future<void> Function() body) async {
 }
 
 void main() {
+  test('cancelling a queued sibling preserves promotion and join order',
+      () async {
+    final engine = LevitTaskEngine(maxConcurrent: 2);
+    final release = Completer<int>();
+    final started = Completer<void>();
+    final order = <int>[];
+    final first = engine.schedule<int>((_) {
+      started.complete();
+      return release.future;
+    }, id: 'write');
+    await started.future;
+
+    LevitTaskExecution<int> enqueue(int value) => engine.submit<int>((_) {
+          order.add(value);
+          return value;
+        }, id: 'write', conflictPolicy: LevitTaskPolicy.enqueue);
+    final second = enqueue(2);
+    final third = enqueue(3);
+    final last = enqueue(4);
+    final joined = engine.schedule<int>((_) => fail('must join the tail'),
+        id: 'write', conflictPolicy: LevitTaskPolicy.join);
+    third.cancel();
+    expect(await third.outcome, isA<LevitTaskCancelled<int>>());
+    expect(order, isEmpty);
+    expect(engine.pendingCount, 2);
+
+    release.complete(1);
+    expect(await Future.wait([first, second.result, last.result, joined]),
+        [1, 2, 4, 4]);
+    expect(order, [2, 4]);
+    expect(await engine.schedule((_) => 5, id: 'write'), 5);
+    await engine.dispose();
+  });
+
+  test('restart preserves same-key work admitted by a cancellation callback',
+      () async {
+    final engine = LevitTaskEngine(maxConcurrent: 1);
+    final release = Completer<void>();
+    final blocker = engine.schedule<void>((_) => release.future);
+    final order = <String>[];
+    late Future<void> callback;
+    final queued = engine.submit<void>(
+      (_) => fail('superseded work must stay cancelled'),
+      id: 'save',
+      onCancel: () {
+        callback =
+            engine.schedule<void>((_) => order.add('callback'), id: 'save');
+      },
+    );
+    final replacement = engine.schedule<void>(
+      (_) => order.add('replacement'),
+      id: 'save',
+      conflictPolicy: LevitTaskPolicy.restart,
+    );
+    expect(await queued.outcome, isA<LevitTaskSuperseded<void>>());
+    release.complete();
+    await Future.wait([blocker, callback, replacement]);
+    expect(order, ['callback', 'replacement']);
+    await engine.dispose();
+  });
+
   group('cancelled task slot release', () {
     /// Fills every slot of [engine] with running work that ignores cancellation.
     List<Completer<void>> occupy(FakeAsync clock, LevitTaskEngine engine) {
@@ -76,6 +137,7 @@ void main() {
       test('lets the newest search start after superseded ones hang', () {
         fakeAsync((clock) {
           final controller = _Search()..onInit();
+          controller.taskEngine.cancellationGrace = const Duration(seconds: 1);
           for (var i = 0; i < 8; i++) {
             controller
                 .runLatestOrNull('search', (_) => Completer<int>().future)
@@ -96,7 +158,8 @@ void main() {
 
       test('releases its slot when it is cancelled while others wait', () {
         fakeAsync((clock) {
-          final engine = LevitTaskEngine(maxConcurrent: 2);
+          final engine = LevitTaskEngine(
+              maxConcurrent: 2, cancellationGrace: const Duration(seconds: 1));
           occupy(clock, engine);
           var started = 0;
           for (var i = 0; i < 2; i++) {
@@ -115,7 +178,8 @@ void main() {
 
       test('keeps its slot while nothing waits, without a timer', () {
         fakeAsync((clock) {
-          final engine = LevitTaskEngine(maxConcurrent: 1);
+          final engine = LevitTaskEngine(
+              maxConcurrent: 1, cancellationGrace: const Duration(seconds: 1));
           occupy(clock, engine);
           engine.cancelAll();
           clock.flushMicrotasks();
@@ -126,7 +190,8 @@ void main() {
 
       test('ends without affecting the work that took its slot', () {
         fakeAsync((clock) {
-          final engine = LevitTaskEngine(maxConcurrent: 1);
+          final engine = LevitTaskEngine(
+              maxConcurrent: 1, cancellationGrace: const Duration(seconds: 1));
           final old = occupy(clock, engine).single;
           engine.cancel('work-0');
           final gate = Completer<void>();
@@ -151,14 +216,15 @@ void main() {
 
       test('that stops in time never overlaps its replacement', () {
         fakeAsync((clock) {
-          final engine = LevitTaskEngine(maxConcurrent: 1);
+          final engine = LevitTaskEngine(
+              maxConcurrent: 1, cancellationGrace: const Duration(seconds: 1));
           final old = occupy(clock, engine).single;
           final events = <String>[];
           old.future.then((_) => events.add('old ended'));
           engine.schedule<void>(
             (_) => events.add('new started'),
             id: 'work-0',
-            conflictPolicy: LevitTaskConflictPolicy.restart,
+            conflictPolicy: LevitTaskPolicy.restart,
           );
 
           clock.elapse(const Duration(milliseconds: 900));
@@ -171,10 +237,9 @@ void main() {
         });
       });
 
-      test('keeps its slot for as long as the engine is told to wait', () {
+      test('holds the slot by default until a grace period is configured', () {
         fakeAsync((clock) {
-          final engine =
-              LevitTaskEngine(maxConcurrent: 1, cancellationGrace: null);
+          final engine = LevitTaskEngine(maxConcurrent: 1);
           occupy(clock, engine);
           engine.cancelAll();
           var started = false;
@@ -215,7 +280,7 @@ void main() {
       );
       final engine = LevitTaskEngine(maxConcurrent: 1);
       expect(() => engine.cancellationGrace = negative, throwsArgumentError);
-      expect(engine.cancellationGrace, const Duration(seconds: 1));
+      expect(engine.cancellationGrace, isNull);
     });
   });
 
@@ -286,8 +351,8 @@ void main() {
 
       expect(ran.toSet(), {'listener', 'worker', 'computed'});
       expect(ran.where((name) => name == 'listener'), hasLength(2));
-      await worker.close();
-      await results.close();
+      await worker.dispose();
+      await results.dispose();
     });
 
     test('the body of a leaf still cannot wait on its own slot', () async {
@@ -404,7 +469,7 @@ void main() {
         await done.future;
 
         expect(depths, hasLength(lessThanOrEqualTo(2)));
-        await worker.close();
+        await worker.dispose();
       });
 
       test('through a worker bound to a scope keep their zone depth', () async {
@@ -425,7 +490,7 @@ void main() {
         await done.future;
 
         expect(depths, hasLength(lessThanOrEqualTo(2)));
-        await worker.close();
+        await worker.dispose();
         await scope.dispose();
       });
     });
@@ -461,7 +526,7 @@ void main() {
             },
             id: 'work',
             priority: LevitTaskPriority.low,
-            conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+            conflictPolicy: LevitTaskPolicy.coalesceLatest,
           );
 
           final snapshot = engine.taskTree.value;
@@ -489,7 +554,7 @@ void main() {
             },
             id: 'work',
             priority: LevitTaskPriority.high,
-            conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+            conflictPolicy: LevitTaskPolicy.coalesceLatest,
           );
 
           blockerGate.complete();
@@ -655,17 +720,17 @@ void main() {
         final joined = engine.submit(
           (_) => 2,
           id: 'queued',
-          conflictPolicy: LevitTaskConflictPolicy.join,
+          conflictPolicy: LevitTaskPolicy.join,
         );
         final tail = engine.submit(
           (_) => 3,
           id: 'active',
-          conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+          conflictPolicy: LevitTaskPolicy.coalesceLatest,
         );
         final replacement = engine.submit(
           (_) => 4,
           id: 'active',
-          conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+          conflictPolicy: LevitTaskPolicy.coalesceLatest,
         );
         expect(engine.pendingCount, 2);
         expect(tail.executionId, replacement.executionId);
@@ -675,7 +740,7 @@ void main() {
         final restarted = engine.submit(
           (_) => 5,
           id: 'active',
-          conflictPolicy: LevitTaskConflictPolicy.restart,
+          conflictPolicy: LevitTaskPolicy.restart,
         );
         expect(engine.pendingCount, 1);
         expect(await tail.outcome, isA<LevitTaskSuperseded<int>>());
@@ -712,13 +777,11 @@ void main() {
       final first =
           a.run(() => engine.schedule((_) => gate.future, id: 'read'));
       final tail = a.run(() => engine.schedule((_) => 'stale',
-          id: 'read', conflictPolicy: LevitTaskConflictPolicy.coalesceLatest));
+          id: 'read', conflictPolicy: LevitTaskPolicy.coalesceLatest));
       final latest = b.run(() => engine.schedule((_) async {
             await Future<void>.value();
             return Levit.find<String>();
-          },
-              id: 'read',
-              conflictPolicy: LevitTaskConflictPolicy.coalesceLatest));
+          }, id: 'read', conflictPolicy: LevitTaskPolicy.coalesceLatest));
       final attempts = <String>[];
       final queued = b.run(() => engine.schedule((_) {
             attempts.add(Levit.find<String>());
@@ -807,7 +870,7 @@ void main() {
             old.result, throwsA(isA<LevitTaskSupersededException>()));
         final replacement = engine.schedule((_) => 'new',
             id: 'profile',
-            conflictPolicy: LevitTaskConflictPolicy.restart,
+            conflictPolicy: LevitTaskPolicy.restart,
             cachePolicy: policy);
         try {
           if (slots == 2) expect(await replacement, 'new');
@@ -899,7 +962,7 @@ void main() {
           unawaited(engine.schedule<void>((_) async {
             await Future<void>.delayed(Duration.zero);
             throw StateError('failed');
-          }, id: 'join', conflictPolicy: LevitTaskConflictPolicy.join));
+          }, id: 'join', conflictPolicy: LevitTaskPolicy.join));
         }
       });
       expect(errors, hasLength(1));
@@ -910,9 +973,9 @@ void main() {
         Future<void> wait(LevitTaskContext context) => context.cancelled;
         unawaited(engine.schedule(wait, id: 'search'));
         unawaited(engine.schedule(wait,
-            id: 'search', conflictPolicy: LevitTaskConflictPolicy.restart));
+            id: 'search', conflictPolicy: LevitTaskPolicy.restart));
         unawaited(engine.schedule(wait,
-            id: 'search', conflictPolicy: LevitTaskConflictPolicy.drop));
+            id: 'search', conflictPolicy: LevitTaskPolicy.drop));
         engine.cancelAll();
       });
       expect(errors, isEmpty);

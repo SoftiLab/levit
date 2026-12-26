@@ -1,3 +1,18 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Breaking
+
+- Cancelled tasks retain their slots until exit by default. Set a finite
+  `LevitTaskEngine.cancellationGrace` to let waiting work overlap them.
+- Re-export the `0.5.0` API polish from `levit_dart` (single lazy
+  `LevitTasksMixin`, `LxAsyncMap`, `LevitTaskPolicy`, `LevitTaskMeta`,
+  `putFactory` / `putFactoryAsync`, `alias`, `findStoreAsync`, `dispose()`).
+- Rename `package:levit/levit_testing.dart` to `package:levit/testing.dart`.
+
+Requires `levit_dart` at `^0.5.0`.
+
 ## 0.4.0
 
 The planned 0.3.1 release was skipped. Its changes are included here. See the

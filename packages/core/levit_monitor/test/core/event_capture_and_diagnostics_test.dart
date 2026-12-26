@@ -64,7 +64,7 @@ void main() {
           expect(custom.toJson()['extra'], 'preserved');
           expect(custom.timestamp, DateTime.utc(2026, 1, 2, 3, 4, 5, 123, 456));
         }
-        source.close();
+        source.dispose();
       }
     });
 
@@ -88,6 +88,95 @@ void main() {
             '${'x' * LevitEventEnvelope.maxPreviewStringLength}<truncated>',
         'truncated': true,
       });
+    });
+
+    test('scope and dependency capture preserve wire order and nullable fields',
+        () {
+      final info = LevitDependency<int>(instance: 42);
+      for (final event in <LevitMonitorEvent>[
+        LevitScopeCreateEvent(
+            sessionId: 's', scopeId: 1, scopeName: 'app', parentScopeId: null),
+        LevitDependencyInstanceCreateEvent(
+            sessionId: 's',
+            scopeId: 1,
+            scopeName: 'app',
+            key: 'int',
+            info: info),
+        LevitDependencyRegisterEvent(
+            sessionId: 's',
+            scopeId: 1,
+            scopeName: 'app',
+            key: 'int',
+            info: info,
+            source: 'put'),
+        LevitDependencyInstanceReadyEvent(
+            sessionId: 's',
+            scopeId: 1,
+            scopeName: 'app',
+            key: 'int',
+            info: info,
+            instance: 42),
+        LevitDependencyResolveEvent(
+            sessionId: 's',
+            scopeId: 1,
+            scopeName: 'app',
+            key: 'int',
+            info: info,
+            source: 'find'),
+        LevitDependencyDeleteEvent(
+            sessionId: 's',
+            scopeId: 1,
+            scopeName: 'app',
+            key: 'int',
+            info: info,
+            source: 'dispose'),
+        LevitScopeDisposeEvent(sessionId: 's', scopeId: 1, scopeName: 'app'),
+      ]) {
+        final expected = event.toJson()..['category'] = 'di';
+        final frozen = event.freeze();
+        final data = frozen.toJson();
+        expect(frozen.encode(), jsonEncode(expected));
+        expect(data.keys, orderedEquals(expected.keys));
+        expect(data.length, expected.length);
+        for (final key in expected.keys) {
+          expect(data.containsKey(key), isTrue);
+          expect(data[key], expected[key]);
+        }
+        expect(data.containsKey('missing'), isFalse);
+        expect(data['missing'], isNull);
+        expect(() => data['key'] = 'changed', throwsUnsupportedError);
+      }
+    });
+
+    test(
+        'custom DI capture preserves edits, live keys and detached nested data',
+        () {
+      final nested = <int>[1];
+      final custom = LevitEventEnvelope.capture((fields) {
+        fields['seq'] = 1;
+        fields['timestamp'] = 'start';
+        fields['sessionId'] = 's';
+        fields['type'] = 'scope_progress';
+        fields['version'] = 1;
+        fields['type'] = 'custom';
+        fields['values'] = nested;
+        nested.add(2);
+        return fields;
+      }, category: 'di');
+      expect(custom.type, 'custom');
+      expect(custom.data['version'], 1);
+      expect(custom.data['values'], [1]);
+      expect(
+          () => (custom.data['values'] as List).add(3), throwsUnsupportedError);
+      final edited = LevitEventEnvelope.capture((fields) {
+        fields['seq'] = 1;
+        final keys = fields.keys;
+        expect(fields.remove('seq'), 1);
+        fields['category'] = 'override';
+        expect(keys, ['category']);
+        return fields;
+      }, category: 'di');
+      expect(edited.data, {'category': 'override'});
     });
 
     test('capture builder seals retained fields and freezes at assignment', () {

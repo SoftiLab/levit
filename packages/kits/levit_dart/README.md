@@ -15,10 +15,10 @@ For application code, prefer the single-import kits [`levit`](https://pub.dev/pa
 
 | Entry point | Provides |
 | :-- | :-- |
-| `package:levit_dart/levit_dart.dart` | Core runtime plus `LevitTasksMixin`, `LevitReactiveTasksMixin`, `LevitRetryPolicy`, and task outcome/cancellation/exception types. |
-| `package:levit_dart/utilities.dart` | Keyed queries (`lxAsyncMap`, `LevitAsyncMap`, `LevitAsyncMapEntry`), managed loops (`LevitLoopEngine`, `LevitLoopService`, `LevitLoopMixin`), and timers (`LevitTimeMixin`, `LevitCountdown`). |
+| `package:levit_dart/levit_dart.dart` | Core runtime plus `LevitTasksMixin`, `LevitRetryPolicy`, and task outcome/cancellation/exception types. |
+| `package:levit_dart/utilities.dart` | Keyed queries (`lxAsyncMap`, `LxAsyncMap`, `LxAsyncMapEntry`), managed loops (`LevitLoopEngine`, `LevitLoopService`, `LevitLoopMixin`), and timers (`LevitTimeMixin`, `LevitCountdown`). |
 | `package:levit_dart/tasks.dart` | Standalone `LevitTaskEngine`, `LevitTaskGroup`, isolate offload (`LevitIsolateTaskContext`), caching, `LevitTaskMiddleware`, `LevitTaskTelemetry`, and `LevitTaskTracker`. |
-| `package:levit_dart/levit_testing.dart` | Default barrel plus `LevitTestScope` for isolated overrides, async tracking, and awaited teardown. |
+| `package:levit_dart/testing.dart` | Default barrel plus `LevitTestScope` for isolated overrides, async tracking, and awaited teardown. |
 
 ---
 
@@ -26,24 +26,27 @@ For application code, prefer the single-import kits [`levit`](https://pub.dev/pa
 
 ```yaml
 dependencies:
-  levit_dart: ^0.4.0
+  levit_dart: ^0.5.0
 ```
 
 ```dart
 import 'package:levit_dart/levit_dart.dart';
 
-class SyncController extends LevitController with LevitReactiveTasksMixin {
+class SyncController extends LevitController with LevitTasksMixin {
+  SyncController(this.writeChanges);
+  final Future<void> Function() writeChanges;
+
   Future<void> sync() async {
     await runTask<void>(
       (task) async {
         task.reportProgress(0.25);
-        await repository.sync();
+        await writeChanges();
         task.throwIfCancelled();
         task.reportProgress(1);
       },
       id: 'sync',
-      conflictPolicy: LevitTaskConflictPolicy.join,
-      metadata: const LevitTaskMetadata(
+      conflictPolicy: LevitTaskPolicy.join,
+      metadata: const LevitTaskMeta(
         category: 'sync',
         blocksUserInteraction: true,
       ),
@@ -56,14 +59,9 @@ class SyncController extends LevitController with LevitReactiveTasksMixin {
 
 ## Structured Tasks & Conflict Policies
 
-Choose the mixin that fits your controller:
+Use `LevitTasksMixin` to schedule work, retry failures, and cancel tasks. It records task history even before the first observer. The controller creates `tasks`, `isBusy`, `totalProgress`, and `hasBlockingTasks` on first read. Reading them from another scope leaves ownership with the controller. Submitting work from an async computed value does not subscribe it to task history.
 
-| Mixin | Use when | Primary API |
-| :-- | :-- | :-- |
-| `LevitTasksMixin` | Scheduling, retries, caching, and cancellation without UI-facing reactive task state. | `runTask`, `runDrop`, `runLatest`, `taskGroup.runGroup` |
-| `LevitReactiveTasksMixin` | Reactive busy state, progress, and blocking indicators observable by UI. | Above plus `tasks`, `isBusy`, `totalProgress`, `hasBlockingTasks` |
-
-Both mixins own a `LevitTaskEngine` (default `8` concurrent slots, `256` pending queue capacity, 4:2:1 high/normal/low priority fairness) and drain active runners during `onBeforeClose` before releasing other owned resources.
+The mixin owns a `LevitTaskEngine` with 8 concurrent slots, 256 pending queue entries, and 4:2:1 high/normal/low priority fairness by default. It drains active runners during `onBeforeClose` before releasing other owned resources.
 
 ### Conflict Policies
 
@@ -74,7 +72,7 @@ When submissions share a logical `id` inside the same group:
 | `reject` *(default)* | `runTask(..., id: id)` | Fails the new call with `LevitTaskConflictException`. |
 | `join` | `runJoin(id, task)` | Shares the result of the latest outstanding execution. |
 | `drop` | `runDrop(id, task)` | Ignores the new call with `LevitTaskDroppedException`. |
-| `restart` | `runLatest(id, task)` / `runLatestOrNull(id, task)` | Cooperatively cancels outstanding work and admits the replacement (`runLatestOrNull` returns `null` when superseded/cancelled). |
+| `restart` | `runLatest(id, task)` / `runLatestOrNull(id, task)` | Cooperatively cancels outstanding work and immediately gives the replacement the visible status (`runLatestOrNull` returns `null` when superseded/cancelled). |
 | `enqueue` | `runQueued(id, task)` | Runs every submission in FIFO order. |
 | `coalesceLatest` | `runCoalesceLatest(id, task)` | Finishes the current run, then runs once more with the latest submission. |
 
@@ -100,7 +98,7 @@ await taskGroup.runGroup((group) async {
 
 **Core scheduling & safety guarantees:**
 - **Deadlines & retries:** Deadlines are absolute `DateTime` values (including queue wait) inherited by descendants. `LevitRetryPolicy` requires an explicit `shouldRetry(error, stack)` predicate with capped exponential backoff and jitter; cancellation and deadline errors are never retried.
-- **Work that ignores cancellation:** Cancelled or superseded work gives up its worker slot after `cancellationGrace` (1 second by default) when other work is waiting. Pass `cancellationGrace: null` to `LevitTaskEngine` when overlap must never occur.
+- **Cancelled work** keeps its slot until it exits by default. Set `maxConcurrentTasks` to one for serialized runners. For independent searches, opt into overlap with `taskEngine.cancellationGrace = const Duration(seconds: 1)`. A cancelled runner still counts in `runningCount` and must drain at shutdown.
 - **Unhandled failures:** Unobserved `runTask` / `schedule` failures without `onError` or `onTaskError` reach the current `Zone` (cancelled, superseded, and dropped outcomes stay quiet). `submit(...)` hands errors to its execution handle's `result` / `outcome`.
 - **Awaited teardown:** `await taskEngine.dispose()` stops admission, signals cancellation, and drains running bodies and `finally` blocks (an owning scope caps each teardown step at `scope.drainTimeout`, 30 seconds by default).
 
@@ -131,7 +129,7 @@ Standalone shorthands `scheduleIsolate`, `submitIsolate`, and `runIsolateTask` w
 
 ---
 
-## Keyed Async Queries (`LevitAsyncMap`)
+## Keyed Async Queries (`LxAsyncMap`)
 
 Use `lxAsyncMap<K, T>` (from `utilities.dart`) for keyed, task-backed caching with automatic deduplication, stale-while-revalidate, and bounded eviction (default 30s freshness, 30s inactive grace, up to 128 unused entries):
 
@@ -147,7 +145,7 @@ final items = await results.fetch('flutter'); // Reuse fresh cache or join
 await results.refresh('flutter');             // Force reload
 ```
 
-- Pass `metadata: const LevitTaskMetadata(sensitive: true)` (from `tasks.dart`) for private reads so task IDs are tokenized and results/errors are redacted from the first event (keep private data out of `name`, `debugKey`, and `debugName`).
+- Pass `metadata: const LevitTaskMeta(sensitive: true)` (from `tasks.dart`) for private reads so task IDs are tokenized and results/errors are redacted from the first event (keep private data out of `name`, `debugKey`, and `debugName`).
 - For ordered collections, store item IDs in an `LxList<ID>` (or selection in an `LxSet<ID>` using `assignOne` for single selection) and observe `entities.entry(order[index])`.
 
 ---
@@ -167,16 +165,22 @@ Use `LevitLoopMixin` / `LevitLoopEngine` for periodic or isolate-backed backgrou
 `LevitTimeMixin.startCountdown` creates a controller-owned countdown backed by a monotonic `Stopwatch`:
 
 ```dart
-final countdown = startCountdown(
-  duration: const Duration(seconds: 5),
-  interval: const Duration(milliseconds: 100),
-  onTick: (remaining) => print(remaining),
-  onFinish: () => print('Finished'),
-);
-countdown.pause();  // Freeze exact remaining time
-countdown.resume(); // Continue, excluding paused duration
-countdown.stop();   // Reset to full duration without calling onFinish
-countdown.start();  // Start a fresh run
+import 'package:levit_dart/levit_dart.dart';
+import 'package:levit_dart/utilities.dart';
+
+class CountdownController extends LevitController with LevitTimeMixin {
+  late final countdown = startCountdown(
+    duration: const Duration(seconds: 5),
+    interval: const Duration(milliseconds: 100),
+    onTick: (remaining) => print(remaining),
+    onFinish: () => print('Finished'),
+  );
+
+  void restart() {
+    countdown.stop();
+    countdown.start();
+  }
+}
 ```
 
 Delayed ticks catch up without replaying missed callbacks, `onFinish` runs once at `Duration.zero`, and closing the controller stops pending callbacks immediately. Callbacks are synchronous; launch async work via `LevitTasksMixin`.
@@ -188,9 +192,14 @@ Delayed ticks catch up without replaying missed callbacks, `onFinish` runs once 
 Bridge task transitions into `levit_monitor` once at debug bootstrap (keeping domain code decoupled from `levit_monitor`):
 
 ```dart
-LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);
+import 'package:levit_dart/tasks.dart';
+import 'package:levit_monitor/levit_monitor.dart';
+
+void attachTaskTelemetry() {
+  LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);
+}
 ```
 
-- The reactive `tasks` map on `LevitReactiveTasksMixin` is sensitive by default.
-- Mark private submissions with `LevitTaskMetadata(sensitive: true)`: `LevitTaskTelemetry` replaces logical task IDs and owner paths with domain-separated HMAC-SHA256 tokens using a per-attachment secret. Reattach the bridge when the active user session changes to rotate tokens.
+- The reactive `tasks` map on `LevitTasksMixin` is sensitive by default.
+- Mark private submissions with `LevitTaskMeta(sensitive: true)`: `LevitTaskTelemetry` replaces logical task IDs and owner paths with domain-separated HMAC-SHA256 tokens using a per-attachment secret. Reattach the bridge when the active user session changes to rotate tokens.
 - Use `LevitTaskTracker` under a long-lived owner for app-wide busy/blocking state (retains active runs plus up to `maxHistory: 100` completed summaries).

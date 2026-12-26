@@ -387,7 +387,7 @@ class _LoopService implements LevitLoopService, LevitDrainable {
   @override
   Future<void> stop() => _stopFuture ??= () async {
         await drain();
-        await _status.close();
+        await _status.dispose();
       }();
 }
 
@@ -556,7 +556,7 @@ class _IsolateLoopService implements LevitLoopService, LevitDrainable {
     _commandPort = null;
     await _closeReceivePort();
     _status.value = LxIdle();
-    await _status.close();
+    await _status.dispose();
   }
 
   Future<void> _closeReceivePort() async {

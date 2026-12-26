@@ -128,9 +128,17 @@ final class LevitScopeDescription {
     required Iterable<LevitScopeIdentity> ancestry,
     required Iterable<LevitScopeIdentity> ownedChildren,
     required Iterable<LevitRegistrationDescription> registrations,
-  })  : ancestry = List.unmodifiable(ancestry),
-        ownedChildren = List.unmodifiable(ownedChildren),
-        registrations = List.unmodifiable(registrations);
+  })  : ancestry = ancestry is List<LevitScopeIdentity> && ancestry.isEmpty
+            ? const []
+            : List.unmodifiable(ancestry),
+        ownedChildren =
+            ownedChildren is List<LevitScopeIdentity> && ownedChildren.isEmpty
+                ? const []
+                : List.unmodifiable(ownedChildren),
+        registrations = registrations is List<LevitRegistrationDescription> &&
+                registrations.isEmpty
+            ? const []
+            : List.unmodifiable(registrations);
 
   /// Value-free metadata suitable for local inspection and reconnect snapshots.
   ///

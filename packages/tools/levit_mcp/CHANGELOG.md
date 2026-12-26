@@ -1,3 +1,13 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Changed
+
+- Report `0.5.0` by default in the MCP handshake.
+
+Requires `levit_monitor` at `^0.5.0`.
+
 ## 0.4.0
 
 The planned 0.3.1 release was skipped. Its changes are included here. See the

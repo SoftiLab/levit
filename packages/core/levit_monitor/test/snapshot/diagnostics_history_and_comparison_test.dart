@@ -368,6 +368,57 @@ void main() {
         );
       });
 
+      test('progress survives invalid replay and refreshes after inspection',
+          () {
+        final snapshot = LevitStateSnapshot(maxEvents: 2);
+        void apply(int seq, List<Object?> entry) {
+          snapshot.applyEnvelope(LevitEventEnvelope({
+            'type': 'scope_progress',
+            'version': 1,
+            'seq': seq,
+            'scope': [
+              7,
+              'route',
+              1,
+              2,
+              [
+                [1, 'app']
+              ],
+              [
+                [8, 'child']
+              ],
+              [entry],
+            ],
+          }));
+        }
+
+        final registration = <Object?>['k', 'T', null, 48, 3, 1];
+        apply(1, registration);
+        registration[4] = 'invalid';
+        expect(() => apply(2, registration), throwsFormatException);
+        expect(snapshot.lastSeq, 1);
+        expect(snapshot.events, hasLength(1));
+
+        final model = snapshot.scopes.values.single;
+        expect(model.parentScopeId, 1);
+        final first = model.progress;
+        expect(model.progress, same(first));
+        expect(first['ownedChildren'], [
+          {'id': 8, 'name': 'child'}
+        ]);
+        expect(model.pendingInitializations, 5);
+        expect(model.pendingRegistrations.single['isClosing'], isTrue);
+        apply(3, ['k', 'T', null, 16, 0, 1]);
+        expect(model.pendingInitializations, 2);
+        expect(model.toJson()['progress'], isNot(same(first)));
+        expect(
+            (first['registrations'] as List).single['pendingInitializations'],
+            3);
+        apply(4, ['k', 'T', null, 16, 4, 1]);
+        model.progress = {'pendingInitializations': 6};
+        expect(model.pendingInitializations, 6);
+      });
+
       test('validates scope_progress records eagerly without mutating state',
           () {
         final snapshot = LevitStateSnapshot(maxEvents: 5);

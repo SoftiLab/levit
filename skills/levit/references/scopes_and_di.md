@@ -9,7 +9,7 @@ Construct dependencies inside registration builders so scopes own construction, 
 Levit.put(ApiClient.new);
 Levit.lazyPut(AuthService.new);
 Levit.lazyPutAsync(() async => await Database.open());
-Levit.bindExisting<AuthPort, AuthService>(); // non-owning alias
+Levit.alias<AuthPort, AuthService>(); // non-owning alias
 
 // Resolve in pure Dart
 final api = Levit.find<ApiClient>();
@@ -25,7 +25,7 @@ final maybeAuth = context.levit.findOrNull<AuthService>();
 - **Scope lookup order:** Current scope first, then ancestors. A child scope borrows ancestor instances and never disposes them. Ambient lookups inside builders and setup hooks resolve from the registering scope across awaits.
 - **Direct reactive ownership:** Using the kit facade initializes reactive disposal so directly registered reactives close on removal.
 - **`permanent: true`:** Survives a regular `reset()`, while `scope.dispose()` always force-clears all owned registrations.
-- **Factories (`isFactory: true`):** Non-permanent by default. Disposable results are owned by the registering scope; release early with `await scope.releaseFactoryInstance(instance)`.
+- **Factories (`putFactory` / `putFactoryAsync`):** Non-permanent by default. Disposable results are owned by the registering scope; release early with `await scope.releaseFactoryInstance(instance)`.
 - **Failed setup:**
   - *Singletons:* A failed lazy registration keeps its builder and aliases for retry; a failed `put` removes the binding and aliases.
   - *Factories:* A synchronous hook failure rethrows the lookup error while starting rollback of the failed result. From outside rollback callbacks, await `scope.waitForInitialization()` for settlement and await removal for cleanup errors.
@@ -36,11 +36,11 @@ final maybeAuth = context.levit.findOrNull<AuthService>();
 ## Flutter Scope Widgets
 
 - **`LScopedView.put(MyController.new, builder: ...)`**: Owns a child scope and one primary controller.
-- **`LScope` / `LAsyncScope`**: Provides a scope to a subtree. Use block bodies in `configure: (scope) { scope.put(MyController.new); }` to avoid `void` inference.
-- **`LView<T>` / `LAsyncView<T>`**: Consumes an existing dependency from the nearest scope (pass captured inputs in `args: [id]` to re-resolve).
-- **`LRouteScope` / `LAsyncRouteScope`**: Binds scope lifetime to `ModalRoute` identity and exposes reactive `LRouteVisibility`.
+- **`LScope` / `LScope.async`**: Provides a scope to a subtree. Synchronous `LScope(configure: (scope) => scope.put(MyController.new))` infers `MyController` directly; use a block body in `LScope.async` / `LRouteScope.async` (`configure: (scope) async { scope.put(MyController.new); }`) to avoid `void` inference.
+- **`LView<T>` / `LView<T>.async`**: Consumes an existing dependency from the nearest scope (pass captured inputs in `args: [id]` to re-resolve).
+- **`LRouteScope` / `LRouteScope.async`**: Binds scope lifetime to `ModalRoute` identity and exposes reactive `LRouteVisibility`.
 - **Overlays:** Use `showLevitDialog` / `showLevitModalBottomSheet` (or `LScope.capture`) so dialogs/sheets inherit the caller's scope. Pass `awaitRemoval: true` to complete after the exit animation removes the overlay from the tree.
-- **Scope replacement & failure reporting:** Changing `args` drains the previous scope up to `replacementTimeout` (5s default; `null` waits forever) and opens the next scope even if predecessor cleanup failed. Failed `configure` calls and `LAsyncView` resolutions report to `FlutterError.reportError` (use `tester.takeException()` in widget tests that provoke them).
+- **Scope replacement** — changing `args` waits for the previous scope by default. A finite `replacementTimeout` permits overlap. For exclusive resources, also set `scope.drainTimeout = null` to disable the 30-second limit on each cleanup step. Cleanup failures are reported and the next scope opens. Setup and resolution errors reach `FlutterError.reportError` (use `tester.takeException()` in widget tests).
 
 ## Portable State Recipes (`LevitStore`)
 
@@ -61,7 +61,7 @@ final localCounter = context.levit.findStore(counterStore, localOnly: true);
 final profileStore = LevitAsyncStore<UserProfile>(
   (ref) async => await ref.find<UserApi>().loadProfile(),
 );
-final profile = await context.levit.findAsyncStore(profileStore);
+final profile = await context.levit.findStoreAsync(profileStore);
 ```
 
 Install typed overrides via `scope.applyOverrides([counterStore.overrideWith((ref) => ref.own(99.lx))])` before first local resolution. Circular store lookups throw `StateError`, and failed async store builders retry on the next lookup.

@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 
 import '../example/lib/catalog_sync.dart';
 
@@ -20,7 +20,7 @@ class _Catalog implements CatalogRepository {
   final requests = <_Request>[];
   final events =
       StreamController<({String label, bool hasUpdates})>.broadcast();
-  final lifecycle = LevitScopeLifecycleController();
+  final lifecycle = LScopeController();
   late CatalogSyncController controller;
 
   @override

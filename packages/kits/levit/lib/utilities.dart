@@ -1,7 +1,7 @@
 /// Optional pure Dart utilities for keyed queries, managed loops, and timers.
 ///
 /// Re-exports `package:levit_dart/utilities.dart` alongside the `levit` kit:
-/// * Keyed async queries: [LevitAsyncMap], [LevitAsyncMapEntry], and the
+/// * Keyed async queries: [LxAsyncMap], [LxAsyncMapEntry], and the
 ///   `lxAsyncMap` shorthands on [LevitControllerAsyncMapExtension] and
 ///   [LevitRefAsyncMapExtension].
 /// * Managed loops: [LevitLoopEngine], [LevitLoopService], and

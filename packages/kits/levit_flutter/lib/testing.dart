@@ -8,19 +8,23 @@
 /// `ChangeNotifier` resources dispose cleanly even in non-widget tests.
 ///
 /// ```dart
+/// import 'package:flutter_test/flutter_test.dart';
+/// import 'package:levit_flutter/testing.dart';
+///
+/// final counterStore = LevitStore((ref) => ref.own(0.lx));
 /// final testScope = LevitTestScope(overrides: [
 ///   counterStore.overrideWith((ref) => ref.own(1.lx)),
 /// ]);
-/// addTearDown(testScope.close);
+/// addTearDown(testScope.dispose);
 /// ```
 ///
-/// @docImport 'package:levit_dart/levit_testing.dart';
+/// @docImport 'package:levit_dart/testing.dart';
 library;
 
-import 'package:levit_dart/levit_testing.dart' as dart_testing;
+import 'package:levit_dart/testing.dart' as dart_testing;
 import 'levit_flutter.dart';
 
-export 'package:levit_dart/levit_testing.dart' hide LevitTestScope;
+export 'package:levit_dart/testing.dart' hide LevitTestScope;
 export 'levit_flutter.dart';
 
 /// Isolated Flutter test scope that ensures Flutter resource adapters and
@@ -40,16 +44,19 @@ final class LevitTestScope extends dart_testing.LevitTestScope {
   LevitTestScope._({super.name, super.overrides});
 }
 
-/// Closes [lifecycle] cleanly inside Flutter's `testWidgets` (`FakeAsync`)
+/// Disposes [lifecycle] cleanly inside Flutter's `testWidgets` (`FakeAsync`)
 /// when owned resources await `StreamSubscription.cancel()` or other futures
 /// that complete outside the `FakeAsync` microtask queue.
 ///
-/// If [LevitScopeLifecycleController.close] throws, the error and original
+/// If [LScopeController.dispose] throws, the error and original
 /// [StackTrace] are rethrown after the pump loop finishes.
 ///
 /// Pass `tester.pump` and `tester.runAsync` from a `WidgetTester`:
 ///
 /// ```dart
+/// import 'package:flutter/widgets.dart';
+/// import 'package:levit_flutter/testing.dart';
+///
 /// await tester.pumpWidget(const SizedBox.shrink());
 /// await closeScopeLifecycleInTest(
 ///   lifecycle,
@@ -60,14 +67,14 @@ final class LevitTestScope extends dart_testing.LevitTestScope {
 ///
 /// {@category Testing}
 Future<void> closeScopeLifecycleInTest(
-  LevitScopeLifecycleController lifecycle, {
+  LScopeController lifecycle, {
   required Future<void> Function() pump,
   required Future<void> Function(Future<void> Function() callback) runAsync,
 }) async {
   var done = false;
   Object? closeError;
   StackTrace? closeStack;
-  final closing = lifecycle.close().then<void>(
+  final closing = lifecycle.dispose().then<void>(
     (_) {
       done = true;
     },

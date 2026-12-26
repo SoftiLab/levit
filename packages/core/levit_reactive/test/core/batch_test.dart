@@ -268,7 +268,7 @@ void main() {
         // Computed may recompute per stream event (implementation detail)
         expect(computeCount, greaterThan(1));
 
-        sum.close();
+        sum.dispose();
       });
 
       test(
@@ -298,7 +298,7 @@ void main() {
           // Note: listener count depends on implementation (may be >1 due to stream events)
           expect(notifyCount, greaterThanOrEqualTo(1));
 
-          product.close();
+          product.dispose();
         },
       );
 
@@ -322,8 +322,8 @@ void main() {
         expect(doubled.value, 20);
         expect(quadrupled.value, 40);
 
-        doubled.close();
-        quadrupled.close();
+        doubled.dispose();
+        quadrupled.dispose();
       });
     });
 
@@ -610,9 +610,9 @@ void main() {
                 reverse ? 'b' : 'a',
                 reverse ? 'a' : 'b',
               ]);
-              a.close();
-              b.close();
-              outside.close();
+              a.dispose();
+              b.dispose();
+              outside.dispose();
             },
           );
         }
@@ -621,8 +621,8 @@ void main() {
           () async {
             final trigger = 0.lx;
             final target = 0.lx;
-            addTearDown(trigger.close);
-            addTearDown(target.close);
+            addTearDown(trigger.dispose);
+            addTearDown(target.dispose);
             final events = <String>[];
             trigger.addListener(() {
               events.add('before');
@@ -668,7 +668,7 @@ void main() {
             secondRelease.complete();
             await second;
             expect(values, [2, 3]);
-            source.close();
+            source.dispose();
           },
         );
         test(
@@ -689,7 +689,7 @@ void main() {
             source.addListener(() => delivered++);
             source.value = 2;
             expect(delivered, 1);
-            source.close();
+            source.dispose();
           },
         );
         test('outside write to the same source is immediately visible',
@@ -707,7 +707,7 @@ void main() {
           release.complete();
           await work;
           expect(values, [2, 2]);
-          a.close();
+          a.dispose();
         });
         test('escaped work skips closed contexts', () async {
           final a = 0.lx;
@@ -724,7 +724,7 @@ void main() {
           release.complete();
           await escaped;
           expect(changes, 1);
-          a.close();
+          a.dispose();
         });
         test('sync boundary returning a future closes immediately', () async {
           final source = 0.lx;
@@ -739,7 +739,7 @@ void main() {
           release.complete();
           await work;
 
-          source.close();
+          source.dispose();
         });
         test('escaped nested batch does not duplicate history', () async {
           final source = 0.lx;
@@ -755,7 +755,7 @@ void main() {
           release.complete();
           await escaped;
 
-          source.close();
+          source.dispose();
         });
         test('escaped work finds an enclosing open context', () async {
           final source = 0.lx;
@@ -775,7 +775,7 @@ void main() {
             expect(changes, 0);
           });
           expect(changes, 1);
-          source.close();
+          source.dispose();
         });
         test(
           'sync errors finish history and empty escaped batches add nothing',
@@ -798,7 +798,7 @@ void main() {
             });
             release.complete();
             await child;
-            source.close();
+            source.dispose();
           },
         );
         test('nested failure flushes ordered diamond graph once', () async {
@@ -825,10 +825,10 @@ void main() {
           a.value = 4;
           expect(seen.last, 15);
 
-          total.close();
-          b.close();
-          c.close();
-          a.close();
+          total.dispose();
+          b.dispose();
+          c.dispose();
+          a.dispose();
         });
       });
     }
@@ -839,7 +839,7 @@ void main() {
 
     test('listener changes during dispatch apply on the next write', () async {
       final source = 0.lx;
-      addTearDown(source.close);
+      addTearDown(source.dispose);
       final events = <String>[];
       void removed() => events.add('removed');
       void added() => events.add('added');
@@ -870,8 +870,8 @@ void main() {
         expect(first.value, 99);
 
         first.removeListener(listener);
-        await first.close();
-        await list.close();
+        await first.dispose();
+        await list.dispose();
       },
     );
 
@@ -890,7 +890,7 @@ void main() {
         value.value = 2;
         final stream = value.stream;
         final sub = stream.listen((_) {});
-        await value.close();
+        await value.dispose();
 
         value.value = 3;
         value.mutate((_) => fail('mutate should not execute after close'));
@@ -915,7 +915,7 @@ void main() {
 
         counter.value = 1;
         expect(counter.value, 500);
-        await counter.close();
+        await counter.dispose();
       },
     );
 
@@ -931,7 +931,7 @@ void main() {
         computed.addListener(listener);
 
         await expectLater(
-          computed.close(),
+          computed.dispose(),
           throwsA(
             isA<LxCleanupException>().having(
               (e) => e.failures.single.error,
@@ -940,8 +940,9 @@ void main() {
             ),
           ),
         );
-        await expectLater(computed.close(), throwsA(isA<LxCleanupException>()));
-        await upstream.close();
+        await expectLater(
+            computed.dispose(), throwsA(isA<LxCleanupException>()));
+        await upstream.dispose();
       },
     );
 
@@ -959,7 +960,7 @@ void main() {
         void listener() {}
         value.addListener(listener);
         await expectLater(
-          value.close(),
+          value.dispose(),
           throwsA(isA<LxCleanupException>()),
         );
         await controller.close();
@@ -997,7 +998,7 @@ void main() {
         Lx.addMiddleware(mw2, token: 't2');
         counter.value = 3;
         expect(mw2.setCount, 3);
-        await counter.close();
+        await counter.dispose();
       },
     );
 
@@ -1020,7 +1021,7 @@ void main() {
 
         final x = 0.lx;
         expect(events, ['first', 'second']);
-        await x.close();
+        await x.dispose();
       },
     );
 
@@ -1030,7 +1031,7 @@ void main() {
         final map = {'a': 1}.lx;
         final entry = map.entry('a');
         expect(entry.exists, isTrue);
-        await map.close();
+        await map.dispose();
         expect(() => entry.exists, throwsStateError);
       },
     );

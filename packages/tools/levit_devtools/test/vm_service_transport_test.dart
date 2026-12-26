@@ -167,8 +167,8 @@ void main() {
             .toSet();
         expect(codes, containsAll(['unowned_reactives', 'recent_errors']));
 
-        await secret.close();
-        await count.close();
+        await secret.dispose();
+        await count.dispose();
         await scope.dispose();
       },
     );

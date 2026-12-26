@@ -199,6 +199,35 @@ Capture, grouping, network delivery, acknowledgements and decoding are
 outside the timer. Byte counts exclude WebSocket headers. Other event types
 can require JSON fallback. Repeat on an idle machine for comparisons.
 
+## Isolated scope latency
+
+Use the same `tool/scope_latency.dart` and Dart SDK in both checkouts.
+In each bootstrapped `performance/benchmarks` directory, compile the probe
+with a distinct output path. For example, build the baseline first.
+
+```sh
+mkdir -p build
+dart compile exe tool/scope_latency.dart -o build/scope_before
+```
+
+Build the candidate as `build/scope_after`. From either checkout, supply
+the paths to both executables in baseline and candidate order.
+
+```sh
+dart run tool/scope_latency.dart /path/to/scope_before /path/to/scope_after
+```
+
+Each process warms up for 60 batches and measures 2,400 more. A batch
+creates 100 root scopes with auto-linking enabled and monitoring off,
+checks singleton identity and awaits asynchronous cleanup. The JSON
+reports microseconds through cleanup (`bodyUs`) and through the following
+event-loop turn (`elapsedUs`). Run one executable without arguments to
+keep its raw sample pairs.
+
+The comparison alternates which executable runs first over 12 pairs.
+Check the per-process p99 values alongside the pooled nearest-rank
+percentiles. Machine load can dominate the slowest samples.
+
 ## Dart runtime scaling
 
 Run the focused Dart workloads from `performance/benchmarks` after bootstrapping

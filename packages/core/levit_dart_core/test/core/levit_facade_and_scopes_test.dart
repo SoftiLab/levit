@@ -84,12 +84,12 @@ void main() {
       });
 
       test('putFactory still works', () {
-        Levit.lazyPut(() => Service(), isFactory: true);
+        Levit.putFactory(() => Service());
         expect(Levit.isRegistered<Service>(), isTrue);
       });
 
       test('putFactoryAsync still works', () async {
-        Levit.lazyPutAsync(() async => Service(), isFactory: true);
+        Levit.putFactoryAsync(() async => Service());
         await Levit.findAsync<Service>();
         expect(Levit.isRegistered<Service>(), isTrue);
       });
@@ -262,10 +262,10 @@ void main() {
         expect(builder(), service);
       });
 
-      test('Levit.bindExisting exposes one singleton through a port', () async {
+      test('Levit.alias exposes one singleton through a port', () async {
         await Levit.runInScope<void>(() {
           final implementation = Levit.put(() => _Implementation());
-          Levit.bindExisting<_Port, _Implementation>();
+          Levit.alias<_Port, _Implementation>();
 
           expect(Levit.find<_Port>(), same(implementation));
         }, name: 'facade_alias');
@@ -409,7 +409,7 @@ void main() {
 
           final values = Levit.put(() => [1.lx, 2.lx], tag: 'multi');
           expect(Levit.find<List<LxInt>>(tag: 'multi'), same(values));
-          await Future.wait(values.map((value) => value.close()));
+          await Future.wait(values.map((value) => value.dispose()));
         },
       );
     });
@@ -483,9 +483,9 @@ void main() {
           expect(notifications, 1);
 
           derived.removeListener(listener);
-          await derived.close();
-          await tracked.close();
-          await ignored.close();
+          await derived.dispose();
+          await tracked.dispose();
+          await ignored.dispose();
         },
       );
 
@@ -531,11 +531,11 @@ void main() {
         Levit.captureStackTrace = original;
       });
 
-      test('Levit.enableWatchMonitoring getter/setter', () {
-        final original = Levit.enableWatchMonitoring;
-        Levit.enableWatchMonitoring = !original;
-        expect(Levit.enableWatchMonitoring, !original);
-        Levit.enableWatchMonitoring = original;
+      test('Levit.enableWorkerStats getter/setter', () {
+        final original = Levit.enableWorkerStats;
+        Levit.enableWorkerStats = !original;
+        expect(Levit.enableWorkerStats, !original);
+        Levit.enableWorkerStats = original;
       });
 
       test('Levit.batch proxies to Lx.batch', () {
@@ -672,8 +672,7 @@ void main() {
             await Future<void>.delayed(Duration.zero);
             return Levit.find<String>();
           }, tag: 'async')
-          ..lazyPut<String>(() => Levit.find<String>(),
-              tag: 'factory', isFactory: true);
+          ..putFactory<String>(() => Levit.find<String>(), tag: 'factory');
         final child = app.createScope(first)..put<String>(() => first);
         final other = app.createScope('other')..put<String>(() => 'other');
         final client = child.run(() => Levit.find<_Client>());
@@ -719,8 +718,7 @@ void main() {
     test(
         'releasing a reactive factory result preserves its siblings until deletion',
         () async {
-      final scope = Levit.createScope('feature')
-        ..lazyPut(() => 0.lx, isFactory: true);
+      final scope = Levit.createScope('feature')..putFactory(() => 0.lx);
       final first = scope.find<LxVar<int>>();
       final other = scope.find<LxVar<int>>();
       expect(await scope.releaseFactoryInstance(first), isTrue);

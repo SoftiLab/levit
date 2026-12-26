@@ -19,7 +19,7 @@ void main() {
         rx.value = 1;
         expect(callCount, 1);
 
-        watch.close();
+        watch.dispose();
       });
 
       test('LxStatusReactiveExtensions.listen with callbacks', () {
@@ -46,7 +46,7 @@ void main() {
         // Wait for future to complete
         return Future.delayed(Duration(milliseconds: 50)).then((_) {
           expect(successCalled, isTrue);
-          watch.close();
+          watch.dispose();
         });
       });
 
@@ -66,7 +66,7 @@ void main() {
 
         await Future.delayed(Duration(milliseconds: 50));
         expect(errorCalled, isTrue);
-        watch.close();
+        watch.dispose();
       });
     });
   });
@@ -109,7 +109,7 @@ void main() {
       expect(source.isSuccess, isFalse);
       expect(source.value, isA<LxError<String?>>());
       expect(source.value.hasLastValue, isTrue);
-      await source.close();
+      await source.dispose();
     });
   });
 
@@ -174,7 +174,7 @@ void main() {
           final future = reactive.wait;
 
           // Close the reactive stream before emitting success or error
-          reactive.close();
+          reactive.dispose();
 
           expect(
             () => future,
@@ -274,9 +274,9 @@ void main() {
           status.value = LxIdle<int>();
           expect(summary(), 'idle');
 
-          summary.close();
-          fallback.close();
-          status.close();
+          summary.dispose();
+          fallback.dispose();
+          status.dispose();
         },
       );
     });
@@ -289,7 +289,7 @@ void main() {
 
         // Initial state (Idle)
         expect(statusLx.isIdle, isTrue);
-        expect(statusLx.isLoading, isFalse);
+        expect(statusLx.isWaiting, isFalse);
         expect(statusLx.isSuccess, isFalse);
         expect(statusLx.isError, isFalse);
         expect(statusLx.valueOrNull, isNull);
@@ -298,12 +298,12 @@ void main() {
         // Transition to Waiting
         statusLx.value = LxWaiting();
         expect(statusLx.isIdle, isFalse);
-        expect(statusLx.isLoading, isTrue);
+        expect(statusLx.isWaiting, isTrue);
         expect(statusLx.isWaiting, isTrue);
 
         // Transition to Success
         statusLx.value = const LxSuccess(42);
-        expect(statusLx.isLoading, isFalse);
+        expect(statusLx.isWaiting, isFalse);
         expect(statusLx.isSuccess, isTrue);
         expect(statusLx.valueOrNull, 42);
         expect(statusLx.lastValue, 42);

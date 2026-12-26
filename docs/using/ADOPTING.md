@@ -84,7 +84,7 @@ The adapter subscribes lazily only while Flutter widgets are listening, and disp
 
 ### Keep ordinary `StatefulWidget`s where Flutter shines
 
-You never have to convert widgets that need `SingleTickerProviderStateMixin`, `AutomaticKeepAliveClientMixin`, `RestorationMixin`, or `didUpdateWidget`. Add `LevitStateMixin` (after ticker mixins) for automatic `own(...)` / `lx*` disposal, or use `LStateBuilder` for tiny inline state. See [`examples/pocket_player`](../../examples/pocket_player/README.md).
+You never have to convert widgets that need `SingleTickerProviderStateMixin`, `AutomaticKeepAliveClientMixin`, `RestorationMixin`, or `didUpdateWidget`. Add `LevitStateMixin` (after ticker mixins) for automatic `own(...)` / `lx*` disposal, or use `LLocalState` for tiny inline state. See [`examples/pocket_player`](../../examples/pocket_player/README.md).
 
 ### Use standard navigation and scoped overlays
 
@@ -100,8 +100,8 @@ Once one feature is running cleanly in production:
 
 1. **Add [`levit_lints`](../../packages/tools/levit_lints/README.md) to your root `analysis_options.yaml`** (and [verify activation in Flutter CI](../../packages/tools/levit_lints/README.md#verify-activation-in-flutter-ci)) so new Levit code stays guarded without affecting the rest of your codebase.
 2. **Add [`skills/levit`](../../skills/levit/SKILL.md) and [`levit_mcp`](../../packages/tools/levit_mcp/README.md)** so AI coding assistants write idiomatic Levit code for new features and inspect live scope lifetimes during development (see [AI-Assisted Workflow](AI_WORKFLOW.md)).
-3. **Promote shared dependencies upward** into a feature `LScope`, a session `LScope(name: 'session', args: [userId])`, and eventually a root `LScope` / `LAsyncScope` at your own pace.
-4. **Use `bindExisting`** when one concrete repository implements multiple domain interfaces so consumers depend only on narrow ports.
+3. **Promote shared dependencies upward** into a feature `LScope`, a session `LScope(name: 'session', args: [userId])`, and eventually a root `LScope` / `LScope.async` at your own pace.
+4. **Use `alias`** when one concrete repository implements multiple domain interfaces so consumers depend only on narrow ports.
 
 ---
 

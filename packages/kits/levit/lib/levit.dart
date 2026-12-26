@@ -10,7 +10,7 @@
 /// * `package:levit/utilities.dart`: Keyed async queries, loops, and timers.
 /// * `package:levit/tasks.dart`: Standalone `LevitTaskEngine`, `LevitTaskGroup`,
 ///   isolate tasks, caching, middleware, tracking, and `LevitTaskResult`.
-/// * `package:levit/levit_testing.dart`: Isolated `LevitTestScope` and typed
+/// * `package:levit/testing.dart`: Isolated `LevitTestScope` and typed
 ///   store overrides.
 ///
 /// ```dart

@@ -347,8 +347,10 @@ class _LevitScopeKey {
 
   static _LevitScopeKey of<S>({Object? tag}) => _LevitScopeKey(S, tag);
 
+  String get typeName => _debugTypeCache[type] ??= type.toString();
+
   String get debugString {
-    final typeString = _debugTypeCache[type] ??= type.toString();
+    final typeString = typeName;
     if (tag == null) return typeString;
     // Preserve historical format: Type_tag
     return '${typeString}_$tag';
@@ -415,11 +417,9 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
   /// The local registry of dependencies (Key -> Metadata).
   final Map<_LevitScopeKey, LevitDependency> _registry = {};
 
-  /// Fast-path registry for tag-less lookups (Type -> Metadata).
+  // Untagged bindings and resolved singleton aliases share the canonical
+  // metadata. A second map of instances would duplicate every eager binding.
   final Map<Type, LevitDependency> _typeRegistry = {};
-
-  /// Ultra-fast instance cache for tag-less singletons.
-  final Map<Type, dynamic> _instanceCache = {};
 
   /// Non-owning local aliases (alias key -> canonical local key).
   Map<_LevitScopeKey, _LevitScopeKey>? _aliasStorage;
@@ -660,41 +660,28 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
   }
 
   /// {@template levit_scope.lazy_put}
-  /// Registers a dependency of type [S] to be lazily instantiated on first
-  /// [find] (or [findAsync]).
+  /// Registers a singleton dependency of type [S] to be lazily instantiated on
+  /// first [find] (or [findAsync]).
   ///
   /// Builders and setup hooks run with this scope active across awaits.
   ///
   /// - [tag]: Optional key qualifier compared by `==`/`hashCode`.
-  /// - [isFactory]: When `true`, creates a new instance on every lookup;
-  ///   disposable results belong to this registering scope (even when resolved
-  ///   through a child) and close in reverse creation order on removal. When
-  ///   `false` (default), caches a singleton (including `null` for nullable `S`).
   ///
+  /// Caches a singleton on first lookup (including `null` for nullable `S`).
   /// If [LevitScopeDisposable.onInit] or
   /// [LevitScopeDisposable.didAttachToScope] throws during lazy instantiation,
   /// the aborted instance is cleaned up and `isInstantiated` is cleared while
   /// keeping the lazy registration and its aliases intact. Even if a hook
   /// resolved the instance, the next lookup builds a fresh one.
   ///
-  /// For factories, a synchronous hook failure starts cancellation, drain
-  /// and disposal of the newly created instance. The lookup reports the
-  /// original error immediately. [LevitScope.waitForInitialization] waits for
-  /// cleanup, and awaited registration removal reports any cleanup failures.
-  /// During rollback, drain and close callbacks cannot remove their own
-  /// registration, dispose its scope or wait for that scope's initialization.
-  /// These operations fail with [StateError] to prevent waiting on themselves.
-  ///
   /// Duplicate key handling:
-  /// - When `isFactory: false` and an existing registration is already
-  ///   instantiated, silently no-ops.
+  /// - When an existing registration is already instantiated, silently no-ops.
   /// - When an existing uninstantiated, non-permanent registration has no
   ///   pending work, replaces it in place (emitting
   ///   [LevitScopeMiddleware.onDependencyDelete] with `source: 'replace'`).
   /// - Throws [StateError] if the scope is closing/disposed, the key is an
   ///   alias, retiring, has active factory work/init failures or pending async
-  ///   init, is an uninstantiated `permanent: true` registration, or
-  ///   `isFactory: true` targets an instantiated or aliased registration.
+  ///   init, or is an uninstantiated `permanent: true` registration.
   ///
   /// {@macro levit_scope.permanent_warning}
   /// {@endtemplate}
@@ -702,8 +689,65 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     S Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
+  }) =>
+      _registerLazy<S>(builder,
+          tag: tag, permanent: permanent, isFactory: false);
+
+  /// {@template levit_scope.put_factory}
+  /// Registers a factory dependency of type [S] that invokes [builder] on
+  /// every [find] (or [findAsync]) call.
+  ///
+  /// Builders and setup hooks run with this scope active across awaits.
+  /// Disposable results belong to this registering scope (even when resolved
+  /// through a child) and close in reverse creation order on removal.
+  ///
+  /// If a synchronous [LevitScopeDisposable.onInit] or
+  /// [LevitScopeDisposable.didAttachToScope] or resolution middleware throws,
+  /// only a newly admitted result is rolled back. Cancellation, drain, and
+  /// disposal of the aborted instance start immediately while the lookup
+  /// reports the original error. [LevitScope.waitForInitialization] waits for
+  /// cleanup, and awaited registration removal reports any cleanup failures.
+  /// During rollback, drain and close callbacks cannot remove their own
+  /// registration, dispose its scope, or wait for that scope's initialization
+  /// (throwing [StateError]).
+  ///
+  /// Throws [StateError] if the scope is closing/disposed, the key is an alias,
+  /// has aliases, is retiring, is already instantiated, has active factory work
+  /// or init failures, has pending async init, or is `permanent: true`.
+  ///
+  /// {@macro levit_scope.permanent_warning}
+  /// {@endtemplate}
+  void putFactory<S>(
+    S Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  }) =>
+      _registerLazy<S>(builder,
+          tag: tag, permanent: permanent, isFactory: true);
+
+  void _registerLazy<S>(
+    S Function() builder, {
+    Object? tag,
+    bool permanent = false,
+    required bool isFactory,
   }) {
+    final info = LevitDependency<S>(
+      builder: builder,
+      permanent: permanent,
+      isLazy: true,
+      isFactory: isFactory,
+    );
+
+    _registerLazyBinding(
+      info,
+      tag,
+      isFactory ? 'putFactory' : 'lazyPut',
+    );
+  }
+
+  void _registerLazyBinding<S>(
+      LevitDependency<S> info, Object? tag, String source) {
+    final isFactory = info.isFactory;
     _ensureUsable();
     final key = _getKey<S>(tag);
     final keyString = key.debugString;
@@ -743,24 +787,11 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
       if (failures != null) throw LevitDisposalException.aggregate(failures);
     }
 
-    final info = LevitDependency<S>(
-      builder: builder,
-      permanent: permanent,
-      isLazy: true,
-      isFactory: isFactory,
-    );
-
-    _registerBinding(
-      key,
-      keyString,
-      info,
-      isFactory ? 'putFactory' : 'lazyPut',
-      tag: tag,
-    );
+    _registerBinding(key, keyString, info, source, tag: tag);
   }
 
   /// {@template levit_scope.lazy_put_async}
-  /// Registers an asynchronous dependency of type [S] to be lazily
+  /// Registers an asynchronous singleton dependency of type [S] to be lazily
   /// instantiated on first [findAsync].
   ///
   /// Concurrent [findAsync] calls for an uninstantiated singleton share the
@@ -775,10 +806,6 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
   /// Builders and setup hooks run with this scope active across awaits.
   ///
   /// - [tag]: Optional key qualifier compared by `==`/`hashCode`.
-  /// - [isFactory]: When `true`, invokes [builder] for every [findAsync] call;
-  ///   this scope owns disposable results and awaits pending creation on
-  ///   teardown. A synchronous initialization or attachment failure rejects
-  ///   the lookup without waiting for rollback. Cleanup follows [LevitScope.lazyPut].
   ///
   /// Follows the same duplicate-key and [StateError] rules as [lazyPut].
   ///
@@ -791,47 +818,48 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     Future<S> Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
+  }) =>
+      _registerLazyAsync<S>(
+        builder,
+        tag: tag,
+        permanent: permanent,
+        isFactory: false,
+      );
+
+  /// {@template levit_scope.put_factory_async}
+  /// Registers an asynchronous factory dependency of type [S] that invokes
+  /// [builder] for every [findAsync] call.
+  ///
+  /// Builders and setup hooks run with this scope active across awaits. This
+  /// scope owns disposable results and awaits pending creation on teardown. A
+  /// synchronous initialization, attachment or resolution hook failure rejects the lookup
+  /// without waiting for rollback; cleanup follows [LevitScope.putFactory].
+  ///
+  /// Follows the same duplicate-key and [StateError] rules as [putFactory].
+  ///
+  /// {@macro levit_scope.permanent_warning}
+  ///
+  /// Returns a convenience trigger function equivalent to
+  /// `() => findAsync<S>(tag: tag)`.
+  /// {@endtemplate}
+  Future<S> Function() putFactoryAsync<S>(
+    Future<S> Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  }) =>
+      _registerLazyAsync<S>(
+        builder,
+        tag: tag,
+        permanent: permanent,
+        isFactory: true,
+      );
+
+  Future<S> Function() _registerLazyAsync<S>(
+    Future<S> Function() builder, {
+    Object? tag,
+    bool permanent = false,
+    required bool isFactory,
   }) {
-    _ensureUsable();
-    final key = _getKey<S>(tag);
-    final keyString = key.debugString;
-    final existing = _registry[key];
-    if ((_retiringStorage?.containsKey(key) ?? false) ||
-        (existing != null &&
-            (existing._hasFactoryWork ||
-                existing._initializationFailures.isNotEmpty)) ||
-        (_pendingInit?.containsKey(key) ?? false) ||
-        (isFactory && existing?.isInstantiated == true)) {
-      throw StateError('Await delete<$S> before replacing "$keyString".');
-    }
-
-    if (_aliasStorage?.containsKey(key) ?? false) {
-      throw StateError(
-        'LevitScope($name): "$keyString" is already registered as an alias.',
-      );
-    }
-    if (isFactory && (_aliasesByCanonical?[key]?.isNotEmpty ?? false)) {
-      throw StateError(
-        'LevitScope($name): Cannot replace aliased registration "$keyString" '
-        'with a factory. Delete its aliases or await delete<$S> first.',
-      );
-    }
-    if (!isFactory && existing != null && existing.isInstantiated) {
-      return () => findAsync<S>(tag: tag);
-    }
-    if (existing != null && existing.permanent) {
-      throw StateError(
-        'LevitScope($name): "$keyString" is permanent. '
-        'Await delete<$S>(tag: ${tag == null ? 'null' : "'$tag'"}, force: true) '
-        'before registering a replacement.',
-      );
-    }
-    if (existing != null) {
-      final failures = _notifyDelete(keyString, existing, 'replace');
-      if (failures != null) throw LevitDisposalException.aggregate(failures);
-    }
-
     final info = LevitDependency<S>(
       asyncBuilder: builder,
       permanent: permanent,
@@ -839,18 +867,16 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
       isFactory: isFactory,
     );
 
-    _registerBinding(
-      key,
-      keyString,
+    _registerLazyBinding(
       info,
+      tag,
       isFactory ? 'putFactoryAsync' : 'lazyPutAsync',
-      tag: tag,
     );
 
     return () => findAsync<S>(tag: tag);
   }
 
-  /// {@template levit_scope.bind_existing}
+  /// {@template levit_scope.alias}
   /// Binds [Alias] (qualified by [tag]) to an existing local singleton
   /// registration of [Concrete] (qualified by [sourceTag]).
   ///
@@ -865,7 +891,7 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
   /// `(Alias, tag)` is already registered. Throws [ArgumentError] if the alias
   /// and canonical keys are identical.
   /// {@endtemplate}
-  void bindExisting<Alias, Concrete extends Alias>({
+  void alias<Alias, Concrete extends Alias>({
     Object? sourceTag,
     Object? tag,
   }) {
@@ -904,7 +930,7 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
       aliasKey,
     );
     _invalidateLookupCaches(aliasKey);
-    _notifyRegister(aliasKey.debugString, canonical, 'bindExisting');
+    _notifyRegister(aliasKey.debugString, canonical, 'alias');
   }
 
   void _registerBinding<S>(
@@ -919,12 +945,6 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     // Tag-less bindings are mirrored in type registries for O(1) lookups.
     if (tag == null) {
       _typeRegistry[S] = info;
-      final instance = info.instance;
-      if (instance != null && !info.isFactory) {
-        _instanceCache[S] = instance;
-      } else {
-        _instanceCache.remove(S);
-      }
     }
 
     _notifyRegister(keyString, info, source);
@@ -940,33 +960,19 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
         // Aliases always target a local registration. Empty scopes still
         // participate in the lifetime check, but need no map lookups.
         if (scope._registry.isEmpty) continue;
-        final cached = scope._instanceCache[S];
-        if (cached != null) {
+        final info = scope._typeRegistry[S];
+        if (info != null) {
           if (_activeConstructions > 0) {
             final key = _LevitScopeKey.of<S>();
             scope._recordUse(scope._aliasStorage?[key] ?? key);
           }
-          return cached;
-        }
-
-        final info = scope._typeRegistry[S];
-        if (info != null) {
-          if (_activeConstructions > 0) {
-            scope._recordUse(_LevitScopeKey.of<S>());
-          }
           if (info.isInstantiated && !info.isFactory) {
-            final instance = info.instance;
-            if (instance != null) scope._instanceCache[S] = instance;
-            return instance;
+            return info.instance;
           }
-          final result = scope._findLocal<S>(
+          return scope._findLocal<S>(
             info as LevitDependency<S>,
             _LevitScopeKey.of<S>(),
           );
-          if (!info.isFactory && info.instance != null) {
-            scope._instanceCache[S] = info.instance;
-          }
-          return result;
         }
 
         final aliases = scope._aliasStorage;
@@ -979,9 +985,10 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
               aliasKey: aliasKey,
               canonicalKey: canonicalKey,
             );
-            if (result != null &&
-                !(scope._registry[canonicalKey]?.isFactory ?? false)) {
-              scope._instanceCache[S] = result;
+            // Observers can synchronously delete or rebind this alias. Only
+            // cache the exact binding that survived the resolution callback.
+            if (result != null && identical(aliases[aliasKey], canonicalKey)) {
+              scope._typeRegistry[S] = scope._registry[canonicalKey]!;
             }
             return result;
           }
@@ -1161,7 +1168,9 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
   /// Takes an immutable metadata snapshot. Dependency values and raw tags are
   /// excluded; tagged registrations expose only an opaque tag identifier.
   LevitScopeDescription describe() {
-    final ancestors = <LevitScopeIdentity>[];
+    final ancestors = _parentScope == null
+        ? const <LevitScopeIdentity>[]
+        : <LevitScopeIdentity>[];
     for (var parent = _parentScope;
         parent != null;
         parent = parent._parentScope) {
@@ -1169,44 +1178,54 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     }
     String keyId(_LevitScopeKey key) {
       final tag = key.tag;
-      if (tag == null) return '${key.type}#default';
+      if (tag == null) return '${key.typeName}#default';
       final ids = _opaqueTagIds ??= <Object, int>{};
       final opaqueId = ids.putIfAbsent(tag, () => ids.length + 1);
-      return '${key.type}#tag$opaqueId';
+      return '${key.typeName}#tag$opaqueId';
     }
 
+    final retiring = _retiringStorage;
+    // Active and retiring bindings are disjoint. Capture entries before
+    // opaque tag lookup can call application hashCode or equality.
+    final registrations = retiring == null || retiring.isEmpty
+        ? _registry.entries.toList(growable: false)
+        : [..._registry.entries, ...retiring.entries];
     return LevitScopeDescription(
       id: id,
       name: name,
       isClosing: isClosing,
       isDisposed: isDisposed,
       ancestry: ancestors,
-      ownedChildren: _ownedChildren.map(
-        (child) => LevitScopeIdentity(child.id, child.name),
-      ),
+      ownedChildren: _ownedChildren.isEmpty
+          ? const []
+          : _ownedChildren.map(
+              (child) => LevitScopeIdentity(child.id, child.name),
+            ),
       pendingInitializations: _pendingInitializations.length,
-      registrations: [
-        for (final entry in {..._registry, ...?_retiringStorage}.entries)
-          LevitRegistrationDescription(
-            key: keyId(entry.key),
-            type: entry.key.type.toString(),
-            isFactory: entry.value.isFactory,
-            isAsync: entry.value.isAsync,
-            isLazy: entry.value.isLazy,
-            permanent: entry.value.permanent,
-            isInstantiated: entry.value.isInstantiated,
-            isClosing: isClosing || entry.value._removed,
-            pendingInitializations: entry.value._pendingFactories.length,
-            ownedInstances: entry.value._factoryInstances.length +
-                (entry.value.isInstantiated ? 1 : 0),
-          ),
-        for (final alias in _aliases.entries)
-          LevitRegistrationDescription(
-            key: keyId(alias.key),
-            type: alias.key.type.toString(),
-            aliasOf: keyId(alias.value),
-          ),
-      ],
+      registrations: registrations.isEmpty && _aliases.isEmpty
+          ? const []
+          : [
+              for (final entry in registrations)
+                LevitRegistrationDescription(
+                  key: keyId(entry.key),
+                  type: entry.key.typeName,
+                  isFactory: entry.value.isFactory,
+                  isAsync: entry.value.isAsync,
+                  isLazy: entry.value.isLazy,
+                  permanent: entry.value.permanent,
+                  isInstantiated: entry.value.isInstantiated,
+                  isClosing: isClosing || entry.value._removed,
+                  pendingInitializations: entry.value._pendingFactories.length,
+                  ownedInstances: entry.value._factoryInstances.length +
+                      (entry.value.isInstantiated ? 1 : 0),
+                ),
+              for (final alias in _aliases.entries)
+                LevitRegistrationDescription(
+                  key: keyId(alias.key),
+                  type: alias.key.typeName,
+                  aliasOf: keyId(alias.value),
+                ),
+            ],
     );
   }
 
@@ -1275,10 +1294,11 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
 
   // Reverse registration order, except that a registration never closes before
   // one that is known to have used it.
-  List<LevitDependency> _closingOrder(Iterable<LevitDependency> registrations) {
-    final selected = registrations.toList(growable: false);
+  // Both callers already took a snapshot before running cleanup callbacks.
+  List<LevitDependency> _closingOrder(List<LevitDependency> selected) {
+    if (selected.length < 2) return selected;
     final uses = _usesByConsumer;
-    if (uses == null || uses.isEmpty || selected.length < 2) {
+    if (uses == null || uses.isEmpty) {
       return selected.reversed.toList(growable: false);
     }
 
@@ -1334,7 +1354,9 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
         execution != null;
         execution = execution.parent) {
       final caller = execution.registration;
-      if (!execution.active || caller == null) continue;
+      // Each factory call builds independently. Charge its waits to the
+      // nearest shared singleton so unrelated calls never share wait edges.
+      if (!execution.active || caller == null || caller.isFactory) continue;
       final pending = [target];
       final visited = HashSet<LevitDependency>.identity();
       while (pending.isNotEmpty) {
@@ -1430,8 +1452,7 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     // `findAsync` supports sync factories for API parity.
     if (info.isFactory && info.builder != null) {
       final instance = _createInstance<S>(info.builder!, keyString, info);
-      _initializeFactoryInstance(instance, keyString, info);
-      _notifyResolve(keyString, info, 'findAsync');
+      _initializeFactoryInstance(instance, keyString, info, 'findAsync');
       return instance;
     }
 
@@ -1527,16 +1548,7 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     // Factories bypass cached instance storage.
     if (info.isFactory && info.builder != null) {
       final instance = _createInstance<S>(info.builder!, keyString, info);
-      _initializeFactoryInstance(instance, keyString, info);
-      try {
-        _notifyResolve(keyString, info, 'find');
-      } catch (_) {
-        if (instance != null &&
-            (info._factoryStorage?.remove(instance) ?? false)) {
-          _rollbackFactoryInstance(info, keyString, instance);
-        }
-        rethrow;
-      }
+      _initializeFactoryInstance(instance, keyString, info, 'find');
       return instance;
     }
 
@@ -1558,12 +1570,11 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     } catch (_) {
       info._clearInstantiated();
       if (info.isLazy) {
-        // Hooks can populate both caches through reentrant synchronous reads.
-        // Preserve the recipe in the type registry and its non-owning aliases.
-        if (key.tag == null) _instanceCache.remove(key.type);
+        // Reentrant reads may have cached an alias during initialization.
+        // Keep the lazy recipe and force aliases through resolution on retry.
         for (final alias
             in _aliasesByCanonical?[key] ?? const <_LevitScopeKey>{}) {
-          if (alias.tag == null) _instanceCache.remove(alias.type);
+          if (alias.tag == null) _typeRegistry.remove(alias.type);
         }
       } else {
         _removeCanonicalBinding(key, retiring: false);
@@ -1605,6 +1616,7 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     Object? instance,
     String key,
     LevitDependency info,
+    String source,
   ) {
     final admitted = (instance is LevitScopeDisposable ||
             instance is LevitDisposable ||
@@ -1619,14 +1631,16 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
         'LevitScope($name): Factory "$key" was removed while initializing.',
       );
     }
+    var initialized = false;
     try {
       _initializeInstance(instance, key, info);
+      initialized = true;
+      _notifyResolve(key, info, source);
     } catch (_) {
-      // A faulty factory may return an instance from an earlier lookup.
-      if (admitted) {
-        info._factoryStorage!.remove(instance);
+      // Don't reclaim an earlier result or one already released by the hook.
+      if (admitted && info._factoryStorage!.remove(instance)) {
         _rollbackFactoryInstance(info, key, instance);
-      } else {
+      } else if (!initialized) {
         _notifyInitResult(key, info, null);
       }
       rethrow;
@@ -1666,8 +1680,7 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
         key,
         info,
       );
-      _initializeFactoryInstance(instance, key, info);
-      _notifyResolve(key, info, 'findAsync');
+      _initializeFactoryInstance(instance, key, info, 'findAsync');
       return instance;
     } finally {
       info._pendingStorage?.remove(finished.future);
@@ -1933,13 +1946,12 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
     }
 
     if (force) {
-      // Force reset also drops all lookup caches.
+      // Force reset also drops cached aliases.
       _typeRegistry.clear();
-      _instanceCache.clear();
     }
 
     await _disposeRegistrations(
-      _closingOrder(entriesToRemove.map((entry) => entry.value)),
+      _closingOrder([for (final entry in entriesToRemove) entry.value]),
     );
   }
 
@@ -2053,15 +2065,22 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
         child.requestCancel();
       }
     }
-    for (final info in _registry.values.toList()) {
-      // Snapshot factory ownership before callbacks can mutate it. Singleton
-      // registrations need no temporary resource list.
-      final factories = info._factoryStorage?.toList();
-      _requestResourceCancel(info.instance);
-      if (factories == null) continue;
-      for (final resource in factories) {
-        _requestResourceCancel(resource);
+    if (_registry.length == 1) {
+      _cancelRegistration(_registry.values.first);
+    } else if (_registry.isNotEmpty) {
+      for (final info in _registry.values.toList(growable: false)) {
+        _cancelRegistration(info);
       }
+    }
+  }
+
+  void _cancelRegistration(LevitDependency info) {
+    // Snapshot ownership before callbacks can mutate it.
+    final factories = info._factoryStorage?.toList(growable: false);
+    _requestResourceCancel(info.instance);
+    if (factories == null) return;
+    for (final resource in factories) {
+      _requestResourceCancel(resource);
     }
   }
 
@@ -2193,9 +2212,7 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
   }
 
   FutureOr<void> _resetWhileClosing(List<LevitDisposalFailure> failures) {
-    final entries = _registry.entries.toList(growable: false);
-
-    for (final entry in entries) {
+    void retire(MapEntry<_LevitScopeKey, LevitDependency> entry) {
       final notificationFailures = _notifyDelete(
         entry.key.debugString,
         entry.value,
@@ -2205,11 +2222,19 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
       _removeCanonicalBinding(entry.key);
     }
 
+    // Capture the entry before invoking observers, even for a single binding.
+    if (_registry.length == 1) {
+      retire(_registry.entries.first);
+    } else if (_registry.isNotEmpty) {
+      for (final entry in _registry.entries.toList(growable: false)) {
+        retire(entry);
+      }
+    }
+
     _aliasStorage?.clear();
     _aliasesByCanonical?.clear();
     _pendingInit?.clear();
     _typeRegistry.clear();
-    _instanceCache.clear();
 
     // Removing each canonical binding above moves it into _retiringStorage.
     // That ordered registry already contains earlier releases and every entry here.
@@ -2496,7 +2521,6 @@ class LevitScope implements LevitDisposable, LevitExecutionBoundary {
   void _invalidateLookupCaches(_LevitScopeKey key) {
     if (key.tag == null) {
       _typeRegistry.remove(key.type);
-      _instanceCache.remove(key.type);
     }
   }
 

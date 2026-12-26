@@ -35,8 +35,8 @@ abstract class LevitScopeMiddleware {
   ///
   /// Triggers on [LevitScope.put] (`source: 'put'`), [LevitScope.lazyPut]
   /// (`'lazyPut'` / `'putFactory'`), [LevitScope.lazyPutAsync]
-  /// (`'lazyPutAsync'` / `'putFactoryAsync'`), and [LevitScope.bindExisting]
-  /// (`'bindExisting'`).
+  /// (`'lazyPutAsync'` / `'putFactoryAsync'`), and [LevitScope.alias]
+  /// (`'alias'`).
   void onDependencyRegister(
     int scopeId,
     String scopeName,

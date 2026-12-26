@@ -5,7 +5,7 @@
 Prefer isolated scopes (`LevitTestScope` or `Levit.runInScope`) over mutating the global root scope:
 
 ```dart
-import 'package:levit/levit_testing.dart';
+import 'package:levit/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -15,7 +15,7 @@ void main() {
         userStore.overrideWith((ref) => FakeUser(name: 'Test')),
       ],
     );
-    addTearDown(harness.close);
+    addTearDown(harness.dispose);
 
     final controller = harness.put(CounterController.new);
     controller.increment();
@@ -25,20 +25,20 @@ void main() {
 }
 ```
 
-Use `harness.track(future)` and `await harness.settle()` when asserting on async work; `addTearDown(harness.close)` fails the test if any tracked work or teardown throws.
+Use `harness.track(future)` and `await harness.settle()` when asserting on async work; `addTearDown(harness.dispose)` fails the test if any tracked work or teardown throws.
 
 ## Flutter Widget Tests
 
-Attach a `LevitScopeLifecycleController` to `LScope` (with a block body in `configure:`) and close it with `closeScopeLifecycleInTest` from `package:levit_flutter/levit_testing.dart`:
+Attach a `LScopeController` to `LScope` (with a block body in `configure:`) and close it with `closeScopeLifecycleInTest` from `package:levit_flutter/testing.dart`:
 
 ```dart
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 
 void main() {
   testWidgets('updates counter text and disposes cleanly', (tester) async {
-    final lifecycle = LevitScopeLifecycleController();
+    final lifecycle = LScopeController();
 
     await tester.pumpWidget(
       MaterialApp(
@@ -75,7 +75,7 @@ Use a block body `{ scope.put(CounterController.new); }` (or explicit `scope.put
 ```yaml
 plugins:
   levit_lints:
-    version: ^0.4.0
+    version: ^0.5.0
     diagnostics:
       await_levit_lifecycle: true
       avoid_global_levit_in_widgets: true
@@ -98,12 +98,12 @@ In Flutter CI, use the [workspace activation check](../../../packages/tools/levi
 - `must_call_super_levit_lifecycle` — Missing `super.onInit/onBeforeClose/onClose` in `LevitController`.
 - `await_levit_lifecycle` — Unawaited async `super.onInit/onBeforeClose/onClose`.
 - `discarded_levit_future` — Directly discarded futures from Levit disposal, scope, reactive/worker, async map, loop, and task APIs.
-- `unowned_levit_resource` — Discarded subscriptions/timers and unowned reactive/`LevitDisposable`/`LevitAsyncMap`/`LevitValueListenable` fields (including eager allocations in `LevitStateMixin` states).
+- `unowned_levit_resource` — Discarded subscriptions/timers and unowned reactive/`LevitDisposable`/`LxAsyncMap`/`LevitValueListenable` fields (including eager allocations in `LevitStateMixin` states).
 - `avoid_late_lx_worker` — Lazy `late` `LxWorker` fields with inline initializers; create workers in `onInit()`.
 - `avoid_plain_lx_status_fields` — Mutable plain `LxStatus` fields or retained `.status` snapshots.
 - `avoid_preconstructed_levit_put` — `Levit.put(() => existingOwner)` returning an already constructed owner.
 - `avoid_void_levit_put` — `put` inferred as `void` from an arrow-bodied `void` callback; use a block body or `put<C>(...)`.
 - `avoid_global_levit_in_widgets` — Global `Levit.find*` inside Flutter `Widget`/`State` classes instead of `context.levit.find*`.
-- `avoid_redundant_outer_lwatch` — Returning a root `LWatch` from an `autoWatch: true` `LView` / `LScopedView` / `LAsyncView`.
+- `avoid_redundant_outer_lwatch` — Returning a root `LWatch` from an `autoWatch: true` `LView` / `LScopedView` / `LView.async`.
 - `avoid_unscoped_overlay` — Raw `showDialog` / `showModalBottomSheet` without `LScope.capture` (use `showLevitDialog` / `showLevitModalBottomSheet`).
-- `avoid_inline_reactive_in_builder` — Inline reactive allocated inside `LBuilder` / `LStatusBuilder` (`LBuilder(false.lx, ...)`); use `LStateBuilder` or an owner field.
+- `avoid_inline_reactive_in_builder` — Inline reactive allocated inside `LWatch.value` / `LWatch.status` (`LWatch.value(false.lx, ...)`); use `LLocalState` or an owner field.

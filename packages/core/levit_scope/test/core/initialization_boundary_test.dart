@@ -28,7 +28,7 @@ void main() {
   test('scope closure reports an admitted early-release failure', () async {
     final failure = StateError('release');
     final scope = LevitScope.root();
-    scope.lazyPut(() => FactoryWork(failure: failure), isFactory: true);
+    scope.putFactory(() => FactoryWork(failure: failure));
     final work = scope.find<FactoryWork>();
     final releasing = scope.releaseFactoryInstance(work);
     final matchesFailure = throwsA(
@@ -50,7 +50,7 @@ void main() {
     'scope closure drains factory release awaited by external initialization',
     () async {
       final scope = LevitScope.root();
-      scope.lazyPut(FactoryWork.new, isFactory: true);
+      scope.putFactory(FactoryWork.new);
       final work = scope.find<FactoryWork>();
       final init = scope.runInitialization<void>(() async {
         expect(await scope.releaseFactoryInstance(work), isTrue);
@@ -72,7 +72,7 @@ void main() {
       LevitScope.addMiddleware(middleware);
       addTearDown(() => LevitScope.removeMiddleware(middleware));
       final scope = LevitScope.root();
-      scope.lazyPut(FactoryWork.new, isFactory: true);
+      scope.putFactory(FactoryWork.new);
       final first = scope.find<FactoryWork>();
       final second = scope.find<FactoryWork>();
       final init = Completer<void>();
@@ -174,7 +174,7 @@ void main() {
       () async {
         final scope = LevitScope.root();
         var rejected = false;
-        scope.lazyPutAsync(() async {
+        Future<int> build() async {
           await Future<void>.value();
           await expectLater(scope.delete<int>(), throwsStateError);
           await expectLater(scope.reset(), throwsStateError);
@@ -185,7 +185,13 @@ void main() {
             rejected = true;
           }
           return 42;
-        }, isFactory: factory);
+        }
+
+        if (factory) {
+          scope.putFactoryAsync(build);
+        } else {
+          scope.lazyPutAsync(build);
+        }
         final value = await scope.findAsync<int>().then<int?>(
               (value) => value,
               onError: (Object _) => null,

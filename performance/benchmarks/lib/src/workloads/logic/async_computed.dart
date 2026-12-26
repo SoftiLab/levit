@@ -95,8 +95,8 @@ class LevitAsyncComputedBenchmark extends BenchmarkImplementation {
   @override
   Future<void> teardown() async {
     asyncComputed.removeListener(listener);
-    await asyncComputed.close();
-    await source.close();
+    await asyncComputed.dispose();
+    await source.dispose();
   }
 }
 

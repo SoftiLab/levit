@@ -6,6 +6,19 @@ import 'package:test/test.dart';
 void main() {
   group('lx map', () {
     group('LxMap<K, V>', () {
+      test('assign preserves distinct equal keys in an identity map', () {
+        final first = DateTime.utc(2026);
+        final second = DateTime.utc(2026);
+        final source = Map<DateTime, String>.identity()
+          ..[first] = 'left'
+          ..[second] = 'right';
+        final target = LxMap<DateTime, String>(initial: Map.identity());
+        target.assign(source);
+        expect(target.length, 2);
+        expect(target[first], 'left');
+        expect(target[second], 'right');
+      });
+
       test('initial map is accessible', () {
         final settings = <String, int>{}.lx;
         expect(settings.value, isEmpty);

@@ -144,10 +144,10 @@ void main() {
 
       test('lazyPutAsync with isFactory', () async {
         int factoryCount = 0;
-        levit.lazyPutAsync<FactoryService>(() async {
+        levit.putFactoryAsync<FactoryService>(() async {
           factoryCount++;
           return FactoryService();
-        }, isFactory: true);
+        });
 
         final s1 = await levit.findAsync<FactoryService>();
         final s2 = await levit.findAsync<FactoryService>();
@@ -194,7 +194,7 @@ void main() {
 
     group('putFactory (factory pattern)', () {
       test('putFactory returns new instance each time', () {
-        levit.lazyPut(() => FactoryService(), isFactory: true);
+        levit.putFactory(() => FactoryService());
 
         final a = levit.find<FactoryService>();
         final b = levit.find<FactoryService>();
@@ -207,7 +207,7 @@ void main() {
       });
 
       test('create with tag', () {
-        levit.lazyPut(() => FactoryService(), tag: 'factory', isFactory: true);
+        levit.putFactory(() => FactoryService(), tag: 'factory');
 
         final a = levit.find<FactoryService>(tag: 'factory');
         final b = levit.find<FactoryService>(tag: 'factory');
@@ -220,10 +220,10 @@ void main() {
       test(
         'putFactoryAsync returns new instance each time via findAsync',
         () async {
-          levit.lazyPutAsync(() async {
+          levit.putFactoryAsync(() async {
             await Future.delayed(Duration(milliseconds: 5));
             return FactoryService();
-          }, isFactory: true);
+          });
 
           final a = await levit.findAsync<FactoryService>();
           final b = await levit.findAsync<FactoryService>();
@@ -235,7 +235,7 @@ void main() {
 
       test('putFactoryAsync factory works with sync find for sync builders',
           () {
-        levit.lazyPutAsync(() async => FactoryService(), isFactory: true);
+        levit.putFactoryAsync(() async => FactoryService());
 
         // Using findAsync since it's async factory
         expect(
@@ -251,7 +251,7 @@ void main() {
       });
 
       test('returns instance if registered', () {
-        levit.lazyPut(() => AsyncService('test'), isFactory: true);
+        levit.putFactory(() => AsyncService('test'));
         expect(levit.findOrNull<AsyncService>()?.name, 'test');
       });
 
@@ -345,14 +345,14 @@ void main() {
       });
 
       test('levit.findAsync works with sync factory', () async {
-        levit.lazyPut(() => TestService(), isFactory: true);
+        levit.putFactory(() => TestService());
         final s1 = await levit.findAsync<TestService>();
         expect(s1.inited, true);
       });
 
       test('LevitScope.find handles sync factory', () {
         final scope = levit.createScope('test');
-        scope.lazyPut(() => TestService(), isFactory: true);
+        scope.putFactory(() => TestService());
         final s1 = scope.find<TestService>();
         expect(s1.inited, true);
       });

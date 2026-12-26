@@ -17,11 +17,11 @@ void main() {
         final v = count.value;
         return (await gate.future) + v * 2;
       });
-      addTearDown(doubled.close);
+      addTearDown(doubled.dispose);
 
       expect(doubled.status, isA<LxWaiting<int>>());
       expect(doubled.isWaiting, isTrue);
-      expect(doubled.isLoading, isTrue);
+      expect(doubled.isWaiting, isTrue);
 
       final sub = doubled.stream.listen((_) {});
       addTearDown(sub.cancel);
@@ -49,7 +49,7 @@ void main() {
         await gate.future;
         return val * 2;
       });
-      addTearDown(c.close);
+      addTearDown(c.dispose);
 
       final sub = c.stream.listen((_) {});
       addTearDown(sub.cancel);
@@ -83,7 +83,7 @@ void main() {
         computeCount++;
         return val % 2;
       });
-      addTearDown(c.close);
+      addTearDown(c.dispose);
 
       final sub = c.stream.listen((_) {});
       addTearDown(sub.cancel);
@@ -103,7 +103,7 @@ void main() {
         () async => text.value.length,
         equals: (a, b) => a == b,
       );
-      addTearDown(byLength.close);
+      addTearDown(byLength.dispose);
       final sub2 = byLength.stream.listen((_) {});
       addTearDown(sub2.cancel);
       await _flush();
@@ -128,7 +128,7 @@ void main() {
         await gate.future;
         return 42 + (val * 0);
       }, emitWaitingOnRecompute: true);
-      addTearDown(c.close);
+      addTearDown(c.dispose);
 
       final sub = c.stream.listen((_) {});
       addTearDown(sub.cancel);
@@ -161,7 +161,7 @@ void main() {
         }
         return currentVal * 2;
       });
-      addTearDown(doubled.close);
+      addTearDown(doubled.dispose);
 
       final sub = doubled.stream.listen((status) {
         if (status is LxSuccess<int>) results.add(status.value);
@@ -183,7 +183,7 @@ void main() {
         'handles sync and async errors, preserves lastValue, and exposes stack trace',
         () async {
       final syncErr = LxComputed.async<int>(() => throw 'sync error');
-      addTearDown(syncErr.close);
+      addTearDown(syncErr.dispose);
       final subSync = syncErr.stream.listen((_) {});
       addTearDown(subSync.cancel);
       await _flush();
@@ -196,7 +196,7 @@ void main() {
         if (fail) throw 'async fail';
         return 42;
       });
-      addTearDown(computed.close);
+      addTearDown(computed.dispose);
       final sub = computed.stream.listen((_) {});
       addTearDown(sub.cancel);
 
@@ -215,7 +215,7 @@ void main() {
         () async {
       int run = 0;
       final asyncVal = LxComputed.async(() async => ++run);
-      addTearDown(asyncVal.close);
+      addTearDown(asyncVal.dispose);
 
       var listenerCalls = 0;
       void listener() => listenerCalls++;
@@ -238,7 +238,7 @@ void main() {
       final closing = LxComputed.async(() => pending.future);
       final s2 = closing.stream.listen((_) {});
       addTearDown(s2.cancel);
-      final closeFuture = closing.close();
+      final closeFuture = closing.dispose();
       pending.complete(42);
       await closeFuture;
       await _flush();
@@ -246,22 +246,22 @@ void main() {
     });
 
     test(
-        'function .lx extensions create sync LxComputed and async LxAsyncComputed',
+        'LxComputed and LxComputed.async create sync and async computed values',
         () async {
       final count = 1.lx;
-      final doubled = (() => count.value * 2).lx;
+      final doubled = LxComputed(() => count.value * 2);
       expect(doubled, isA<LxComputed<int>>());
       expect(doubled.value, 2);
       count.value = 5;
       expect(doubled.value, 10);
 
       var gate = Completer<void>();
-      final asyncDoubled = (() async {
+      final asyncDoubled = LxComputed.async(() async {
         final v = count.value;
         await gate.future;
         return v * 2;
-      }).lx;
-      addTearDown(asyncDoubled.close);
+      });
+      addTearDown(asyncDoubled.dispose);
 
       expect(asyncDoubled, isA<LxAsyncComputed<int>>());
       asyncDoubled.addListener(() {});
@@ -301,7 +301,7 @@ class _TestAsyncComputed extends LxAsyncComputed<int> {
   void refresh() {}
 
   @override
-  Future<void> close() async {}
+  Future<void> dispose() async {}
 
   @override
   LxStatus<int> get value => status;

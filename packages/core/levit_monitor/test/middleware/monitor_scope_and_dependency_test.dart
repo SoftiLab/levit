@@ -33,8 +33,8 @@ class _AliasedEditor extends _Editor {
 
   @override
   void didAttachToScope(LevitScope scope, {String? key}) {
-    scope.bindExisting<_Editor, _AliasedEditor>();
-    scope.bindExisting<_Editor, _AliasedEditor>(tag: 'draft');
+    scope.alias<_Editor, _AliasedEditor>();
+    scope.alias<_Editor, _AliasedEditor>(tag: 'draft');
     super.didAttachToScope(scope, key: key);
   }
 }
@@ -150,7 +150,7 @@ void main() {
         return true;
       });
       addTearDown(() => LevitMonitor.setFilter(null));
-      scope.lazyPut(() => _Editor(failAt: 'attach'), isFactory: true);
+      scope.putFactory(() => _Editor(failAt: 'attach'));
       expect(() => scope.find<_Editor>(), throwsStateError);
       final failure = monitor.history
           .singleWhere((e) => e.type == 'di_instance_init_failed');
@@ -173,9 +173,9 @@ void main() {
           _Editor build() =>
               succeed ? _Editor() : _Editor(failAt: hook, onCloseGate: gate);
           if (path == 'async builder') {
-            scope.lazyPutAsync(() async => build(), isFactory: true);
+            scope.putFactoryAsync(() async => build());
           } else {
-            scope.lazyPut(build, isFactory: true);
+            scope.putFactory(build);
           }
           Future<void> fail() async {
             if (path == 'find') {

@@ -4,7 +4,7 @@ import 'package:levit/utilities.dart';
 /// Browser compilation contract for the Dart kit's public runtime entrypoint.
 Future<void> main() async {
   final scope = Levit.createScope('browser');
-  final queries = LevitAsyncMap<String, int>(
+  final queries = LxAsyncMap<String, int>(
     (key, context) async => key.length,
   );
   try {

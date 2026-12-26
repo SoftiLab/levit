@@ -21,19 +21,23 @@ Future<T> _resolveAsyncStore<T>(
 /// tree. When [autoWatch] is `true` (the default), [buildView] / [builder] run
 /// inside an [LWatch], so reactive reads rebuild the view automatically.
 ///
+/// Use [LView.async] (or [LView.asyncStore]) when the dependency is resolved
+/// asynchronously via a [Future]; it renders [loading] / [buildLoading],
+/// [error] / [buildError], and [builder] / [buildView] states and reports
+/// resolution failures through [FlutterError.reportError].
+///
 /// With [autoWatch] enabled, read reactives directly in [buildView] / [builder].
 /// Do **not** wrap the entire return value in another [LWatch] — that creates a
 /// redundant outer watch. Use nested [LWatch] only for partial rebuilds, or set
 /// [autoWatch] to `false` when you manage watching yourself (the nearest
 /// [LScope] is still bridged synchronously via [LScope.runBridged]).
 ///
-/// **Nullable `T` note:** Because [resolver] returns `T?`, a resolved `null`
-/// value is treated as "not found" and falls back to [orElse] (or throws
-/// [StateError]).
+/// **Nullable `T` note:** In synchronous mode, because [resolver] returns `T?`,
+/// a resolved `null` value is treated as "not found" and falls back to [orElse]
+/// (or throws [StateError]).
 ///
-/// **See also:** [LScopedView] to own a child [LScope] alongside the view,
-/// [LAsyncView] for asynchronous dependencies, and [LWatch] for standalone
-/// reactive rebuilds.
+/// **See also:** [LScopedView] to own a child [LScope] alongside the view, and
+/// [LWatch] for standalone reactive rebuilds.
 ///
 /// Usage:
 /// 1. **Subclass:**
@@ -51,23 +55,50 @@ Future<T> _resolveAsyncStore<T>(
 ///      builder: (context, controller) => Text(controller.title()),
 ///    );
 ///    ```
+/// 3. **Async dependency:**
+///    ```dart
+///    LView<CatalogController>.async(
+///      loading: (_) => const CircularProgressIndicator(),
+///      error: (_, err) => Text('Failed: $err'),
+///      builder: (context, controller) => CatalogList(controller.items),
+///    );
+///    ```
 ///
 /// {@category Flutter Widgets & Interop}
 class LView<T> extends StatefulWidget {
-  /// Resolves the dependency from the context.
+  final bool _isAsync;
+
+  /// Resolves a synchronous dependency from the context.
   ///
-  /// Defaults to `context.levit.findOrNull<T>()` when omitted. Returns `null`
-  /// when the dependency is not registered.
+  /// Used by the default [LView] constructor. Defaults to
+  /// `context.levit.findOrNull<T>()` when omitted. Returns `null` when the
+  /// dependency is not registered.
   final T? Function(BuildContext context)? resolver;
+
+  /// Resolves an asynchronous dependency from the context.
+  ///
+  /// Used by [LView.async] and [LView.asyncStore]. Defaults to
+  /// `context.levit.findAsync<T>()` when omitted.
+  final Future<T> Function(BuildContext context)? asyncResolver;
 
   /// Builds the widget tree using the resolved dependency instance.
   final Widget Function(BuildContext context, T controller)? builder;
 
-  /// Fallback widget when the dependency cannot be resolved.
+  /// Fallback widget when a synchronous dependency cannot be resolved.
   ///
   /// If resolution returns `null` and no [orElse] is provided,
   /// a [StateError] is thrown.
   final Widget Function(BuildContext context)? orElse;
+
+  /// Builder for the loading state in [LView.async] / [LView.asyncStore].
+  ///
+  /// Defaults to `SizedBox.shrink()`.
+  final Widget Function(BuildContext context)? loading;
+
+  /// Builder for the error state in [LView.async] / [LView.asyncStore].
+  ///
+  /// Defaults to `Center(child: Text('Unable to load data.'))`.
+  final Widget Function(BuildContext context, Object error)? error;
 
   /// Whether to wrap [buildView] / [builder] in an [LWatch].
   ///
@@ -79,7 +110,7 @@ class LView<T> extends StatefulWidget {
   /// another lookup; changing these keys or the bound scope does.
   final List<Object?>? args;
 
-  /// Creates a consuming view with an optional [resolver] and [builder].
+  /// Creates a consuming view for a synchronous dependency.
   const LView({
     super.key,
     this.resolver,
@@ -87,7 +118,31 @@ class LView<T> extends StatefulWidget {
     this.orElse,
     this.autoWatch = true,
     this.args,
-  });
+  })  : _isAsync = false,
+        asyncResolver = null,
+        loading = null,
+        error = null;
+
+  /// Creates a consuming view for an asynchronous dependency.
+  ///
+  /// Resolves a [Future] dependency (defaulting to
+  /// `context.levit.findAsync<T>()`) and renders [loading] / [buildLoading],
+  /// [error] / [buildError], or [builder] / [buildView]. Resolution is memoized
+  /// per bound scope; pass [args] to re-trigger resolution when inputs change.
+  /// Both synchronous resolver exceptions and failed futures are reported
+  /// through [FlutterError.reportError] and rendered by [buildError].
+  const LView.async({
+    super.key,
+    Future<T> Function(BuildContext context)? resolver,
+    this.builder,
+    this.autoWatch = true,
+    this.loading,
+    this.error,
+    this.args,
+  })  : _isAsync = true,
+        resolver = null,
+        asyncResolver = resolver,
+        orElse = null;
 
   /// Consumes a [LevitStore], inheriting ancestor state unless [localOnly] is
   /// `true`.
@@ -121,6 +176,39 @@ class LView<T> extends StatefulWidget {
     );
   }
 
+  /// Consumes a [LevitAsyncStore], inheriting ancestor state unless [localOnly]
+  /// is `true`.
+  ///
+  /// Resolution is memoized per bound scope and [args]; pass `[store, localOnly]`
+  /// in [args] if either input can change across parent rebuilds.
+  ///
+  /// ```dart
+  /// LView.asyncStore(
+  ///   configStore,
+  ///   loading: (_) => const CircularProgressIndicator(),
+  ///   builder: (context, config) => Text(config.environment),
+  /// );
+  /// ```
+  factory LView.asyncStore(
+    LevitAsyncStore<T> store, {
+    Key? key,
+    bool localOnly = false,
+    required Widget Function(BuildContext context, T controller) builder,
+    bool autoWatch = true,
+    Widget Function(BuildContext context)? loading,
+    Widget Function(BuildContext context, Object error)? error,
+    List<Object?>? args,
+  }) =>
+      LView<T>.async(
+        key: key,
+        resolver: (context) => _resolveAsyncStore(context, store, localOnly),
+        builder: builder,
+        autoWatch: autoWatch,
+        loading: loading,
+        error: error,
+        args: args,
+      );
+
   /// Builds the view content for the given [controller].
   ///
   /// Subclasses can override this instead of providing a [builder]. Throws an
@@ -137,12 +225,30 @@ class LView<T> extends StatefulWidget {
     );
   }
 
+  /// Builds the loading placeholder while async resolution is pending.
+  ///
+  /// Subclasses using `super.async()` may override this instead of passing
+  /// [loading]. Defaults to `SizedBox.shrink()`.
+  @protected
+  Widget buildLoading(BuildContext context) =>
+      loading?.call(context) ?? const SizedBox.shrink();
+
+  /// Builds the error widget when async resolution fails with [err].
+  ///
+  /// Subclasses using `super.async()` may override this instead of passing
+  /// [error]. Defaults to `Center(child: Text('Unable to load data.'))`.
+  @protected
+  Widget buildError(BuildContext context, Object err) =>
+      error?.call(context, err) ??
+      const Center(child: Text('Unable to load data.'));
+
   @override
   State<LView<T>> createState() => _LViewState<T>();
 }
 
 class _LViewState<T> extends State<LView<T>> {
   T? controller;
+  Future<T>? _future;
   LevitScope? _boundScope;
   bool _hasResolved = false;
   bool _needsResolve = false;
@@ -168,6 +274,13 @@ class _LViewState<T> extends State<LView<T>> {
   void didUpdateWidget(LView<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
 
+    if (widget._isAsync != oldWidget._isAsync) {
+      controller = null;
+      _future = null;
+      _needsResolve = true;
+      return;
+    }
+
     final shouldUpdate = (widget.args != null || oldWidget.args != null)
         ? !_argsMatch(widget.args, oldWidget.args)
         : false;
@@ -182,6 +295,10 @@ class _LViewState<T> extends State<LView<T>> {
     return resolver != null ? resolver(context) : context.levit.findOrNull<T>();
   }
 
+  Future<T> _resolveFuture() {
+    return widget.asyncResolver?.call(context) ?? context.levit.findAsync<T>();
+  }
+
   bool _argsMatch(List<Object?>? a, List<Object?>? b) {
     if (a == null || b == null) return identical(a, b);
     if (a.length != b.length) return false;
@@ -193,6 +310,13 @@ class _LViewState<T> extends State<LView<T>> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget._isAsync) {
+      return _buildAsync(context);
+    }
+    return _buildSync(context);
+  }
+
+  Widget _buildSync(BuildContext context) {
     if (_needsResolve) {
       // Resolver is memoized per scope/args lifecycle to avoid rebuild side effects.
       // Resolving inside build keeps mount intact if the resolver throws.
@@ -213,183 +337,11 @@ class _LViewState<T> extends State<LView<T>> {
     }
     return LScope.runBridged(context, () => widget.buildView(context, c));
   }
-}
 
-/// A specialized view for asynchronous dependencies.
-///
-/// [LAsyncView] resolves a [Future] dependency (defaulting to
-/// `context.levit.findAsync<T>()`) and renders [loading], [error], or
-/// [builder] / [buildView] (success) states. Resolution is memoized per bound
-/// scope; use [args] to re-trigger resolution when inputs change. A failed
-/// resolution renders [error] and is reported through
-/// [FlutterError.reportError].
-///
-/// When [autoWatch] is `true` (default), read reactives directly in
-/// [buildView] / [builder] without wrapping the entire return in another
-/// [LWatch]. When `false`, the nearest [LScope] is still bridged synchronously
-/// via [LScope.runBridged].
-///
-/// ```dart
-/// LAsyncView<CatalogController>(
-///   loading: (_) => const CircularProgressIndicator(),
-///   error: (_, err) => Text('Failed: $err'),
-///   builder: (context, controller) => CatalogList(controller.items),
-/// );
-/// ```
-///
-/// {@category Flutter Widgets & Interop}
-class LAsyncView<T> extends StatefulWidget {
-  /// Resolves the dependency asynchronously from the context.
-  ///
-  /// Defaults to `context.levit.findAsync<T>()` when omitted.
-  final Future<T> Function(BuildContext context)? resolver;
-
-  /// Builds the widget tree using the resolved dependency instance.
-  final Widget Function(BuildContext context, T controller)? builder;
-
-  /// Whether to wrap [buildView] / [builder] in an [LWatch]. Defaults to `true`.
-  final bool autoWatch;
-
-  /// Builder for the loading state. Defaults to `SizedBox.shrink()`.
-  final Widget Function(BuildContext context)? loading;
-
-  /// Builder for the error state. Defaults to `Center(child: Text('Unable to load data.'))`.
-  final Widget Function(BuildContext context, Object error)? error;
-
-  /// Explicit keys for re-resolution. Resolver identity alone does not trigger
-  /// another lookup; changing these keys or the bound scope does.
-  final List<Object?>? args;
-
-  /// Creates an async view.
-  const LAsyncView({
-    super.key,
-    this.resolver,
-    this.builder,
-    this.autoWatch = true,
-    this.loading,
-    this.error,
-    this.args,
-  });
-
-  /// Consumes an async store, inheriting ancestor state unless [localOnly] is
-  /// `true`.
-  ///
-  /// Resolution is memoized per bound scope and [args]; pass `[store, localOnly]`
-  /// in [args] if either input can change across parent rebuilds.
-  ///
-  /// ```dart
-  /// LAsyncView.store(
-  ///   configStore,
-  ///   loading: (_) => const CircularProgressIndicator(),
-  ///   builder: (context, config) => Text(config.environment),
-  /// );
-  /// ```
-  factory LAsyncView.store(
-    LevitAsyncStore<T> store, {
-    Key? key,
-    bool localOnly = false,
-    required Widget Function(BuildContext context, T controller) builder,
-    bool autoWatch = true,
-    Widget Function(BuildContext context)? loading,
-    Widget Function(BuildContext context, Object error)? error,
-    List<Object?>? args,
-  }) =>
-      LAsyncView<T>(
-        key: key,
-        resolver: (context) => _resolveAsyncStore(context, store, localOnly),
-        builder: builder,
-        autoWatch: autoWatch,
-        loading: loading,
-        error: error,
-        args: args,
-      );
-
-  /// Builds the view content for the given [controller].
-  ///
-  /// Subclasses can override this instead of providing a [builder]. Throws an
-  /// [UnimplementedError] if neither [builder] nor a subclass override is
-  /// supplied.
-  @protected
-  Widget buildView(BuildContext context, T controller) {
-    if (builder != null) {
-      return builder!(context, controller);
-    }
-    throw UnimplementedError(
-      'LAsyncView: You must either provide a builder or override buildView in subclasses.',
-    );
-  }
-
-  /// Builds the loading placeholder while async resolution is pending.
-  ///
-  /// Subclasses may override this instead of passing [loading]. Defaults to
-  /// `SizedBox.shrink()`.
-  @protected
-  Widget buildLoading(BuildContext context) =>
-      loading?.call(context) ?? const SizedBox.shrink();
-
-  /// Builds the error widget when async resolution fails with [err].
-  ///
-  /// Subclasses may override this instead of passing [error]. Defaults to
-  /// `Center(child: Text('Unable to load data.'))`.
-  @protected
-  Widget buildError(BuildContext context, Object err) =>
-      error?.call(context, err) ??
-      const Center(child: Text('Unable to load data.'));
-
-  @override
-  State<LAsyncView<T>> createState() => _LAsyncViewState<T>();
-}
-
-class _LAsyncViewState<T> extends State<LAsyncView<T>> {
-  Future<T>? _future;
-  LevitScope? _boundScope;
-  bool _hasResolved = false;
-  bool _needsResolve = false;
-
-  @override
-  void initState() {
-    super.initState();
-    LevitFlutter.ensureInitialized();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final nextScope = LScope.of(context, listen: true);
-    if (!_hasResolved || !identical(_boundScope, nextScope)) {
-      _hasResolved = true;
-      _boundScope = nextScope;
-      _needsResolve = true;
-    }
-  }
-
-  @override
-  void didUpdateWidget(LAsyncView<T> oldWidget) {
-    super.didUpdateWidget(oldWidget);
-
-    if (!_argsMatch(widget.args, oldWidget.args)) {
-      _needsResolve = true;
-    }
-  }
-
-  bool _argsMatch(List<Object?>? a, List<Object?>? b) {
-    if (a == null || b == null) return identical(a, b);
-    if (a.length != b.length) return false;
-    for (int i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
-
-  Future<T> _resolveFuture() {
-    return widget.resolver?.call(context) ?? context.levit.findAsync<T>();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildAsync(BuildContext context) {
     if (_needsResolve) {
       // Future is memoized per scope/args lifecycle to avoid repeated async resolution.
-      final future = _future = _resolveFuture();
+      final future = _future = Future<T>.sync(_resolveFuture);
       _needsResolve = false;
       future.then<void>((_) {}, onError: (Object error, StackTrace stack) {
         // Results that are no longer shown failed because nobody needs them.
@@ -412,15 +364,15 @@ class _LAsyncViewState<T> extends State<LAsyncView<T>> {
           return widget.buildError(context, snapshot.error!);
         }
 
-        final controller = snapshot.data as T;
+        final resolved = snapshot.data as T;
         if (widget.autoWatch) {
           return LWatch._view(
-              () => widget.buildView(context, controller), widget.runtimeType);
+              () => widget.buildView(context, resolved), widget.runtimeType);
         }
 
         return LScope.runBridged(
           context,
-          () => widget.buildView(context, controller),
+          () => widget.buildView(context, resolved),
         );
       },
     );

@@ -19,7 +19,7 @@ class ExplorerView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final explorer = context.levit.find<ExplorerController>();
-    return LBuilder<bool>(
+    return LWatch.value<bool>(
       explorer.detailOnMobile,
       (showDetail) => InspectorSplit(
         list: const _OwnershipTree(),
@@ -105,7 +105,7 @@ class _OwnershipTree extends StatelessWidget {
                 prefixIcon: Icons.search,
                 outlined: true,
               ),
-              LBuilder<ExplorerFilter>(
+              LWatch.value<ExplorerFilter>(
                 explorer.filter,
                 (activeFilter) => DropdownButton<ExplorerFilter>(
                   isExpanded: true,
@@ -324,7 +324,7 @@ class _ObjectDetail extends StatelessWidget {
       key: PageStorageKey(n.id),
       padding: panePadding,
       children: [
-        LBuilder<int?>(
+        LWatch.value<int?>(
           navigation.explorerReturnTab,
           (tab) => tab == null
               ? const SizedBox.shrink()
@@ -487,7 +487,7 @@ class _ObjectDetail extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             if (owned.isNotEmpty && item == null && n.collectionKind == null)
-              LBuilder<bool>(
+              LWatch.value<bool>(
                 preferences.includeChildren,
                 (includeChildren) => FilterChip(
                   label: const Text('Include children'),
@@ -495,7 +495,7 @@ class _ObjectDetail extends StatelessWidget {
                   onSelected: (v) => preferences.includeChildren.value = v,
                 ),
               ),
-            LBuilder<String?>(
+            LWatch.value<String?>(
               explorer.relatedFilter,
               (filter) => EventFilter(
                 value: filter,

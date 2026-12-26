@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:levit_dart_core/levit_testing.dart';
+import 'package:levit_dart_core/testing.dart';
 import 'package:test/test.dart';
 import 'package:levit_dart_core/spi.dart';
 
@@ -58,8 +58,8 @@ class FailedReactive extends LxVar<int> {
   FailedReactive(this.problem) : super(0);
   final Object problem;
   @override
-  Future<void> close() async {
-    await super.close();
+  Future<void> dispose() async {
+    await super.dispose();
     throw problem;
   }
 }
@@ -241,7 +241,7 @@ void main() {
       final task = boundary.track(gate.future);
       final taskObserved = expectLater(task, throwsA(same(taskError)));
       var done = false;
-      final closing = boundary.close();
+      final closing = boundary.dispose();
       final checked = expectLater(
         closing,
         throwsA(
@@ -252,7 +252,7 @@ void main() {
           ),
         ),
       ).then((_) => done = true);
-      expect(boundary.close(), same(closing));
+      expect(boundary.dispose(), same(closing));
       expect(() => boundary.track(Future.value(1)), throwsStateError);
       await Future<void>.delayed(Duration.zero);
       expect(done, isFalse);
@@ -267,7 +267,7 @@ void main() {
     () async {
       final boundary = LevitTestScope();
       final recipe = LevitStore.async<String>((_) async => 'production');
-      boundary.scope.overrideAsyncStore(
+      boundary.scope.overrideStoreAsync(
         recipe,
         (_) async => 'test',
         tag: 'variant',
@@ -277,7 +277,7 @@ void main() {
       );
       await boundary.settle();
       expect(result, 'test');
-      await boundary.close();
+      await boundary.dispose();
     },
   );
 

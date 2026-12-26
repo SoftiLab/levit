@@ -20,6 +20,36 @@ void main() {
   });
 
   group('LWatch dependency tracking and subscription transitions', () {
+    testWidgets('a failed subscription can switch to a healthy set of sources',
+        (tester) async {
+      final mode = 0.lx;
+      final broken = LxVar<int>(0, onListen: () => throw StateError('listen'));
+      final healthy = 1.lx;
+      var result = 0;
+      await tester.pumpWidget(LWatch(() {
+        switch (mode()) {
+          case 1:
+            result = broken();
+          case 2:
+            result = healthy();
+        }
+        return const SizedBox();
+      }));
+      mode.value = 1;
+      await tester.pump();
+      expect(tester.takeException(), isStateError);
+      mode.value = 2;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      healthy.value = 42;
+      await tester.pump();
+      expect(result, 42);
+      await tester.pumpWidget(const SizedBox());
+      await mode.dispose();
+      await broken.dispose();
+      await healthy.dispose();
+    });
+
     testWidgets('wide repeated reads keep only the current subscriptions', (
       tester,
     ) async {
@@ -59,7 +89,7 @@ void main() {
       }
       await tester.pumpWidget(const SizedBox());
       for (final source in sources) {
-        await source.close();
+        await source.dispose();
       }
     });
 
@@ -69,8 +99,8 @@ void main() {
       final s1 = 0.lx;
       final s2 = 0.lx;
       addTearDown(() async {
-        await s1.close();
-        await s2.close();
+        await s1.dispose();
+        await s2.dispose();
       });
 
       await tester.pumpWidget(
@@ -109,8 +139,8 @@ void main() {
       final notifier = 0.lx;
       final toggle = true.lx;
       addTearDown(() async {
-        await notifier.close();
-        await toggle.close();
+        await notifier.dispose();
+        await toggle.dispose();
       });
 
       await tester.pumpWidget(
@@ -140,10 +170,10 @@ void main() {
       final rx3 = 3.lx;
       final rx4 = 4.lx;
       addTearDown(() async {
-        await rx1.close();
-        await rx2.close();
-        await rx3.close();
-        await rx4.close();
+        await rx1.dispose();
+        await rx2.dispose();
+        await rx3.dispose();
+        await rx4.dispose();
       });
 
       int mode = 0;
@@ -176,7 +206,7 @@ void main() {
       final streamCtrl = StreamController<int>.broadcast();
       addTearDown(streamCtrl.close);
       final rxStream = LxInt(0);
-      addTearDown(rxStream.close);
+      addTearDown(rxStream.dispose);
       rxStream.bind(streamCtrl.stream);
 
       await tester.pumpWidget(
@@ -251,9 +281,9 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       expect(sources.any((source) => source.hasListener), isFalse);
       for (final s in sources) {
-        await s.close();
+        await s.dispose();
       }
-      await shown.close();
+      await shown.dispose();
     });
 
     testWidgets(
@@ -269,7 +299,7 @@ void main() {
         );
         expect(find.text('0:first'), findsOneWidget);
 
-        await target.close();
+        await target.dispose();
         target = 'second'.lx.named('target').ownedBy('owner:multi');
         anchor.value = 1;
         await tester.pump();
@@ -279,8 +309,8 @@ void main() {
         await tester.pump();
         expect(find.text('1:third'), findsOneWidget);
 
-        await anchor.close();
-        await target.close();
+        await anchor.dispose();
+        await target.dispose();
       },
     );
 
@@ -290,7 +320,7 @@ void main() {
       final scope = Levit.createScope('rows');
       addTearDown(scope.dispose);
       var id = 0;
-      scope.lazyPut(() => _Row('row ${++id}'), isFactory: true);
+      scope.putFactory(() => _Row('row ${++id}'));
       final first = scope.find<_Row>();
       final second = scope.find<_Row>();
       expect(first.status.ownerId, isNotNull);
@@ -361,7 +391,7 @@ void main() {
       'a read inside a LayoutBuilder callback is not tracked by the outer watch, while a leaf LWatch and eager read update',
       (tester) async {
         final count = 0.lx;
-        addTearDown(count.close);
+        addTearDown(count.dispose);
 
         await tester.pumpWidget(
           Directionality(
@@ -393,7 +423,7 @@ void main() {
       'without an eager read, a deferred LayoutBuilder read stays stale until rebuilt',
       (tester) async {
         final count = 0.lx;
-        addTearDown(count.close);
+        addTearDown(count.dispose);
 
         await tester.pumpWidget(
           Directionality(
@@ -437,7 +467,7 @@ void main() {
       expect(find.text('empty'), findsOneWidget);
       expect(changes, 1);
       await tester.pumpWidget(const SizedBox.shrink());
-      await value.close();
+      await value.dispose();
     });
 
     for (final (before, after) in [
@@ -548,7 +578,7 @@ void main() {
       tester,
     ) async {
       final items = [3, 1, 2].lx;
-      addTearDown(() => unawaited(items.close()));
+      addTearDown(() => unawaited(items.dispose()));
       var runs = 0;
       final sorted = LxComputed(() {
         runs++;
@@ -642,11 +672,11 @@ void main() {
         expect(find.text('multi:true:20:2'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
-        await mode.close();
-        await modeSource.close();
-        await a.close();
-        await aSource.close();
-        await b.close();
+        await mode.dispose();
+        await modeSource.dispose();
+        await a.dispose();
+        await aSource.dispose();
+        await b.dispose();
       },
     );
   });

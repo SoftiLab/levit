@@ -474,7 +474,7 @@ void main() {
         late final LxComputed<int> reader;
         final input = LxComputed(() {
           if (source.value == 0) return 0;
-          reader.close();
+          reader.dispose();
           throw StateError('input failed');
         });
         reader = LxComputed(() => input.value + 1);
