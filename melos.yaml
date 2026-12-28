@@ -12,17 +12,28 @@ command:
     usePubspecOverrides: true
 
 scripts:
+  ci:dev:
+    run: >-
+      dart format --output=none --set-exit-if-changed . &&
+      dart run scripts/check_test_names.dart &&
+      dart run melos run spelling &&
+      dart run melos run analyze --no-select
+    description: Run the four GitHub Actions checks for pushes to dev
+
   ci:
     run: >-
-      dart run scripts/check_test_names.dart &&
+      dart run melos run ci:dev --no-select &&
       dart run scripts/check_devtools_version.dart &&
       dart test &&
       dart run melos run test:lints &&
-      dart run melos run analyze --no-select &&
       dart run melos run doc:check &&
       dart run melos run test --no-select &&
       dart run melos run test:flutter --no-select
     description: Run analysis and test checks
+
+  spelling:
+    run: dart run scripts/check_spelling.dart
+    description: Run the pinned GitHub spelling action on the working tree
 
   analyze:
     run: >-

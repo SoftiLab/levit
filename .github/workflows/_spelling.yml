@@ -19,7 +19,8 @@ jobs:
         uses: streetsidesoftware/cspell-action@6775881c37fa4d293f36b318316d59d03c839b39 # v9.3.0
         with:
           config: 'cspell.jsonc'
-          # Check the current directory recursively
+          # Use the same file set locally, on pushes and on pull requests.
+          incremental_files_only: false
+          check_dot_files: true
           files: '.'
-          # Fail the build on spelling errors
           strict: true

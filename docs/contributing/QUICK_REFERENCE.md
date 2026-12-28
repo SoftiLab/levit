@@ -128,6 +128,8 @@ void onInit() {
 
 ```bash
 melos run format
+melos run spelling
+melos run ci:dev --no-select
 melos run analyze --no-select
 melos run doc:check
 melos run test --no-select

@@ -260,7 +260,7 @@ void main() {
     });
   });
 
-  group('scope progress dedup', () {
+  group('scope progress reporting', () {
     test('v1 preserves field order and each registration flag independently',
         () async {
       final description = LevitScopeDescription(

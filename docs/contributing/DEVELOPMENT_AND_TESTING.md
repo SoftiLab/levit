@@ -11,6 +11,7 @@ Levit is a monorepo managed by **Melos**.
 ### Prerequisites
 
 Use FVM to select the repository's Flutter version from `.fvmrc` and Melos `6.3.3` to run workspace commands.
+Install Git and Node.js 24 for the spelling check included in `ci:dev` and `ci`.
 
 | What you want to do | Minimum SDK | Why |
 | :--- | :--- | :--- |
@@ -89,13 +90,24 @@ melos run publish:dry-run --no-select
 
 ### Focused Local Checks
 
+Run `melos run ci:dev --no-select` before pushing to `dev`. It checks formatting
+without rewriting files, semantic test names, spelling, and static analysis.
+
 ```bash
 melos run format
+melos run spelling
 melos run analyze --no-select
 melos run doc:check
 melos run test --no-select
 melos run test:flutter --no-select
 ```
+
+The spelling check reads the action revision and settings from
+[`_spelling.yml`](../../.github/workflows/_spelling.yml). It fetches the bundled
+checker and dictionaries from GitHub once per revision and caches them under
+`.dart_tool/`. It checks tracked files with local edits and new files Git would
+include, including hidden files. The exclusions in [`cspell.jsonc`](../../cspell.jsonc)
+apply locally and on GitHub.
 
 ### Two-Pass Analysis & CodeFactor Parity
 

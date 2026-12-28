@@ -143,6 +143,11 @@
     // Including "Spanish" in the list of dictionaries means both Spanish and English
     // words will be considered correct.
     "dictionaries": [],
+    "overrides": [
+        { "filename": [".githooks/**", "cspell.jsonc"], "words": ["elif"] },
+        { "filename": ["**/.gitignore", "cspell.jsonc"], "words": ["buildlog", "swiftpm", "Symbolication"] },
+        { "filename": ["**/.metadata", "cspell.jsonc"], "words": ["pbxproj", "xcodeproj"] }
+    ],
     "ignorePaths": [
         "**/build/**",
         "**/coverage/**",

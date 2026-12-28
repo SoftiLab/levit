@@ -22,6 +22,27 @@ void main() {
     expect(jobs.values.every((job) => job['if'] == null), isTrue);
   });
 
+  test('local and hosted spelling check the entire checkout on every push', () {
+    final steps =
+        workflow('_spelling')['jobs']['spelling']['steps'] as YamlList;
+    final action = steps.singleWhere(
+      (step) =>
+          '${step['uses']}'.startsWith('streetsidesoftware/cspell-action@'),
+    );
+    expect(action['uses'], matches(r'@[0-9a-f]{40}$'));
+    final inputs = action['with'];
+    expect(inputs['config'], 'cspell.jsonc');
+    expect(inputs['files'], '.');
+    expect(inputs['incremental_files_only'], isFalse);
+    expect(inputs['check_dot_files'], isTrue);
+    expect(inputs['strict'], isTrue);
+
+    final scripts = loadYaml(File('melos.yaml').readAsStringSync())['scripts'];
+    expect(scripts['spelling']['run'], 'dart run scripts/check_spelling.dart');
+    expect(scripts['ci:dev']['run'], contains('melos run spelling'));
+    expect(scripts['ci']['run'], contains('melos run ci:dev'));
+  });
+
   test(
     'both main gates depend on every check scheduled by their entry point',
     () {
