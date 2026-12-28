@@ -41,7 +41,7 @@ Future<void> main() async {
           case 'bulk':
             map.addAll({index: n + size, (index + 1) % size: n + size + 1});
           case 'churn':
-            await observe(index).close();
+            await observe(index).dispose();
         }
       }
       timer.stop();
@@ -50,10 +50,10 @@ Future<void> main() async {
         calls.add(runs);
       }
       for (final c in readers) {
-        await c.close();
+        await c.dispose();
       }
-      await map.close();
-      await list.close();
+      await map.dispose();
+      await list.dispose();
     }
     results[kind] = {'samplesUs': samples, 'computedRuns': calls};
   }

@@ -30,12 +30,12 @@ class Levit {
     Lx.captureStackTrace = value;
   }
 
-  /// Whether to monitor performance metrics for [LxWorker].
-  static bool get enableWatchMonitoring => Lx.enableWatchMonitoring;
+  /// Whether to collect performance statistics for [LxWorker].
+  static bool get enableWorkerStats => Lx.enableWorkerStats;
 
-  /// Sets whether performance metrics are collected for [LxWorker] instances.
-  static set enableWatchMonitoring(bool value) {
-    Lx.enableWatchMonitoring = value;
+  /// Sets whether performance statistics are collected for [LxWorker] instances.
+  static set enableWorkerStats(bool value) {
+    Lx.enableWorkerStats = value;
   }
 
   /// Executes [callback] in a synchronous batch.
@@ -63,7 +63,9 @@ class Levit {
   /// Concurrent batches flush independently, and nested batches merge at the
   /// outer open boundary. Errors flush pending notifications before propagating.
   /// Values remain shared: outside writes notify immediately, including writes
-  /// to the same reactive. Batching provides neither isolation nor rollback.
+  /// to the same reactive. A pending batch preserves normal listener order
+  /// in other contexts, including nested writes. Batching provides neither
+  /// isolation nor rollback.
   ///
   /// Returns the value returned by [callback].
   ///
@@ -118,7 +120,9 @@ class Levit {
 
   /// Instantiates and registers a dependency.
   ///
-  /// The [builder] is executed immediately.
+  /// The [builder] is executed immediately. A directly registered [LxReactive]
+  /// is owned by this registration and closed on removal, including when
+  /// auto-linking is disabled. Collection contents remain borrowed.
   /// If [permanent] is `true`, the instance survives a *non-forced* [reset].
   /// Scope disposal always force-clears permanent registrations so they do not
   /// leak across disposed scopes. Prefer `permanent: true` on root or
@@ -132,35 +136,46 @@ class Levit {
     return Ls.put<S>(builder, tag: tag, permanent: permanent);
   }
 
-  /// Registers a lazy dependency builder.
+  /// Registers a lazy singleton dependency builder.
   ///
   /// The [builder] runs only when the dependency is first requested.
   ///
-  /// * If [isFactory] is `true`, [builder] runs on every request and the
-  ///   registering scope owns any disposable results.
   /// * If [permanent] is `true`, registration survives a *non-forced* [reset].
   ///   Scope disposal always force-clears permanent registrations.
   static void lazyPut<S>(
     S Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
   }) {
     _ensureDefaultAutoLinking();
     Ls.lazyPut<S>(
       builder,
       tag: tag,
       permanent: permanent,
-      isFactory: isFactory,
     );
   }
 
-  /// Registers an asynchronous lazy dependency builder.
+  /// Registers a factory dependency builder that runs on every lookup.
+  ///
+  /// Disposable results belong to the registering scope and close in reverse
+  /// creation order on removal.
+  static void putFactory<S>(
+    S Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  }) {
+    _ensureDefaultAutoLinking();
+    Ls.putFactory<S>(
+      builder,
+      tag: tag,
+      permanent: permanent,
+    );
+  }
+
+  /// Registers an asynchronous lazy singleton dependency builder.
   ///
   /// Retrieve the instance using [findAsync].
   /// - [tag]: Optional key qualifier.
-  /// - [isFactory]: When `true`, runs [builder] on every [findAsync] call and
-  ///   tracks disposable results in the registering scope.
   /// - [permanent]: When `true`, survives a *non-forced* [reset] only (scope
   ///   disposal always force-clears permanent registrations).
   ///
@@ -170,14 +185,33 @@ class Levit {
     Future<S> Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
   }) {
     _ensureDefaultAutoLinking();
     return Ls.lazyPutAsync<S>(
       builder,
       tag: tag,
       permanent: permanent,
-      isFactory: isFactory,
+    );
+  }
+
+  /// Registers an asynchronous factory dependency builder that runs on every
+  /// [findAsync] lookup.
+  ///
+  /// Disposable results belong to the registering scope and close in reverse
+  /// creation order on removal.
+  ///
+  /// Returns a convenience trigger function equivalent to
+  /// `() => Levit.findAsync<S>(tag: tag)`.
+  static Future<S> Function() putFactoryAsync<S>(
+    Future<S> Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  }) {
+    _ensureDefaultAutoLinking();
+    return Ls.putFactoryAsync<S>(
+      builder,
+      tag: tag,
+      permanent: permanent,
     );
   }
 
@@ -191,13 +225,13 @@ class Levit {
   ///
   /// ```dart
   /// Levit.put(() => HttpUsersRepository());
-  /// Levit.bindExisting<UsersRepository, HttpUsersRepository>();
+  /// Levit.alias<UsersRepository, HttpUsersRepository>();
   /// ```
-  static void bindExisting<Alias, Concrete extends Alias>({
+  static void alias<Alias, Concrete extends Alias>({
     Object? sourceTag,
     Object? tag,
   }) {
-    Ls.bindExisting<Alias, Concrete>(sourceTag: sourceTag, tag: tag);
+    Ls.alias<Alias, Concrete>(sourceTag: sourceTag, tag: tag);
   }
 
   /// Finds a registered instance of type [S] (qualified by [tag]) in
@@ -249,7 +283,7 @@ class Levit {
   ///
   /// Disposes [LevitScopeDisposable] (`onClose`), [LevitDisposable] (`dispose`),
   /// and disposable factory results owned by this registration. Removing an
-  /// alias created by [bindExisting] removes only the alias without disposing
+  /// alias created by [alias] removes only the alias without disposing
   /// the canonical instance.
   ///
   /// If [force] is `true`, deletes even if the dependency was marked as `permanent`.
@@ -372,7 +406,24 @@ class Levit {
   static LevitScopeMiddleware? _autoDisposeMiddleware;
   static bool _autoLinkingDisabledByUser = false;
 
+  static bool _resourcesInstalled = false;
+
+  static void _installResources() {
+    if (_resourcesInstalled) return;
+    LsSpi.installResourceAdapter(
+      matches: (item) => item is LxReactive,
+      check: (item) {
+        if (item is LxReactive && LxSpi.isExecuting(item)) {
+          throw StateError('A reactive cannot remove its own registration.');
+        }
+      },
+      close: (item) => LxSpi.closeSyncOrAsync(item as LxReactive),
+    );
+    _resourcesInstalled = true;
+  }
+
   static void _ensureDefaultAutoLinking() {
+    _installResources();
     if (!_autoLinkingDisabledByUser) {
       if (_autoLinkMiddleware == null) {
         enableAutoLinking();
@@ -402,7 +453,9 @@ class Levit {
   /// after [disableAutoLinking]. When enabled, [LxReactive] objects created
   /// while instantiating or initializing a [LevitController] (or inside a
   /// [LevitStore] builder) are automatically registered through
-  /// [LevitController.own] and closed when that owner closes.
+  /// [LevitController.own] and closed when that owner closes. Async capture
+  /// follows the initializer across awaits. Unrelated contexts retain their
+  /// own ownership rules while it is pending.
   ///
   /// Monitoring (`levit_monitor`) never alters the auto-linking preference.
   /// External/non-reactive resources and reactives created outside construction
@@ -410,6 +463,7 @@ class Levit {
   /// `lx*` shorthand such as `lxComputed`, `lxAsyncComputed`, `lxStream`, or
   /// `lxFuture`).
   static void enableAutoLinking() {
+    _installResources();
     _autoLinkingDisabledByUser = false;
     if (_autoLinkMiddleware != null) {
       if (!Lx.containsMiddleware(_autoLinkMiddleware!)) {
@@ -430,6 +484,7 @@ class Levit {
   /// Advanced option for applications that prefer fully manual `own(...)`
   /// registration without constructor/`onInit` capture zones.
   static void disableAutoLinking() {
+    _installResources();
     _autoLinkingDisabledByUser = true;
     if (_autoLinkMiddleware == null) return; // Already disabled
 
@@ -582,12 +637,6 @@ extension LxNamingExtension<R extends LxReactive> on R {
   /// Associates this reactive object with an owner ID for diagnostics.
   R ownedBy(String ownerId) {
     this.ownerId = ownerId;
-    return this;
-  }
-
-  /// Marks this object as containing sensitive data (redacted in logs).
-  R sensitive() {
-    this.isSensitive = true;
     return this;
   }
 }

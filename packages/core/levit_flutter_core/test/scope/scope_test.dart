@@ -169,16 +169,16 @@ void main() {
       expect(find.text('Nested: true'), findsOneWidget);
     });
 
-    testWidgets('LevContext.put works with scope', (tester) async {
+    testWidgets('LScope configure infers concrete controller type',
+        (tester) async {
+      final ctrl = TestController();
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
           child: LScope(
-            configure: (s) => s.put<TestController>(() => TestController()),
+            configure: (s) => s.put(() => ctrl, tag: 'dynamic'),
             child: Builder(
               builder: (c) {
-                final ctrl = TestController();
-                c.levit.put<TestController>(() => ctrl, tag: 'dynamic');
                 final found = c.levit.find<TestController>(tag: 'dynamic');
                 return Text('Found: ${found == ctrl}');
               },

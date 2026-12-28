@@ -41,7 +41,7 @@ void main() {
       a.value = 4;
       expect(doubled.value, 40);
       doubled.removeListener(listener);
-      doubled.close();
+      doubled.dispose();
     });
 
     test(
@@ -66,7 +66,7 @@ void main() {
         expect(notifications, greaterThanOrEqualTo(1));
 
         selected.removeListener(listener);
-        selected.close();
+        selected.dispose();
       },
     );
 
@@ -91,7 +91,7 @@ void main() {
         expect(ratio.value, 2);
 
         ratio.removeListener(listener);
-        ratio.close();
+        ratio.dispose();
       },
     );
 
@@ -111,7 +111,7 @@ void main() {
       expect(seen, [2]);
 
       computed.removeListener(listener);
-      computed.close();
+      computed.dispose();
     });
 
     test(
@@ -138,8 +138,8 @@ void main() {
 
         c.removeListener(cListener);
         b.removeListener(bListener);
-        c.close();
-        b.close();
+        c.dispose();
+        b.dispose();
       },
     );
   });
@@ -171,7 +171,7 @@ void main() {
         expect(computed.status.valueOrNull, 'Alice');
 
         computed.removeListener(listener);
-        await computed.close();
+        await computed.dispose();
       },
     );
 
@@ -197,7 +197,7 @@ void main() {
       expect(seen, [1, 2]);
 
       computed.removeListener(listener);
-      await computed.close();
+      await computed.dispose();
     });
 
     test(
@@ -224,8 +224,8 @@ void main() {
         expect(asyncDerived.status.valueOrNull, 10);
 
         asyncDerived.removeListener(listener);
-        await asyncDerived.close();
-        await inactiveSync.close();
+        await asyncDerived.dispose();
+        await inactiveSync.dispose();
       },
     );
 
@@ -240,19 +240,19 @@ void main() {
             return 1;
           },
           initial: 0,
-          showWaiting: true,
+          emitWaitingOnRecompute: true,
         );
 
         void listener() {
           if (computed.status is LxWaiting<int>) {
-            unawaited(computed.close());
+            unawaited(computed.dispose());
           }
         }
 
         computed.addListener(listener);
         await Future<void>.delayed(Duration.zero);
         expect(runs, 0);
-        await computed.close();
+        await computed.dispose();
       },
     );
   });

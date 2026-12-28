@@ -29,6 +29,9 @@ void main() {
   );
   final results = <String, List<BenchmarkResult>>{};
 
+  // Deep Riverpod chains take longer than the default limit of 30 seconds.
+  const timeout = Timeout(Duration(minutes: 5));
+
   group('Benchmark report generation', () {
     for (final (benchmark, frameworks) in benchmarkRunOrder(
       BenchmarkCatalog.allBenchmarks,
@@ -54,7 +57,7 @@ void main() {
               );
               _addResult(results, result);
               expect(result.success, true, reason: result.error);
-            });
+            }, timeout: timeout);
           }
         }
       });

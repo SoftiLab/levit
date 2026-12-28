@@ -3,7 +3,7 @@ import 'package:levit_devtools_extension/src/client/devtools_client.dart';
 import 'package:levit_devtools_extension/src/controller/inspector_scope.dart';
 import 'package:levit_devtools_extension/src/controller/inspector_session_controller.dart';
 import 'package:levit_devtools_extension/src/controller/timeline_controller.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 import 'package:levit_monitor/spi.dart';
 
 import 'inspector_controller_test.dart' show FakeDevToolsClient;
@@ -30,7 +30,7 @@ void main() {
         );
 
     final testScope = LevitTestScope(name: 'watch_refresh');
-    addTearDown(testScope.close);
+    addTearDown(testScope.dispose);
     final client = testScope.put<FakeDevToolsClient>(
       () => FakeDevToolsClient(snapshotResult: remote('first')),
     );

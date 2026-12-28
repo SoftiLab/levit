@@ -21,7 +21,7 @@ void main() {
         'Performed $iterations updates in ${sw.elapsedMilliseconds}ms (${opsPerMs.toStringAsFixed(0)} ops/ms)',
       );
 
-      count.close();
+      count.dispose();
     });
 
     test('Listener Fan-Out - 50k listeners on a single Lx', () {
@@ -41,7 +41,7 @@ void main() {
       expect(callCount, listenerCount);
       print('Notified $listenerCount listeners in ${sw.elapsedMilliseconds}ms');
 
-      source.close();
+      source.dispose();
     });
 
     test('Listener Add/Remove Churn - 50k add/remove cycles', () {
@@ -65,7 +65,7 @@ void main() {
         'Performed ${cycles * 2} add/remove ops in ${sw.elapsedMilliseconds}ms (${opsPerMs.toStringAsFixed(0)} ops/ms)',
       );
 
-      source.close();
+      source.dispose();
     });
   });
 }

@@ -11,6 +11,7 @@ Levit is a monorepo managed by **Melos**.
 ### Prerequisites
 
 Use FVM to select the repository's Flutter version from `.fvmrc` and Melos `6.3.3` to run workspace commands.
+Install Git and Node.js 24 for the spelling check included in `ci:dev` and `ci`.
 
 | What you want to do | Minimum SDK | Why |
 | :--- | :--- | :--- |
@@ -30,7 +31,7 @@ For library and tool requirements, see [minimums by package](../using/SDK_COMPAT
 | Bundled widget examples, task board, async catalog, pocket player, scope playground, stress tests | 3.2.0 | 3.16.0 | Depend on the Flutter runtime. |
 | Nexus Studio server | 3.5.0 | — | Uses `shelf_web_socket` 3.x. |
 | Route scopes and Nexus Studio app | 3.6.0 | 3.27.0 | Use Flutter's `Color.withValues` API. |
-| Benchmarks | 3.9.0 | 3.35.0 | `fl_chart` requires `vector_math` 2.2, first pinned in Flutter 3.35. |
+| Benchmarks | 3.12.0 | 3.44.0 | `riverpod` 3.5 requires Dart 3.12. |
 | Field Desk (`examples/field_desk`) | 3.12.0 | 3.44.9 | Uses the workspace SDK constraint (`sdk: ^3.12.0`). |
 
 ### Bootstrap
@@ -89,13 +90,24 @@ melos run publish:dry-run --no-select
 
 ### Focused Local Checks
 
+Run `melos run ci:dev --no-select` before pushing to `dev`. It checks formatting
+without rewriting files, semantic test names, spelling, and static analysis.
+
 ```bash
 melos run format
+melos run spelling
 melos run analyze --no-select
 melos run doc:check
 melos run test --no-select
 melos run test:flutter --no-select
 ```
+
+The spelling check reads the action revision and settings from
+[`_spelling.yml`](../../.github/workflows/_spelling.yml). It fetches the bundled
+checker and dictionaries from GitHub once per revision and caches them under
+`.dart_tool/`. It checks tracked files with local edits and new files Git would
+include, including hidden files. The exclusions in [`cspell.jsonc`](../../cspell.jsonc)
+apply locally and on GitHub.
 
 ### Two-Pass Analysis & CodeFactor Parity
 
@@ -128,7 +140,7 @@ Because missing types can occasionally cause misleading lints, confirmed false p
   ```
 
 - **Directory structure:** Mirror the source directory inside `test/` and split complex suites into focused files by behavior.
-- **Isolation & teardown:** Prefer `LevitTestScope` (from each kit's `levit_testing.dart`) or `await Levit.runInScope(...)` over mutating and resetting the global root scope. In Flutter widget tests with `LScope`/`LAsyncScope`, attach a `LevitScopeLifecycleController` and await `lifecycle.close()` (or `closeScopeLifecycleInTest` when owned broadcast `StreamSubscription`s close inside `FakeAsync`).
+- **Isolation & teardown:** Prefer `LevitTestScope` (from each kit's `testing.dart`) or `await Levit.runInScope(...)` over mutating and resetting the global root scope. In Flutter widget tests with `LScope`/`LScope.async`, attach a `LScopeController` and await `lifecycle.dispose()` (or `closeScopeLifecycleInTest` when owned broadcast `StreamSubscription`s close inside `FakeAsync`).
 - **Coverage discipline:** Publishable packages target 100% instrumented line coverage verified by `dart run scripts/check_coverage.dart --fail-under=100`. Never add `// coverage:ignore-*` directives in `lib/` (rejected by `test/lcov_report_validation_test.dart`).
 
 ---
@@ -208,13 +220,13 @@ Each of the four Pana groups shares a temporary workspace registry across its pa
 
 ### Release a package
 
-1. For `0.3.0`, bump all public packages together.
+1. For `0.5.0`, bump all public packages together.
    Update their pubspec versions, changelogs, and sibling constraints, including
    constraints in examples and benchmarks. Keep the DevTools extension pubspec,
    `extension/devtools/config.yaml`, and the MCP handshake default in sync.
 2. Merge to `main`. Once **Main CI gate** passes, **main_push** pushes one tag
    per unpublished package version at the tested commit. For example, the
-   Flutter kit gets the tag `levit_flutter-v0.3.0`.
+   Flutter kit gets the tag `levit_flutter-v0.5.0`.
 3. The tag run checks the commit's successful **Main CI gate** and publishes the
    matching package using OIDC. If a required sibling version is pending, the
    run waits up to 25 minutes and reports the missing tags on timeout. After

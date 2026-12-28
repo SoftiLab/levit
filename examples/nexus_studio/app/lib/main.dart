@@ -616,9 +616,9 @@ class _TopBar extends StatelessWidget {
                     );
                   }),
                   const SizedBox(width: 16),
-                  // Showcase: LStatusBuilder (Pillar 6)
+                  // Showcase: LWatch.status (Pillar 6)
                   // Handles async status (loading, success, error) automatically
-                  LStatusBuilder(
+                  LWatch.status(
                     pc.sessionTimer,
                     onSuccess: (time) => Text(
                       'Session: $time',

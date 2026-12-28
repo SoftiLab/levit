@@ -1,3 +1,93 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Breaking
+
+- Scope replacement waits for initialization and teardown by default. Set a
+  finite `LScopeController.replacementTimeout` to permit overlap. The separate
+  cleanup limit remains 30 seconds per step.
+- Consolidate Flutter widgets into 6 core widgets (`autoWatch` stays `true` by
+  default on `LView` and `LScopedView`):
+  - `LAsyncScope` → `LScope.async`
+  - `LAsyncRouteScope` → `LRouteScope.async`
+  - `LAsyncView` / `LAsyncView.store` → `LView.async` / `LView.asyncStore`
+  - `LBuilder` / `LSelectorBuilder` / `LStatusBuilder` → `LWatch.value` /
+    `LWatch.select` / `LWatch.status`
+  - `LStateBuilder` → `LLocalState`
+- Rename `LevitScopeLifecycleController` to `LScopeController` (`dispose()` and
+  `disposed`).
+- Remove `put`, `lazyPut`, and `lazyPutAsync` from `LevitContext`
+  (`context.levit` is lookup-only) and rename `findAsyncStore` to
+  `findStoreAsync`. The synchronous predicates remain `isAsyncStoreRegistered`
+  and `isAsyncStoreInstantiated`.
+- Remove the deprecated `showWaiting` parameter on
+  `LevitStateMixin.lxAsyncComputed`.
+
+### Changed
+
+- Synchronous `configure` callbacks on `LScope`, `LRouteScope`, and
+  `LScopedView` accept `dynamic Function(LevitScope)?`, allowing expression
+  bodies such as `configure: (s) => s.put(MyController.new)` to infer the
+  concrete type without explicit type arguments.
+
+Requires `levit_dart_core` at `^0.5.0`.
+
+## 0.4.0
+
+Neither 0.3.1 nor 0.4.0 was published to pub.dev. Their changes ship in 0.5.0.
+
+### Breaking
+
+- **Breaking for custom implementations** of `lxAsyncComputed` on
+  `LevitController`, `LevitRef` and `LevitStateMixin`. Accept the new named parameter
+  `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting`.
+- Failed `LScope` and `LAsyncScope` setup and failed `LAsyncView` resolution are
+  reported through `FlutterError.reportError`, with or without an `error:`
+  builder. In widget tests that provoke one, call `tester.takeException()`.
+- A replacement scope opens even if its predecessor fails to close, or has not
+  closed after 5 seconds. The failure is reported. Pass
+  `LevitScopeLifecycleController(replacementTimeout: null)` to wait without a
+  limit.
+- Closing a scope reports a step that has not finished after 30 seconds and
+  closes the rest. Change the limit with `scope.drainTimeout`.
+- `LWatch` can run its builder up to four times in one build when subscribing to
+  a source changes its value. Keep builders free of side effects.
+- `LWatch`, `LBuilder` and `LStatusBuilder` no longer rebuild when an
+  `LxComputed` runs again and its result stays equal. The builder must not rely
+  on that rebuild to show anything else.
+- Default error widgets show a generic message instead of the exception text.
+  Pass an error builder for localized or detailed messages.
+
+### Added
+
+- Add `emitWaitingOnRecompute` to `lxAsyncComputed`. The default remains
+  `false`. The `showWaiting` alias is deprecated for removal in 0.5.0.
+- Add `LevitScopeLifecycleController.replacementTimeout`.
+
+### Fixed
+
+- Skip the builder of `LWatch`, `LBuilder` and `LStatusBuilder` while every
+  computed value it shows keeps its result. Moving the selection in a list of
+  1,000 rows used to rebuild all of them, and now rebuilds two.
+- Show the error of a stream or async computed value that fails as soon as
+  `LWatch` subscribes to it. It used to stay on `LxWaiting`.
+- Keep `LWatch` subscribed when its builder throws, so that a later valid value
+  repairs the widget.
+- Follow a collection entry that only a previous dependency of `LWatch`
+  observed.
+- Compare `LBuilder` and `LStatusBuilder` sources by identity, so that replacing
+  a source with an equal one switches the subscription.
+- Re-evaluate a stable `LSelectorBuilder` selector when it moves to another
+  scope.
+
+### Performance
+
+- `LWatch` mounts faster when its builder reads several sources, up to eight.
+- Reopening a screen reuses computed results whose inputs didn't change.
+
+Requires `levit_dart_core` at `^0.4.0`.
+
 ## 0.3.0
 
 - Add `LStateBuilder`, an inline widget that creates local reactive state once

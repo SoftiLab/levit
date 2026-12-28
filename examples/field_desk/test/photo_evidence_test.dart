@@ -13,7 +13,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 import 'package:levit_flutter/tasks.dart';
 import 'package:sembast/sembast_memory.dart';
 
@@ -242,7 +242,7 @@ void main() {
       expect(identical(results.first, results.last), isTrue);
       expect(img.decodeJpg(results.first.bytes)!.width, 12);
       await route.dispose();
-      expect(entry.isClosed, isTrue);
+      expect(entry.isDisposed, isTrue);
       final order = await repo.reportOrder(firstOrder, {job.id: job.name});
       expect(order.result, 'Written before image');
       expect(await repo.note(firstOrder), 'private');

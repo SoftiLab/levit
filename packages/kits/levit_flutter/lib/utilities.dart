@@ -1,6 +1,6 @@
 /// Dart query, loop, and timer utilities plus Flutter lifecycle-aware loops.
 ///
-/// Re-exports `package:levit_dart/utilities.dart` ([LevitAsyncMap],
+/// Re-exports `package:levit_dart/utilities.dart` ([LxAsyncMap],
 /// [LevitLoopEngine], [LevitLoopMixin], [LevitTimeMixin], [LevitCountdown])
 /// together with [LevitLoopLifecycleMixin], which pauses and resumes managed
 /// loops automatically when the Flutter app transitions between foreground and

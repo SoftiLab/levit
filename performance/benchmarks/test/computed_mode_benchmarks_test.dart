@@ -36,20 +36,22 @@ void main() {
             // a producer. Diamond run itself checks every individual root write.
             switch (work) {
               case LevitFanInBenchmark():
+                final updates = iteration * BenchmarkConfig.fanInUpdates;
                 expect(
                   work.observed.value,
-                  BenchmarkConfig.fanInInputs + iteration,
+                  BenchmarkConfig.fanInInputs + updates,
                 );
-                expect(work.observed.count, iteration);
+                expect(work.observed.count, updates);
               case LevitFanOutBenchmark():
+                final updates = iteration * BenchmarkConfig.fanOutUpdates;
                 expect(
                   work.lastValues,
                   List.generate(
                     BenchmarkConfig.fanOutDependents,
-                    (i) => iteration + i,
+                    (i) => updates + i,
                   ),
                 );
-                expect(work.deliveries, everyElement(iteration));
+                expect(work.deliveries, everyElement(updates));
               case LevitComputedChain():
                 final updates =
                     iteration * BenchmarkConfig.computedChainRunIterations;

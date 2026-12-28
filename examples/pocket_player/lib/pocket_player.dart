@@ -160,7 +160,7 @@ String formatClock(Duration value) {
 /// - **Widget-lifetime state that needs Flutter's `State` features** (vsync,
 ///   keep-alive, `didUpdateWidget`, Flutter controllers) → an ordinary `State`
 ///   with `LevitStateMixin`: [PlayerShell], [Artwork], [QueueView].
-/// - **Tiny UI state used in one place** → `LStateBuilder`: [SeekBar],
+/// - **Tiny UI state used in one place** → `LLocalState`: [SeekBar],
 ///   [TrackTile].
 class PocketPlayerApp extends StatelessWidget {
   const PocketPlayerApp({super.key, this.createPlayer = PlayerController.new});
@@ -332,14 +332,14 @@ class _ArtworkState extends State<Artwork>
 ///
 /// While the user drags, only the widget's own preview moves: the controller
 /// receives a single `seek` on release. That preview is state of this widget
-/// alone, so it lives in `LStateBuilder` rather than in the controller.
+/// alone, so it lives in `LLocalState` rather than in the controller.
 class SeekBar extends StatelessWidget {
   const SeekBar({super.key});
 
   @override
   Widget build(BuildContext context) {
     final player = context.levit.find<PlayerController>();
-    return LStateBuilder(
+    return LLocalState(
       create: () => (track: LxVar<Track?>(null), preview: 0.0.lx),
       builder: (context, drag) {
         final track = player.current();
@@ -462,7 +462,7 @@ class _QueueViewState extends State<QueueView>
 /// One queue entry with an expandable details row.
 ///
 /// Whether a tile is expanded matters to nobody else, so it is local
-/// `LStateBuilder` state. Tiles come and go as the list changes; each one
+/// `LLocalState` state. Tiles come and go as the list changes; each one
 /// closes its own state when it unmounts.
 class TrackTile extends StatelessWidget {
   const TrackTile({super.key, required this.track, required this.isCurrent});
@@ -473,7 +473,7 @@ class TrackTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final player = context.levit.find<PlayerController>();
-    return LStateBuilder(
+    return LLocalState(
       create: () => (expanded: false.lx),
       builder: (context, tile) => Column(
         mainAxisSize: MainAxisSize.min,

@@ -14,8 +14,8 @@ puts each kind of state where it belongs.
 | `TabController` (needs vsync) | `State` + `SingleTickerProviderStateMixin` + `LevitStateMixin` | `PlayerShell` |
 | Spinning record `AnimationController`, driven by `isPlaying` through an owned `LxWorker`; `didUpdateWidget` restarts the turn on a new track | `State` + `SingleTickerProviderStateMixin` + `LevitStateMixin` | `Artwork` |
 | Filter text, scroll position and a `lxComputed` filtered list that survive tab switches | `State` + `AutomaticKeepAliveClientMixin` + `LevitStateMixin` | `QueueView` |
-| Drag preview while scrubbing (the controller gets one `seek` on release) | `LStateBuilder` | `SeekBar` |
-| Expanded details row per track, following its track through reorders by `Key` | `LStateBuilder` | `TrackTile` |
+| Drag preview while scrubbing (the controller gets one `seek` on release) | `LLocalState` | `SeekBar` |
+| Expanded details row per track, following its track through reorders by `Key` | `LLocalState` | `TrackTile` |
 
 The rule of thumb:
 
@@ -23,7 +23,7 @@ The rule of thumb:
 - **Widget-lifetime state that needs Flutter's `State` features** (vsync,
   keep-alive, restoration, lifecycle hooks, Flutter controllers) → an ordinary
   `State` with `LevitStateMixin` for `own(...)` and `lx*` ownership.
-- **Tiny UI state used in one place** → `LStateBuilder`.
+- **Tiny UI state used in one place** → `LLocalState`.
 
 ## Getting Started
 

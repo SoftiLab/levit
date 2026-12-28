@@ -11,7 +11,7 @@
 /// ```yaml
 /// plugins:
 ///   levit_lints:
-///     version: ^0.3.0
+///     version: ^0.5.0
 ///     diagnostics:
 ///       await_levit_lifecycle: true
 ///       avoid_global_levit_in_widgets: true
@@ -52,13 +52,13 @@
 /// - [AvoidVoidLevitPut] (`avoid_void_levit_put`): Flag `put` registrations
 ///   whose type was inferred as `void` from an arrow-bodied `void` callback.
 /// - [AvoidRedundantOuterLWatch] (`avoid_redundant_outer_lwatch`): Avoid
-///   returning a root `LWatch` inside `LView` / `LScopedView` / `LAsyncView`
+///   returning a root `LWatch` inside `LView` / `LScopedView` / `LView.async`
 ///   when `autoWatch` is enabled.
 /// - [AvoidUnscopedOverlay] (`avoid_unscoped_overlay`): Prefer
 ///   `showLevitDialog` / `showLevitModalBottomSheet` or `LScope.capture` over
 ///   raw Flutter overlays inside Levit Flutter widgets.
 /// - [AvoidInlineReactiveInBuilder] (`avoid_inline_reactive_in_builder`):
-///   Flag `LBuilder` / `LStatusBuilder` sources created inline, which are
+///   Flag `LWatch.value` / `LWatch.status` sources created inline, which are
 ///   recreated on every parent rebuild and never closed.
 ///
 /// Suppress an intentional exception with a namespaced ignore comment, e.g.:

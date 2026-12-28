@@ -33,7 +33,7 @@ Future<List<LevitEventEnvelope>> _capture() async {
     return events;
   } finally {
     monitor.disable();
-    await count.close();
+    await count.dispose();
     await monitor.close();
   }
 }

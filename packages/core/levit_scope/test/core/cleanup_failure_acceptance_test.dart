@@ -103,8 +103,8 @@ void main() {
     scope.put(() => _CloseCallback(() {
           closes++;
         }));
-    scope.bindExisting<Object, _CloseCallback>();
-    scope.bindExisting<Object, _CloseCallback>(tag: 'second');
+    scope.alias<Object, _CloseCallback>();
+    scope.alias<Object, _CloseCallback>(tag: 'second');
     LevitScope.addMiddleware(observer);
     try {
       await expectLater(scope.delete<_CloseCallback>(),
@@ -230,7 +230,7 @@ void main() {
           closes++;
         }),
       );
-      scope.bindExisting<Object, _CloseCallback>();
+      scope.alias<Object, _CloseCallback>();
       await expectLater(
         scope.delete<Object>(),
         throwsA(isA<LevitDisposalException>()),
@@ -412,7 +412,7 @@ void main() {
       final scope = LevitScope.root('root');
       final child = scope.createScope('feature');
       scope.put<String>(() => 'secret', tag: 'private-tag');
-      scope.bindExisting<Object, String>(sourceTag: 'private-tag');
+      scope.alias<Object, String>(sourceTag: 'private-tag');
       final snapshot = scope.describe();
       expect(snapshot.registrations.first.ownsInstance, isTrue);
       expect(snapshot.registrations.last.ownsInstance, isFalse);
@@ -440,7 +440,7 @@ void main() {
       final parent = LevitScope.root();
       final child = parent.createScope('child');
       final events = <String>[];
-      parent.lazyPut(() => Work(events), isFactory: true);
+      parent.putFactory(() => Work(events));
       final value = child.find<Work>();
       expect(await child.releaseFactoryInstance(value), isTrue);
       expect(events.last, 'close:work');

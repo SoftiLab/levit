@@ -8,24 +8,22 @@
 /// Dart-side composition APIs still belong to `levit_dart_core`.
 ///
 /// ### Core widgets & bindings
-/// * [LScope] / [LAsyncScope]: Create widget-owned scopes with deterministic
-///   cleanup (coordinated via [LevitScopeLifecycleController]).
+/// * [LScope] / [LScope.async]: Create widget-owned scopes with deterministic
+///   cleanup (coordinated via [LScopeController]).
 /// * [LScope.capture]: Re-provide the nearest scope to dialogs and overlays
 ///   that are no longer descendants of the original subtree.
-/// * [LRouteScope] / [LAsyncRouteScope]: Bind a scope to the current
+/// * [LRouteScope] / [LRouteScope.async]: Bind a scope to the current
 ///   [ModalRoute] and expose [LRouteVisibility] as reactive state.
-/// * [LView] / [LAsyncView]: Consume dependencies from an existing scope.
+/// * [LView] / [LView.async]: Consume dependencies from an existing scope.
 /// * [LScopedView]: Create a child scope and resolve a synchronous dependency
 ///   in one widget (for async scopes or async lookups, compose [LScope] /
-///   [LAsyncScope] with [LView] / [LAsyncView]).
-/// * [LevitContext] (`context.levit`): Resolve or register dependencies from
-///   the nearest widget scope.
-/// * [LWatch]: The primary proxy-tracked reactive rebuild boundary.
-/// * [LBuilder]: Explicitly rebuild from a single [LxReadable].
-/// * [LSelectorBuilder]: Build from a local derived value for a small subtree.
-/// * [LStatusBuilder]: Render waiting, error, and success states for
-///   [LxStatus].
-/// * [LStateBuilder]: Create and own ephemeral reactive state for a subtree,
+///   [LScope.async] with [LView] / [LView.async]).
+/// * [LevitContext] (`context.levit`): Read-only lookup of dependencies and
+///   stores from the nearest widget scope.
+/// * [LWatch]: The primary reactive rebuild boundary, including explicit
+///   [LWatch.value], local derived [LWatch.select], and [LxStatus]-aware
+///   [LWatch.status] variants.
+/// * [LLocalState]: Create and own ephemeral reactive state for a subtree,
 ///   without a scope or controller.
 /// * [LevitStateMixin]: Add `own(...)` and `lx*` shorthands to an ordinary
 ///   Flutter [State], released on `dispose`.

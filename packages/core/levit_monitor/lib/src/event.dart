@@ -115,7 +115,16 @@ sealed class LevitMonitorEvent {
         seen.remove(value);
       }
     }
-    return value;
+    if (value is String || value is bool || value is LxReactive) return value;
+    // The encoder calls toJson itself, without looking for sensitive
+    // reactives in the result. Reactive collections encode as plain data.
+    final Object? json;
+    try {
+      json = (value as dynamic).toJson();
+    } catch (_) {
+      return value;
+    }
+    return _redactNested(json, depth: depth + 1, active: active);
   }
 
   /// Safeguard for dependency instance payloads: emit only runtime type.
@@ -525,7 +534,7 @@ class LevitScopeDisposeEvent extends LevitDependencyEvent {
 /// {@category Middleware & Monitoring}
 class LevitDependencyRegisterEvent extends LevitDependencyEvent {
   /// Registration source (for example `'put'`, `'lazyPut'`, `'putFactory'`,
-  /// `'lazyPutAsync'`, `'putFactoryAsync'`, or `'bindExisting'`).
+  /// `'lazyPutAsync'`, `'putFactoryAsync'`, or `'alias'`).
   final String source;
 
   /// Creates a dependency registration event.
@@ -679,6 +688,9 @@ class LevitLogEvent extends LevitMonitorEvent {
   final LevitLogLevel level;
 
   /// The primary data or message being logged. Can be a string or a serializable object.
+  ///
+  /// [toJson] expands objects that have a `toJson()` method and redacts every
+  /// sensitive reactive it finds in the result, at any depth.
   final Object? data;
 
   /// Whether log payload and error details must be redacted.
@@ -731,22 +743,12 @@ class LevitLogEvent extends LevitMonitorEvent {
     }
     if (data is num) return data.isFinite ? data : data.toString();
     if (data is String || data is bool) return data;
-    final sanitized = data is Map || data is Iterable
-        ? LevitMonitorEvent._redactNested(data)
-        : data;
     try {
-      // Attempt to encode to check if serializable or if it has `toJson()`
-      jsonEncode(sanitized);
-      return sanitized;
+      final cleaned = LevitMonitorEvent._redactNested(data);
+      jsonEncode(cleaned); // Anything else is not serializable.
+      return cleaned;
     } catch (_) {
-      try {
-        final rawJson = (sanitized as dynamic).toJson();
-        final cleaned = LevitMonitorEvent._redactNested(rawJson);
-        jsonEncode(cleaned);
-        return cleaned;
-      } catch (_) {
-        return LevitMonitorEvent._stringify(sanitized);
-      }
+      return LevitMonitorEvent._stringify(data);
     }
   }
 }
@@ -762,39 +764,10 @@ final class _ScopeProgressEvent extends LevitMonitorEvent {
   final List<Object?> scope;
   _ScopeProgressEvent({required super.sessionId, required this.scope});
 
-  static List<Object?> encode(LevitScopeDescription description) => [
-        description.id,
-        description.name,
-        (description.isClosing ? 1 : 0) | (description.isDisposed ? 2 : 0),
-        description.pendingInitializations,
-        [
-          for (final parent in description.ancestry) [parent.id, parent.name],
-        ],
-        [
-          for (final child in description.ownedChildren) [child.id, child.name],
-        ],
-        [
-          for (final entry in description.registrations)
-            [
-              entry.key,
-              entry.type,
-              entry.aliasOf,
-              (entry.isFactory ? 1 : 0) |
-                  (entry.isAsync ? 2 : 0) |
-                  (entry.isLazy ? 4 : 0) |
-                  (entry.permanent ? 8 : 0) |
-                  (entry.isInstantiated ? 16 : 0) |
-                  (entry.isClosing ? 32 : 0),
-              entry.pendingInitializations,
-              entry.ownedInstances,
-            ],
-        ],
-      ];
-
   @override
   Map<String, dynamic> toJson() => super.toJson()
     ..['type'] = 'scope_progress'
-    ..['version'] = 1
+    ..['version'] = _ScopeProgressV1.version
     ..['scope'] = scope;
 }
 

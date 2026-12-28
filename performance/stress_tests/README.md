@@ -15,7 +15,7 @@ alongside plain Dart/Flutter baselines.
   bulk `put`/`find` (500k services), lazy instantiation bursts, factory churn,
   concurrent async resolutions, and 10k disposable cleanups.
 - **Levit Flutter (`levit_flutter_core`):** 5k-source `LWatch` fan-in,
-  60 fps rebuild simulation, 500-layer `LScope` trees, `LStatusBuilder` floods,
+  60 fps rebuild simulation, 500-layer `LScope` trees, `LWatch.status` floods,
   and 100 `LScopedView` mount/unmount lifecycle cycles.
 
 ## Running & Regenerating the Report

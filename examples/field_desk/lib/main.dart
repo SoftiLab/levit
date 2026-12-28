@@ -74,7 +74,7 @@ class FieldDesk extends StatelessWidget {
         fillColor: Colors.white,
       ),
     ),
-    builder: (context, child) => LAsyncScope(
+    builder: (context, child) => LScope.async(
       name: 'Field Desk',
       configure: (scope) async {
         final repo = await open();

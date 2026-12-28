@@ -42,7 +42,7 @@ Future<void> main() async {
   // 1. Create a root scope and bind one singleton under an interface alias.
   final appScope = LevitScope.root('app');
   appScope.put(() => DatabaseService());
-  appScope.bindExisting<QueryRunner, DatabaseService>();
+  appScope.alias<QueryRunner, DatabaseService>();
 
   // 2. Create an owned child scope for a feature or request.
   final requestScope = appScope.createScope('request');

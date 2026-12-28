@@ -6,7 +6,7 @@ import 'package:levit_devtools_extension/src/controller/inspector_navigation_con
 import 'package:levit_devtools_extension/src/controller/inspector_scope.dart';
 import 'package:levit_devtools_extension/src/controller/inspector_session_controller.dart';
 import 'package:levit_devtools_extension/src/controller/timeline_controller.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 import 'package:levit_monitor/spi.dart';
 
 import '../../inspector_controller_test.dart';
@@ -27,7 +27,7 @@ void main() {
       'handles connection changes, missing scope reconciliation, and refresh errors',
       () async {
         final testScope = LevitTestScope(name: 'test_devtools_connection');
-        addTearDown(testScope.close);
+        addTearDown(testScope.dispose);
         final scope = testScope.scope;
         final client = scope.put<FakeDevToolsClient>(
           () => FakeDevToolsClient(
@@ -113,7 +113,7 @@ void main() {
       'auto-attaches on live events and enforces paused and error buffer bounds',
       () async {
         final testScope = LevitTestScope(name: 'test_devtools_buffers');
-        addTearDown(testScope.close);
+        addTearDown(testScope.dispose);
         final scope = testScope.scope;
         final client = scope.put<FakeDevToolsClient>(
           () => FakeDevToolsClient(
@@ -215,7 +215,7 @@ void main() {
       'supports focus navigation, reactive filters, and timeline search',
       () async {
         final testScope = LevitTestScope(name: 'test_devtools_filters');
-        addTearDown(testScope.close);
+        addTearDown(testScope.dispose);
         final scope = testScope.scope;
         final client = scope.put<FakeDevToolsClient>(
           () => FakeDevToolsClient(

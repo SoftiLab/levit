@@ -75,8 +75,7 @@ final class _ThrowingReadCache extends LevitTaskCacheProvider {
 
 final class _BasicController extends LevitController with LevitTasksMixin {}
 
-final class _ReactiveController extends LevitController
-    with LevitReactiveTasksMixin {}
+final class _ReactiveController extends LevitController with LevitTasksMixin {}
 
 LevitTaskCachePolicy<int> get _cachePolicy => LevitTaskCachePolicy<int>(
       ttl: const Duration(minutes: 1),
@@ -94,7 +93,7 @@ void main() {
     final event = LevitTaskEvent(
       type: LevitTaskEventType.isolateStarted,
       taskId: 'task',
-      metadata: const LevitTaskMetadata(debugName: 'export'),
+      metadata: const LevitTaskMeta(debugName: 'export'),
       isolateStep: 2,
     );
     expect(event.metadata.debugName, 'export');
@@ -181,7 +180,7 @@ void main() {
     final tail = engine.submit(
       (_) => 2,
       id: 'coalesced-cancel',
-      conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+      conflictPolicy: LevitTaskPolicy.coalesceLatest,
     );
 
     tail.cancel();
@@ -200,12 +199,12 @@ void main() {
     final firstTail = engine.schedule(
       (_) => 1,
       id: 'coalesced-schedule',
-      conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+      conflictPolicy: LevitTaskPolicy.coalesceLatest,
     );
     final latestTail = engine.schedule(
       (_) => 2,
       id: 'coalesced-schedule',
-      conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+      conflictPolicy: LevitTaskPolicy.coalesceLatest,
     );
 
     blocker.complete();
@@ -225,13 +224,13 @@ void main() {
       _delayedIsolate,
       1,
       id: 'coalesced-isolate',
-      conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+      conflictPolicy: LevitTaskPolicy.coalesceLatest,
     );
     final latestTail = engine.submitIsolate(
       _delayedIsolate,
       1,
       id: 'coalesced-isolate',
-      conflictPolicy: LevitTaskConflictPolicy.coalesceLatest,
+      conflictPolicy: LevitTaskPolicy.coalesceLatest,
     );
 
     expect(latestTail.executionId, firstTail.executionId);
@@ -299,12 +298,12 @@ void main() {
         final normalJoined = controller.runTask(
           (_) => 'ignored',
           id: 'normal-conflict',
-          conflictPolicy: LevitTaskConflictPolicy.join,
+          conflictPolicy: LevitTaskPolicy.join,
         );
         final normalDropped = controller.runTask(
           (_) => 'ignored',
           id: 'normal-conflict',
-          conflictPolicy: LevitTaskConflictPolicy.drop,
+          conflictPolicy: LevitTaskPolicy.drop,
         );
         normalGate.complete();
         expect(await normalJoined, 'normal');
@@ -364,13 +363,13 @@ void main() {
           _delayedIsolate,
           1,
           id: 'isolate-conflict',
-          conflictPolicy: LevitTaskConflictPolicy.join,
+          conflictPolicy: LevitTaskPolicy.join,
         );
         final dropped = controller.runIsolateTask(
           _delayedIsolate,
           1,
           id: 'isolate-conflict',
-          conflictPolicy: LevitTaskConflictPolicy.drop,
+          conflictPolicy: LevitTaskPolicy.drop,
         );
         expect(await joined, 'done');
         await expectLater(dropped, throwsA(isA<LevitTaskDroppedException>()));

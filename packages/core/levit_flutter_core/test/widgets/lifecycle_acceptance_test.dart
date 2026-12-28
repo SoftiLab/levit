@@ -25,7 +25,7 @@ void main() {
     'widget scope initialization cannot close itself or its owning parent',
     () async {
       final parent = LevitScope.root();
-      final lifecycle = LevitScopeLifecycleController();
+      final lifecycle = LScopeController();
       await lifecycle.replace(
         parent: parent,
         name: 'session',
@@ -33,11 +33,11 @@ void main() {
           await Future<void>.value();
           expect(() => scope.dispose(), throwsStateError);
           expect(() => parent.dispose(), throwsStateError);
-          await expectLater(lifecycle.close(), throwsStateError);
+          await expectLater(lifecycle.dispose(), throwsStateError);
         },
       );
       expect(lifecycle.isReady, isTrue);
-      await lifecycle.close();
+      await lifecycle.dispose();
       await parent.dispose();
     },
   );
@@ -45,14 +45,14 @@ void main() {
     'close requested by the idle notification still waits for resource cleanup',
     () async {
       final parent = LevitScope.root();
-      final lifecycle = LevitScopeLifecycleController();
+      final lifecycle = LScopeController();
       final gate = Completer<void>();
       var requested = false;
       var closed = false;
       lifecycle.addListener(() {
         if (!requested && lifecycle.isReady && !lifecycle.isLoading) {
           requested = true;
-          unawaited(lifecycle.close().then((_) => closed = true));
+          unawaited(lifecycle.dispose().then((_) => closed = true));
         }
       });
       await lifecycle.replace(
@@ -65,7 +65,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       final premature = closed;
       gate.complete();
-      await lifecycle.close();
+      await lifecycle.dispose();
       await parent.dispose();
       expect(premature, isFalse);
       expect(closed, isTrue);
@@ -76,7 +76,7 @@ void main() {
     'reentrant replacement keeps the old initializer tracked by its scope',
     () async {
       final parent = LevitScope.root();
-      final lifecycle = LevitScopeLifecycleController();
+      final lifecycle = LScopeController();
       final gate = Completer<void>();
       var dependencyClosed = false;
       var nextStarted = false;
@@ -111,7 +111,7 @@ void main() {
       );
       gate.complete();
       await first;
-      await lifecycle.close();
+      await lifecycle.dispose();
       await parent.dispose();
       expect(before, (false, false, 1));
       expect(nextStarted, isTrue);
@@ -119,10 +119,14 @@ void main() {
   );
 
   test(
-    'completion listener replacement is serialized and cleanup failure is retained',
+    'completion listener replacement is serialized after a failed cleanup',
     () async {
+      final reported = <Object>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = (details) => reported.add(details.exception);
+      addTearDown(() => FlutterError.onError = previous);
       final parent = LevitScope.root();
-      final lifecycle = LevitScopeLifecycleController();
+      final lifecycle = LScopeController();
       expect(() => lifecycle.retry(), throwsStateError);
       var requested = false;
       var initialized = 0;
@@ -150,14 +154,14 @@ void main() {
           scope.put(() => Resource(() => throw StateError('cleanup')));
         },
       );
-      expect(initialized, 1);
-      expect(lifecycle.error, isA<LevitDisposalException>());
-      expect(lifecycle.stackTrace, isNotNull);
+      expect(initialized, 2);
+      expect(reported.single, isA<LevitDisposalException>());
+      expect(lifecycle.error, isNull);
       expect(lifecycle.isLoading, isFalse);
       await lifecycle.retry();
-      expect(initialized, 2);
+      expect(initialized, 3);
       lifecycle.removeListener(changed);
-      await lifecycle.close();
+      await lifecycle.dispose();
       await parent.dispose();
     },
   );
@@ -165,7 +169,7 @@ void main() {
   testWidgets('unmount reports failed cleanup and awaited close preserves it', (
     tester,
   ) async {
-    final lifecycle = LevitScopeLifecycleController();
+    final lifecycle = LScopeController();
     final reported = <FlutterErrorDetails>[];
     final previous = FlutterError.onError;
     FlutterError.onError = reported.add;
@@ -182,10 +186,10 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
       await expectLater(
-        lifecycle.close(),
+        lifecycle.dispose(),
         throwsA(isA<LevitDisposalException>()),
       );
-      await lifecycle.closed;
+      await lifecycle.disposed;
       expect(reported.single.library, 'levit_flutter_core');
       expect(lifecycle.isLoading, isFalse);
     } finally {
@@ -197,10 +201,10 @@ void main() {
     testWidgets(
       'lifecycle handle cannot change while mounted ($asynchronous)',
       (tester) async {
-        final first = LevitScopeLifecycleController();
-        final next = LevitScopeLifecycleController();
-        Widget view(LevitScopeLifecycleController lifecycle) => asynchronous
-            ? LAsyncScope(
+        final first = LScopeController();
+        final next = LScopeController();
+        Widget view(LScopeController lifecycle) => asynchronous
+            ? LScope.async(
                 lifecycle: lifecycle,
                 configure: (_) async {},
                 child: const SizedBox(),
@@ -212,8 +216,8 @@ void main() {
         await tester.pumpWidget(Column(children: [view(next)]));
         expect(tester.takeException(), isStateError);
         await tester.pumpWidget(const SizedBox());
-        await first.close();
-        await next.close();
+        await first.dispose();
+        await next.dispose();
       },
     );
 
@@ -221,11 +225,11 @@ void main() {
       'reparented consuming view resolves its new scope ($asynchronous)',
       (tester) async {
         final key = GlobalKey();
-        final left = LevitScopeLifecycleController();
-        final right = LevitScopeLifecycleController();
+        final left = LScopeController();
+        final right = LScopeController();
         var reads = 0;
         final Widget view = asynchronous
-            ? LAsyncView<int>(
+            ? LView<int>.async(
                 key: key,
                 builder: (context, value) {
                   reads++;
@@ -266,8 +270,8 @@ void main() {
         final description = tester.element(find.text('2')).levit.describe();
         expect(description.registrations.single.type, 'int');
         await tester.pumpWidget(const SizedBox());
-        await left.close();
-        await right.close();
+        await left.dispose();
+        await right.dispose();
       },
     );
   }
@@ -289,7 +293,7 @@ void main() {
       expect(updates, 1);
       adapter.dispose();
       expect(source.hasListener, isFalse);
-      await source.close();
+      await source.dispose();
     },
   );
 }

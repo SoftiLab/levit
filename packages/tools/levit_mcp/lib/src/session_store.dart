@@ -189,8 +189,9 @@ final class LevitSessionStore {
 
   /// Registers or reactivates a session when a producer connects or emits.
   ///
-  /// Throws [StateError] if [maxSessions] active sessions are already connected
-  /// and no disconnected session can be evicted.
+  /// At capacity, evicts the disconnected session that has been inactive the
+  /// longest. Throws [StateError] if [maxSessions] active sessions are already
+  /// connected and no disconnected session can be evicted.
   LevitMcpSession openSession(
     String sessionId, {
     String? appId,
@@ -233,10 +234,15 @@ final class LevitSessionStore {
 
   String? _findEvictionCandidate() {
     if (_sessions.length < maxSessions) return null;
-    for (final entry in _sessions.entries) {
-      if (!entry.value.connected) return entry.key;
+    LevitMcpSession? idle;
+    for (final session in _sessions.values) {
+      if (session.connected) continue;
+      if (idle == null ||
+          session.lastActivityAt.isBefore(idle.lastActivityAt)) {
+        idle = session;
+      }
     }
-    return null;
+    return idle?.sessionId;
   }
 
   /// Marks [sessionId] as disconnected while retaining its latest snapshot.
@@ -265,7 +271,9 @@ final class LevitSessionStore {
   /// ignored as duplicates (while `seq: 0` is accepted on fresh sessions whose
   /// initial `lastSeq` is `-1`). Snapshot and `reactive_metadata` envelopes
   /// marking a reactive as `isSensitive: true` retroactively scrub matching
-  /// entries in [LevitMcpSession.recentErrors].
+  /// entries in [LevitMcpSession.recentErrors]. A snapshot that moves the
+  /// sequence backwards starts a new run: it clears the baseline and, if the
+  /// state has a `lastSeq`, the recent errors, and ends every watch.
   ///
   /// Increments [LevitMcpSession.eventCount], updates
   /// [LevitMcpSession.lastActivityAt], and records failed setup, reactive
@@ -314,6 +322,13 @@ final class LevitSessionStore {
     session.snapshot.applyEnvelope(envelope);
     if (isSnapshot && session.snapshot.lastSeq < previousSeq) {
       session.clearBaseline();
+      // The producer restarted with the same ID. Its sequence numbers and
+      // reactive IDs no longer refer to anything observed before. Without a
+      // cursor in the snapshot, a restart cannot be told from a reconnect.
+      if ((envelope.data['state'] as Map)['lastSeq'] is int) {
+        session._recentErrors.clear();
+        session.watchList.restart();
+      }
     }
 
     if (isNew) {

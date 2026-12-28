@@ -13,7 +13,7 @@ void main() {
       final controller = Levit.put(() => SelectionExampleController<String>());
       selected = controller.selectedItems;
       final worker = LxWorker(selected, (ids) => changes.add(Set.of(ids)));
-      addTearDown(worker.close);
+      addTearDown(worker.dispose);
       selected.addAll(['apple', 'pear']);
       selected.remove('apple');
       expect(changes, [

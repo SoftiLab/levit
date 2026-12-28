@@ -1,15 +1,15 @@
-# Scopes, Dependency Injection & Stores (Levit 0.3.0)
+# Scopes, Dependency Injection & Stores
 
 ## Scope Registration & Resolution
 
-Construct dependencies inside registration builders so scopes own construction, initialization, and disposal.
+Construct dependencies inside registration builders so scopes own construction, initialization, and disposal:
 
 ```dart
-// Root or current active scope (pure Dart / app bootstrap)
-Levit.put(() => ApiClient());
-Levit.lazyPut(() => AuthService());
+// Pure Dart / root scope
+Levit.put(ApiClient.new);
+Levit.lazyPut(AuthService.new);
 Levit.lazyPutAsync(() async => await Database.open());
-Levit.bindExisting<AuthPort, AuthService>(); // non-owning alias
+Levit.alias<AuthPort, AuthService>(); // non-owning alias
 
 // Resolve in pure Dart
 final api = Levit.find<ApiClient>();
@@ -22,27 +22,29 @@ final maybeAuth = context.levit.findOrNull<AuthService>();
 
 ### Lifetime & Disposal Rules
 
-- **Scope lookup order:** Current scope first, then ancestors. A child scope borrows ancestor instances and never disposes them.
-- **`permanent: true`:** Survives a regular `reset()`, but `scope.dispose()` always force-clears all owned registrations.
-- **Factories (`isFactory: true`):** Non-permanent by default. Disposable factory instances are owned by the registering scope; release early with `await scope.releaseFactoryInstance(instance)`.
-- **Failed factory setup.** A synchronous hook failure starts cleanup of the failed result and preserves the lookup error. Outside the failed result's drain and close callbacks, await `scope.waitForInitialization()` on the registering scope for settlement. Await removal for cleanup failures. Waiting on the same registration or scope inside those callbacks fails with `StateError`.
-- **Failed singleton setup.** Retry a lazy binding through its key or an alias to build a fresh instance. Register an eager binding and its aliases again after a failed `put`.
-- **Replacement:** Always `await scope.delete<T>()` before re-registering an already-instantiated key.
-- **Optional lookup:** `findOrNull<T>()` returns `null` only when absent; construction/type errors propagate.
-- **External async init:** Wrap external setup in `scope.runInitialization(() async { ... })` so disposal waits cleanly and self-disposal is prevented.
+- **Scope lookup order:** Current scope first, then ancestors. A child scope borrows ancestor instances and never disposes them. Ambient lookups inside builders and setup hooks resolve from the registering scope across awaits.
+- **Direct reactive ownership:** Using the kit facade initializes reactive disposal so directly registered reactives close on removal.
+- **`permanent: true`:** Survives a regular `reset()`, while `scope.dispose()` always force-clears all owned registrations.
+- **Factories (`putFactory` / `putFactoryAsync`):** Non-permanent by default. Disposable results are owned by the registering scope; release early with `await scope.releaseFactoryInstance(instance)`.
+- **Failed setup:**
+  - *Singletons:* A failed lazy registration keeps its builder and aliases for retry; a failed `put` removes the binding and aliases.
+  - *Factories:* A synchronous hook failure rethrows the lookup error while starting rollback of the failed result. From outside rollback callbacks, await `scope.waitForInitialization()` for settlement and await removal for cleanup errors.
+- **Replacement & lookup:** Always `await scope.delete<T>()` before replacing an instantiated key. `findOrNull<T>()` returns `null` only on absence; builder and type errors propagate.
+- **External async init:** Wrap external setup in `scope.runInitialization(() async { ... })` so disposal waits cleanly and prevents self-disposal.
+- **Cycles & bounded teardown:** Circular builders throw `StateError` listing the path. Teardown caps each unfinished step at `scope.drainTimeout` (default 30s; `null` waits without a limit). Cleanup runs LIFO (closing a dependency after anything that looked it up during construction) and aggregates failures in `LevitDisposalException`.
 
 ## Flutter Scope Widgets
 
-- **`LScopedView<C>.put(() => C(), builder: ...)`**: Owns a child scope and one primary controller.
-- **`LScope` / `LAsyncScope`**: Provides a scope to a subtree (`configure:` / `LScope.put(...)`).
-- **`LView<T>` / `LAsyncView<T>`**: Consumes an existing dependency from the nearest scope. Pass captured inputs in `args: [id]` — a new resolver closure alone does not trigger re-resolution.
-- **`LRouteScope` / `LAsyncRouteScope`**: Binds scope lifetime to route identity (works with Navigator and GoRouter).
-- **Overlays:** Use `showLevitDialog` / `showLevitModalBottomSheet` (from `levit_flutter`) or `LScope.capture(context, child: ...)` so dialogs/sheets inherit the caller's scope. Their future completes at pop, while the exit transition still shows the content. Pass `awaitRemoval: true` to complete only after the overlay has left the tree, for example before replacing a scope the overlay still reads. Waiting never keeps the borrowed scope alive.
-- **Scope replacement:** Changing ownership args drains and disposes the previous scope generation before creating the next. `LevitScopeLifecycleController` exposes loading/failure/retry state.
+- **`LScopedView.put(MyController.new, builder: ...)`**: Owns a child scope and one primary controller.
+- **`LScope` / `LScope.async`**: Provides a scope to a subtree. Synchronous `LScope(configure: (scope) => scope.put(MyController.new))` infers `MyController` directly; use a block body in `LScope.async` / `LRouteScope.async` (`configure: (scope) async { scope.put(MyController.new); }`) to avoid `void` inference.
+- **`LView<T>` / `LView<T>.async`**: Consumes an existing dependency from the nearest scope (pass captured inputs in `args: [id]` to re-resolve).
+- **`LRouteScope` / `LRouteScope.async`**: Binds scope lifetime to `ModalRoute` identity and exposes reactive `LRouteVisibility`.
+- **Overlays:** Use `showLevitDialog` / `showLevitModalBottomSheet` (or `LScope.capture`) so dialogs/sheets inherit the caller's scope. Pass `awaitRemoval: true` to complete after the exit animation removes the overlay from the tree.
+- **Scope replacement** — changing `args` waits for the previous scope by default. A finite `replacementTimeout` permits overlap. For exclusive resources, also set `scope.drainTimeout = null` to disable the 30-second limit on each cleanup step. Cleanup failures are reported and the next scope opens. Setup and resolution errors reach `FlutterError.reportError` (use `tester.takeException()` in widget tests).
 
 ## Portable State Recipes (`LevitStore`)
 
-Keep store definitions stable (typically top-level `final`). Identity is definition object + optional variant tag.
+Keep store definitions stable (typically top-level `final`). Identity is definition object + optional variant tag:
 
 ```dart
 final counterStore = LevitStore<LxVar<int>>(
@@ -55,25 +57,14 @@ final counter = context.levit.findStore(counterStore);
 // Force a local instance in the current scope
 final localCounter = context.levit.findStore(counterStore, localOnly: true);
 
-// Pure Dart scope resolution
-final scopedCounter = counterStore.findIn(scope);
-
 // Async store
 final profileStore = LevitAsyncStore<UserProfile>(
   (ref) async => await ref.find<UserApi>().loadProfile(),
 );
-final profile = await context.levit.findAsyncStore(profileStore);
+final profile = await context.levit.findStoreAsync(profileStore);
 ```
 
-### Overrides (Testing & Feature Customization)
-
-Install typed overrides via `scope.applyOverrides(...)` before first local resolution:
-
-```dart
-scope.applyOverrides([
-  counterStore.overrideWith((ref) => ref.own(99.lx)),
-]);
-```
+Install typed overrides via `scope.applyOverrides([counterStore.overrideWith((ref) => ref.own(99.lx))])` before first local resolution. Circular store lookups throw `StateError`, and failed async store builders retry on the next lookup.
 
 ## Controller Ownership
 
@@ -81,14 +72,12 @@ scope.applyOverrides([
 class SearchController extends LevitController {
   // Auto-linked by default in constructors and onInit().
   final query = ''.lx.named('query');
-  late final TextEditingController textController;
+  late final input = own(TextEditingController());
 
   @override
   void onInit() {
     super.onInit();
-    // Flutter ChangeNotifier subclasses dispose automatically via own(...).
-    textController = own(TextEditingController());
-    // Created in onInit(), so default auto-linking owns and closes the worker.
+    // Created in onInit(), so default auto-linking closes this worker.
     LxWorker(query, (q) async => await runSearch(q));
   }
 
@@ -104,7 +93,5 @@ class SearchController extends LevitController {
 }
 ```
 
-- Auto-linking is enabled by default for reactives and workers created in a controller constructor or `onInit()` (and inside `LevitStore` builders). Use `lx*` shorthands (`lxComputed`, `lxAsyncComputed`, `lxStream`, `lxFuture`, `lxAsyncMap`, `lxValueListenable`) for `late final` Levit fields.
-- `own(resource)` has built-in adapters for Levit reactives, scopes, disposables, `StreamSubscription`, `Timer`, `Sink`, cleanup functions, and (in Flutter via `levit_flutter` / `LevitFlutter.ensureInitialized()`) `ChangeNotifier` subclasses such as `TextEditingController`, `FocusNode`, and `ScrollController`.
-- Unknown third-party resource types require an explicit `dispose:` callback (`own(res, dispose: (r) => r.close())`).
-- Cleanup runs LIFO, awaited, and idempotent. Disposal failures aggregate into `LevitDisposalException`.
+- Auto-linking owns reactives and workers created in a controller constructor, `onInit()`, or `LevitStore` builder by default. Use `lx*` helpers for `late final` Levit fields.
+- `own(resource)` adapts Levit reactives, scopes, disposables, `StreamSubscription`, `Timer`, `Sink`, cleanup callbacks, and Flutter `ChangeNotifier`s (`TextEditingController`, `FocusNode`, `ScrollController`, `AnimationController`). Pass `dispose:` for unknown third-party types.

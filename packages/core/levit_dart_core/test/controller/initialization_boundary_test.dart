@@ -48,7 +48,7 @@ void main() {
     'early-releasing owners retain their scope execution boundary',
     () async {
       final scope = LevitScope.root();
-      scope.lazyPut<LevitController>(SimpleOwner.new, isFactory: true);
+      scope.putFactory<LevitController>(SimpleOwner.new);
       final owner = scope.find<LevitController>();
       final source = owner.own(0.lx);
       final entered = Completer<void>();
@@ -81,7 +81,11 @@ void main() {
       'owned worker cannot remove its registration, factory=$factory',
       () async {
         final scope = LevitScope.root();
-        scope.lazyPut<LevitController>(SimpleOwner.new, isFactory: factory);
+        if (factory) {
+          scope.putFactory<LevitController>(SimpleOwner.new);
+        } else {
+          scope.lazyPut<LevitController>(SimpleOwner.new);
+        }
         final owner = scope.find<LevitController>();
         final source = owner.own(0.lx);
         final checked = Completer<void>();

@@ -82,7 +82,7 @@ void main() {
     });
 
     test('putFactory (Factory) returns new instance each time', () {
-      levit.lazyPut(() => TestService(), isFactory: true);
+      levit.putFactory(() => TestService());
 
       final s1 = levit.find<TestService>();
       final s2 = levit.find<TestService>();
@@ -95,9 +95,8 @@ void main() {
     test(
       'putFactoryAsync (Async Factory) returns new instance each time',
       () async {
-        levit.lazyPutAsync(
+        levit.putFactoryAsync(
           () async => AsyncService('factory'),
-          isFactory: true,
         );
 
         final s1 = await levit.findAsync<AsyncService>();
@@ -140,10 +139,9 @@ void main() {
       );
 
       // 3. Factory Sync
-      levit.lazyPut(
+      levit.putFactory(
         () => AsyncService('factorySync'),
         tag: 'factorySync',
-        isFactory: true,
       );
       final fs1 = await levit.findAsync<AsyncService>(tag: 'factorySync');
       final fs2 = await levit.findAsync<AsyncService>(tag: 'factorySync');
@@ -165,10 +163,9 @@ void main() {
       );
 
       // 5. Factory Async
-      levit.lazyPutAsync(
+      levit.putFactoryAsync(
         () async => AsyncService('factoryAsync'),
         tag: 'factoryAsync',
-        isFactory: true,
       );
       final fa1 = await levit.findAsync<AsyncService>(tag: 'factoryAsync');
       final fa2 = await levit.findAsync<AsyncService>(tag: 'factoryAsync');
@@ -289,7 +286,7 @@ void main() {
 
     test('putFactory in scope works', () {
       final scope = levit.createScope('scope');
-      scope.lazyPut(() => TestService(), isFactory: true);
+      scope.putFactory(() => TestService());
 
       final s1 = scope.find<TestService>();
       final s2 = scope.find<TestService>();

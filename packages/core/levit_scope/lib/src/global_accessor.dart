@@ -10,6 +10,63 @@ abstract final class LsSpi {
   static final Object _zoneScopeKey = Object();
   static bool _zoneKeyExposed = false;
 
+  static bool Function(Object)? _ownsResource;
+  static FutureOr<void> Function(Object)? _closeResource;
+  static void Function(Object)? _checkResource;
+
+  /// Internal, unstable input to [Zone.fork] for two distinct runtime keys.
+  ///
+  /// Each call returns a fresh mutable map. A fork handler can add its own
+  /// values without modifying another construction or task.
+  static Map<Object?, Object?> zoneValues(
+    Object firstKey,
+    Object firstValue,
+    Object secondKey,
+    Object secondValue,
+  ) =>
+      _ZoneValues(firstKey, firstValue, secondKey, secondValue);
+
+  /// Installs the kit's internal, unstable reactive disposal adapter once per
+  /// isolate. [matches] selects directly registered resources and factory
+  /// results. [check] rejects self-disposal before removal. [close] is awaited
+  /// after native disposal interfaces have taken precedence.
+  static void installResourceAdapter({
+    required bool Function(Object) matches,
+    required void Function(Object) check,
+    required FutureOr<void> Function(Object) close,
+  }) {
+    _ownsResource ??= matches;
+    _checkResource ??= check;
+    _closeResource ??= close;
+  }
+
+  /// Internal, unstable hook for failed store construction. Scope teardown
+  /// waits for [cleanup] and reports failures even after registration removal.
+  static Future<void> trackRollback(
+      LevitScope scope, Object owner, Future<void> Function() cleanup) {
+    Future<void> rollback() async {
+      try {
+        await cleanup();
+      } catch (error, stack) {
+        (scope._cancellationFailures ??= []).add(LevitDisposalFailure(
+          resource: owner,
+          error: error,
+          stackTrace: stack,
+        ));
+      }
+    }
+
+    if (scope.isClosing || scope.isDisposed) return rollback();
+    return Future<void>.value(scope.runInitialization(rollback));
+  }
+
+  /// Internal, unstable hook for registered instances that construct their
+  /// value after registration. Lookups made in [scope] while [build] runs count
+  /// as dependencies of [consumer], which therefore closes before them.
+  static R runConstruction<R>(
+          LevitScope scope, Object consumer, R Function() build) =>
+      scope._guardInitialization(build, consumer: consumer);
+
   /// The [Zone] key used to identify the active [LevitScope].
   ///
   /// **Side effect:** Reading this getter permanently disables the zero-zone
@@ -57,6 +114,63 @@ abstract final class LsSpi {
       exitSyncScope(previous);
     }
   }
+}
+
+// Zone.fork copies its inputs with forEach. Avoid building a second hash
+// table for the common pair of bindings, plus an optional reactive frame.
+// Fall back to a normal map for arbitrary application fork handlers.
+final class _ZoneValues extends MapBase<Object?, Object?> {
+  _ZoneValues(this._first, this._firstValue, this._second, this._secondValue)
+      : assert(_first != _second);
+
+  final Object _first, _firstValue, _second, _secondValue;
+  Object? _extra, _extraValue;
+  Map<Object?, Object?>? _map;
+
+  Map<Object?, Object?> get _materialized => _map ??= {
+        _first: _firstValue,
+        _second: _secondValue,
+        if (_extra != null) _extra: _extraValue,
+      };
+
+  @override
+  Object? operator [](Object? key) {
+    if (_map != null) return _map![key];
+    if (_first == key) return _firstValue;
+    if (_second == key) return _secondValue;
+    return _extra == key ? _extraValue : null;
+  }
+
+  @override
+  void operator []=(Object? key, Object? value) {
+    if (_map == null &&
+        _extra == null &&
+        key != null &&
+        _first != key &&
+        _second != key) {
+      _extra = key;
+      _extraValue = value;
+    } else {
+      _materialized[key] = value;
+    }
+  }
+
+  @override
+  void forEach(void Function(Object?, Object?) action) {
+    if (_map != null) return _map!.forEach(action);
+    action(_first, _firstValue);
+    action(_second, _secondValue);
+    if (_extra != null) action(_extra, _extraValue);
+  }
+
+  @override
+  Iterable<Object?> get keys => _materialized.keys;
+
+  @override
+  Object? remove(Object? key) => _materialized.remove(key);
+
+  @override
+  void clear() => _materialized.clear();
 }
 
 /// The low-level global entry point for accessing the [LevitScope] system.
@@ -113,13 +227,26 @@ class Ls {
     S Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
   }) {
     currentScope.lazyPut<S>(
       builder,
       tag: tag,
       permanent: permanent,
-      isFactory: isFactory,
+    );
+  }
+
+  /// {@macro levit_scope.put_factory}
+  ///
+  /// Delegates to [currentScope].
+  static void putFactory<S>(
+    S Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  }) {
+    currentScope.putFactory<S>(
+      builder,
+      tag: tag,
+      permanent: permanent,
     );
   }
 
@@ -130,24 +257,37 @@ class Ls {
     Future<S> Function() builder, {
     Object? tag,
     bool permanent = false,
-    bool isFactory = false,
   }) {
     return currentScope.lazyPutAsync<S>(
       builder,
       tag: tag,
       permanent: permanent,
-      isFactory: isFactory,
     );
   }
 
-  /// {@macro levit_scope.bind_existing}
+  /// {@macro levit_scope.put_factory_async}
   ///
   /// Delegates to [currentScope].
-  static void bindExisting<Alias, Concrete extends Alias>({
+  static Future<S> Function() putFactoryAsync<S>(
+    Future<S> Function() builder, {
+    Object? tag,
+    bool permanent = false,
+  }) {
+    return currentScope.putFactoryAsync<S>(
+      builder,
+      tag: tag,
+      permanent: permanent,
+    );
+  }
+
+  /// {@macro levit_scope.alias}
+  ///
+  /// Delegates to [currentScope].
+  static void alias<Alias, Concrete extends Alias>({
     Object? sourceTag,
     Object? tag,
   }) {
-    currentScope.bindExisting<Alias, Concrete>(sourceTag: sourceTag, tag: tag);
+    currentScope.alias<Alias, Concrete>(sourceTag: sourceTag, tag: tag);
   }
 
   /// {@macro levit_scope.find}
@@ -240,6 +380,11 @@ class Ls {
   }
 }
 
+// Only a live synchronous bridge needs the zone comparison.
+bool _crossesScopeBoundary(Zone self, Zone zone) =>
+    identical(zone, self) ||
+    !identical(Zone.current[LsSpi._zoneScopeKey], zone[LsSpi._zoneScopeKey]);
+
 R _scopeRunHandler<R>(
   Zone self,
   ZoneDelegate parent,
@@ -247,9 +392,9 @@ R _scopeRunHandler<R>(
   R Function() f,
 ) {
   final previousSync = Ls._syncScope;
-  final clearSync = identical(zone, self) ||
-      !identical(Zone.current[LsSpi._zoneScopeKey], zone[LsSpi._zoneScopeKey]);
-  if (clearSync) Ls._syncScope = null;
+  if (previousSync != null && _crossesScopeBoundary(self, zone)) {
+    Ls._syncScope = null;
+  }
   Ls._activeZoneScopeDepth++;
   try {
     return parent.run(zone, f);
@@ -267,9 +412,9 @@ R _scopeRunUnaryHandler<R, T>(
   T arg,
 ) {
   final previousSync = Ls._syncScope;
-  final clearSync = identical(zone, self) ||
-      !identical(Zone.current[LsSpi._zoneScopeKey], zone[LsSpi._zoneScopeKey]);
-  if (clearSync) Ls._syncScope = null;
+  if (previousSync != null && _crossesScopeBoundary(self, zone)) {
+    Ls._syncScope = null;
+  }
   Ls._activeZoneScopeDepth++;
   try {
     return parent.runUnary(zone, f, arg);
@@ -288,9 +433,9 @@ R _scopeRunBinaryHandler<R, T1, T2>(
   T2 arg2,
 ) {
   final previousSync = Ls._syncScope;
-  final clearSync = identical(zone, self) ||
-      !identical(Zone.current[LsSpi._zoneScopeKey], zone[LsSpi._zoneScopeKey]);
-  if (clearSync) Ls._syncScope = null;
+  if (previousSync != null && _crossesScopeBoundary(self, zone)) {
+    Ls._syncScope = null;
+  }
   Ls._activeZoneScopeDepth++;
   try {
     return parent.runBinary(zone, f, arg1, arg2);
@@ -320,6 +465,18 @@ extension LevitScopeImplicitScopeExtension on LevitScope {
   ///
   /// Returns the result of [callback].
   R run<R>(R Function() callback) {
+    if (identical(Zone.current[LsSpi._zoneScopeKey], this)) {
+      // The zone already binds this scope, across asynchronous gaps too. Another
+      // zone would only nest, once per run, under work that keeps triggering
+      // itself. A synchronous bridge to another scope must still step aside.
+      final previousSync = Ls._syncScope;
+      Ls._syncScope = null;
+      try {
+        return callback();
+      } finally {
+        Ls._syncScope = previousSync;
+      }
+    }
     return runZoned(
       callback,
       zoneValues: {LsSpi._zoneScopeKey: this},

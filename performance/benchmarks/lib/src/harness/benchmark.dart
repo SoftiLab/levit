@@ -68,6 +68,10 @@ abstract class BenchmarkImplementation {
   /// Teardown/Cleanup.
   Future<void> teardown();
 
+  /// For UI benchmarks, how many times the widgets that show the measured state
+  /// have been built since [setup].
+  int get rebuilds => 0;
+
   /// For UI benchmarks, provides the widget tree to render.
   Widget build(BuildContext context) => const SizedBox();
 }

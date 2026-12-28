@@ -1,13 +1,14 @@
 import 'dart:async';
-import 'package:test/test.dart';
+
 import 'package:levit_reactive/levit_reactive.dart';
 import 'package:levit_reactive/spi.dart';
+import 'package:test/test.dart';
 
 void main() {
   group('LxStatus sealed class', () {
     test('LxIdle has correct properties', () {
       final status = LxIdle<int>();
-      expect(status.isLoading, false);
+      expect(status.isWaiting, false);
       expect(status.hasError, false);
       expect(status.valueOrNull, null);
       expect(status.errorOrNull, null);
@@ -16,7 +17,7 @@ void main() {
 
     test('LxWaiting has correct properties', () {
       final status = LxWaiting<int>();
-      expect(status.isLoading, true);
+      expect(status.isWaiting, true);
       expect(status.hasError, false);
       expect(status.valueOrNull, null);
       expect(status.errorOrNull, null);
@@ -25,7 +26,7 @@ void main() {
 
     test('LxSuccess has correct properties', () {
       const status = LxSuccess<int>(42);
-      expect(status.isLoading, false);
+      expect(status.isWaiting, false);
       expect(status.hasError, false);
       expect(status.value, 42);
       expect(status.valueOrNull, 42);
@@ -36,7 +37,7 @@ void main() {
 
     test('LxError has correct properties', () {
       final status = LxError<int>('error', StackTrace.current);
-      expect(status.isLoading, false);
+      expect(status.isWaiting, false);
       expect(status.hasError, true);
       expect(status.error, 'error');
       expect(status.stackTrace, isNotNull);
@@ -75,7 +76,7 @@ void main() {
 
       expect(future.status, isA<LxWaiting<String>>());
       expect(future.isWaiting, true);
-      expect(future.isLoading, true);
+      expect(future.isWaiting, true);
       expect(future.valueOrNull, null);
 
       completer.complete('done');
@@ -263,7 +264,7 @@ void main() {
       final controller = StreamController<int>.broadcast();
       final lxStream = LxStream(controller.stream);
 
-      lxStream.close();
+      lxStream.dispose();
 
       // Should not throw after close
       controller.add(1);
@@ -322,7 +323,7 @@ void main() {
 
       expect(doubled.value, 0);
 
-      doubled.close();
+      doubled.dispose();
       notifyCount = 0; // Reset count
 
       count.value = 5;
@@ -404,8 +405,8 @@ void main() {
   });
 
   group('Future construction and listener notifications', () {
-    test('LxFuture.from factory creates future from callback', () async {
-      final future = LxFuture.from(() async => 42);
+    test('LxFuture constructor creates future from async value', () async {
+      final future = LxFuture(Future.value(42));
 
       await Future.delayed(Duration.zero);
 
@@ -480,7 +481,7 @@ void main() {
       await Future.delayed(Duration.zero);
 
       expect(stream.isSuccess, true);
-      expect(stream.isLoading, false);
+      expect(stream.isWaiting, false);
       expect(stream.isIdle, false);
       expect(stream.isError, false);
 
@@ -515,7 +516,7 @@ void main() {
       await Future.delayed(Duration(milliseconds: 10));
       expect(notified, before); // No more notifications
 
-      computed.close();
+      computed.dispose();
     });
 
     test('LxComputed convenience getters on success', () {
@@ -525,14 +526,14 @@ void main() {
       // Access value to trigger computation
       expect(computed.value, 10);
 
-      computed.close();
+      computed.dispose();
     });
 
     test('LxComputed toString returns formatted string', () {
       final count = 0.lx;
       final computed = LxComputed(() => count.value);
       expect(computed.toString(), contains('LxComputed'));
-      computed.close();
+      computed.dispose();
     });
 
     test('LxComputed stream getter returns value stream', () async {
@@ -550,7 +551,7 @@ void main() {
       expect(values, isNotEmpty);
       expect(values.last, 10);
 
-      computed.close();
+      computed.dispose();
     });
   });
 
@@ -562,7 +563,7 @@ void main() {
       expect(future.status, isA<LxSuccess<int>>());
 
       // Should not throw after completion
-      future.close();
+      future.dispose();
     });
 
     test('LxStream stackTraceOrNull returns stackTrace on error', () async {
@@ -579,7 +580,7 @@ void main() {
       // Status should be error with a stack trace
       expect(stream.status, isA<LxError<int>>());
       expect(stream.stackTraceOrNull, isNotNull);
-      stream.close();
+      stream.dispose();
     });
 
     test('LxStream stackTraceOrNull returns null on non-error', () {

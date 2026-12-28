@@ -316,7 +316,7 @@ abstract class LevitController {
       LxAsyncComputed<T>();
   LxStream<T> lxStream<T>() => LxStream<T>();
   LxFuture<T> lxFuture<T>() => LxFuture<T>();
-  LevitAsyncMap<K, T> lxAsyncMap<K, T>() => LevitAsyncMap<K, T>();
+  LxAsyncMap<K, T> lxAsyncMap<K, T>() => LxAsyncMap<K, T>();
   LevitValueListenable<T> lxValueListenable<T>() => LevitValueListenable<T>();
 }
 class LxReactive<T> {}
@@ -325,14 +325,14 @@ class LxAsyncComputed<T> extends LxReactive<T> {}
 class LxStream<T> extends LxReactive<T> {}
 class LxFuture<T> extends LxReactive<T> {}
 class LxWorker<T> extends LxReactive<T> {}
-class LevitAsyncMap<K, T> {}
+class LxAsyncMap<K, T> {}
 class LevitValueListenable<T> {}
 extension ReactiveExtension<T> on T {
   LxReactive<T> get lx => LxReactive<T>();
 }
 class Controller extends LevitController {
   late final state = 0.lx;
-  late final rawMap = LevitAsyncMap<String, int>();
+  late final rawMap = LxAsyncMap<String, int>();
   late final rawListenable = LevitValueListenable<int>();
   late final lazyWorker = LxWorker<int>();
   late final owned = own(1.lx);

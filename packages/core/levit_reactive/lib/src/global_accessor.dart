@@ -28,9 +28,9 @@ class Lx {
     _LevitReactiveCore.proxy = null;
     try {
       if (_LevitReactiveCore._asyncTrackerDepth != 0) {
-        return runZoned(
+        return _ZoneFrame.run(
+          {_LevitReactiveCore.asyncComputedTrackerZoneKey: null},
           read,
-          zoneValues: {_LevitReactiveCore.asyncComputedTrackerZoneKey: null},
         );
       }
       return read();
@@ -47,17 +47,18 @@ class Lx {
     _LevitReactiveCore.captureStackTrace = value;
   }
 
-  static bool _enableWatchMonitoring = false;
+  static bool _enableWorkerStats = false;
 
-  /// Global flag to enable or disable performance monitoring for all [LxWorker] instances.
-  ///
-  /// When `true`, watchers track execution counts and durations.
-  static bool get enableWatchMonitoring => _enableWatchMonitoring;
-
-  /// Sets whether performance monitoring is enabled globally for [LxWorker]
+  /// Global flag to enable or disable performance statistics for all [LxWorker]
   /// instances.
-  static set enableWatchMonitoring(bool value) {
-    _enableWatchMonitoring = value;
+  ///
+  /// When `true`, workers track execution counts and durations.
+  static bool get enableWorkerStats => _enableWorkerStats;
+
+  /// Sets whether performance statistics are collected globally for [LxWorker]
+  /// instances.
+  static set enableWorkerStats(bool value) {
+    _enableWorkerStats = value;
   }
 
   /// Registers a new [LevitReactiveMiddleware] to intercept or observe state changes.
@@ -144,8 +145,9 @@ class Lx {
   /// Errors flush pending changes and close the batch context without rollback.
   ///
   /// Values remain shared: outside writes notify immediately, even to a source
-  /// touched by a pending batch. Work escaping [callback] uses an enclosing
-  /// open batch or normal delivery.
+  /// touched by a pending batch. Nested writes in unrelated listeners keep
+  /// their usual delivery order and count. Work escaping [callback] uses an
+  /// enclosing open batch or normal delivery.
   static Future<R> batchAsync<R>(Future<R> Function() callback) {
     return _LevitReactiveCore.batchAsync(callback);
   }
@@ -167,6 +169,43 @@ abstract final class LxSpi {
   static Object? cachedValue(LxReactive reactive) =>
       reactive is LxBase ? reactive._value : null;
 
+  /// Internal, unstable version of the current result of [computed].
+  ///
+  /// Doesn't track a read or recompute. Pass it to [hasChangedSince].
+  static int resultVersion(LxComputed<Object?> computed) => computed._version;
+
+  /// Whether [computed] has another result than at [version].
+  ///
+  /// Recomputes an active value if needed, and rethrows its error. Returns
+  /// `true` as well if the computation returned the same object again, unless
+  /// that is a number, string, boolean, enum or `null`: the object can have
+  /// changed in place.
+  static bool hasChangedSince(LxComputed<Object?> computed, int version) {
+    if (!computed._isActive) return true;
+    computed._ensureFresh();
+    return computed._version != version;
+  }
+
+  /// Internal, unstable variant of [LxComputed.addListener] for a [listener]
+  /// that makes its owner read [computed] again.
+  ///
+  /// The read reports the error of a failed eager computation, so a failure
+  /// notifies the listeners. Without a reader it doesn't. If anything other
+  /// than readers observes [computed], the error reaches the write as well.
+  /// Remove the listener with [removeReader].
+  static void addReader(
+    LxComputed<Object?> computed,
+    void Function() listener,
+  ) =>
+      computed._addReader(listener);
+
+  /// Removes a [listener] added with [addReader].
+  static void removeReader(
+    LxComputed<Object?> computed,
+    void Function() listener,
+  ) =>
+      computed._removeReader(listener);
+
   /// Internal, unstable hook for indexed maps owned by higher Levit layers.
   ///
   /// Wraps [backing] by reference, initially unnamed and non-sensitive.
@@ -176,6 +215,56 @@ abstract final class LxSpi {
   /// maps with unknown or custom key equality.
   static LxMap<K, V> wrapStandardMap<K, V>(Map<K, V> backing) =>
       LxMap<K, V>._standard(backing);
+
+  /// Zone key under which a runtime owner, such as a running task, identifies
+  /// itself to [isTriggeredBy].
+  ///
+  /// Has an effect only between [enterTriggerOwner] and [exitTriggerOwner].
+  static Object get triggerOwnerZoneKey =>
+      _LevitReactiveCore._triggerOwnerZoneKey;
+
+  /// Starts marking listeners that run because of a write by a zone owner.
+  ///
+  /// Every call must be paired with [exitTriggerOwner] once the owner ends.
+  /// Writes cost slightly more while any owner is active.
+  static void enterTriggerOwner() {
+    _LevitReactiveCore._triggerOwners++;
+    _LevitReactiveCore._updateZonedDelivery();
+  }
+
+  /// Ends one [enterTriggerOwner].
+  static void exitTriggerOwner() {
+    _LevitReactiveCore._triggerOwners--;
+    _LevitReactiveCore._updateZonedDelivery();
+  }
+
+  /// Runs [body] as code that [owner] triggers without waiting for it.
+  ///
+  /// The mark also covers what [body] does after an `await`.
+  static R runTriggered<R>(Object owner, R Function() body) =>
+      _LevitReactiveCore._runTriggered(owner, body);
+
+  /// Forks a zone that behaves like a child of [parent] with [values].
+  ///
+  /// A fork made directly in a zone that Levit created replaces that zone and
+  /// carries its values over, so work that keeps triggering its own next run
+  /// does not nest one zone per run.
+  static Zone forkZone(Zone parent, Map<Object?, Object?> values) =>
+      _ZoneFrame.fork(parent, values);
+
+  /// The current [Zone] without the ones that Levit added directly to it.
+  ///
+  /// A future keeps the zone it was created in alive, with all of its values.
+  /// Create long-lived completers here so that they retain no past execution.
+  /// Scheduling and error handling by the application, such as a fake clock in
+  /// tests, still apply.
+  static Zone get applicationZone => _ZoneFrame.applicationZone;
+
+  /// Whether the current code runs because [owner] triggered it, as a listener
+  /// of something it wrote or through [runTriggered], rather than as part of
+  /// the work of [owner] itself.
+  static bool isTriggeredBy(Object owner) =>
+      identical(Zone.current[_LevitReactiveCore._triggeredByZoneKey], owner);
 
   static List<(LxReactive, void Function())>? _construction;
 
@@ -238,24 +327,24 @@ abstract final class LxSpi {
   /// changes triggered synchronously inside [fn]. The previous context is
   /// restored when [fn] completes or throws.
   static T runWithContext<T>(LxListenerContext context, T Function() fn) {
-    return _LevitReactiveCore.runWithContext(context, fn);
+    return _LevitReactiveCore.runWithContext(fn, context: context);
   }
 
   /// Returns the current active listener context, if any.
   static LxListenerContext? get listenerContext =>
       _LevitReactiveCore.listenerContext;
 
-  /// Executes [fn] while associating any created reactive variables with [ownerId].
+  /// Associates reactive allocations with [ownerId] during the synchronous
+  /// part of [fn]. Reads of [listenerContext] share one context for this call.
+  /// Restores the previous context when [fn] throws or returns, including
+  /// when it returns a future.
   static T runWithOwner<T>(String ownerId, T Function() fn) {
     // A producer factory can resolve another owner. Let the nested owner
     // capture its own allocations before its construction completes.
     final outerConstruction = _construction;
     _construction = null;
     try {
-      return _LevitReactiveCore.runWithContext(
-        LxListenerContext(type: 'Owner', id: 0, data: {'ownerId': ownerId}),
-        fn,
-      );
+      return _LevitReactiveCore.runWithContext(fn, ownerId: ownerId);
     } finally {
       _construction = outerConstruction;
     }
@@ -284,13 +373,13 @@ abstract final class LxSpi {
     notifier._graphDepth = value;
   }
 
-  /// Closes [reactive] synchronously when no stream, binding, or dispose
+  /// Disposes [reactive] synchronously when no stream, binding, or dispose
   /// middleware requires asynchronous teardown; otherwise returns its [Future].
   static FutureOr<void> closeSyncOrAsync(LxReactive reactive) {
     if (reactive is LxBase && reactive is! _LxAsyncLifecycle) {
       return reactive._closeSyncOrAsync();
     }
-    return reactive.close();
+    return reactive.dispose();
   }
 
   /// Whether [variable] has no pending binding cancellations or failures.

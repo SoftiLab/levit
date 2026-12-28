@@ -15,14 +15,14 @@ class DisposeController extends LevitController {
 
 void main() {
   group('Asynchronous scope initialization, replacement, and disposal', () {
-    testWidgets('LAsyncScope renders dependency initialization failures', (
+    testWidgets('LScope.async renders dependency initialization failures', (
       tester,
     ) async {
       await tester.runAsync(() async {
         await tester.pumpWidget(
           Directionality(
             textDirection: TextDirection.ltr,
-            child: LAsyncScope(
+            child: LScope.async(
               configure: (s) async => throw Exception('async create fail'),
               loading: (context) => const Text('Loading'),
               error: (context, error) => Text('Error: ${error.toString()}'),
@@ -33,10 +33,11 @@ void main() {
 
         await tester.pump();
         expect(find.textContaining('async create fail'), findsOneWidget);
+        expect(tester.takeException(), isException);
       });
     });
 
-    testWidgets('LAsyncScope recreates dependencies when arguments change', (
+    testWidgets('LScope.async recreates dependencies when arguments change', (
       tester,
     ) async {
       int createCount = 0;
@@ -44,7 +45,7 @@ void main() {
       Widget buildScope(int argsValue) {
         return Directionality(
           textDirection: TextDirection.ltr,
-          child: LAsyncScope(
+          child: LScope.async(
             key: const ValueKey('async_scope'),
             args: [argsValue],
             configure: (s) async {
@@ -75,7 +76,7 @@ void main() {
       });
     });
 
-    testWidgets('LAsyncScope disposes its controller when unmounted', (
+    testWidgets('LScope.async disposes its controller when unmounted', (
       tester,
     ) async {
       bool disposed = false;
@@ -84,7 +85,7 @@ void main() {
         await tester.pumpWidget(
           Directionality(
             textDirection: TextDirection.ltr,
-            child: LAsyncScope(
+            child: LScope.async(
               configure: (s) async {
                 s.put<DisposeController>(
                   () => DisposeController(() => disposed = true),

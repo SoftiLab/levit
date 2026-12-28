@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_example_scope_playground/session_requests.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 
 void main() {
   for (final fails in [false, true]) {
@@ -17,7 +17,7 @@ void main() {
         for (final reply in replies) {
           if (!reply.isCompleted) reply.complete('cleanup');
         }
-        await scope.close();
+        await scope.dispose();
       });
       final workspace = scope.scope.put(() => ChildWorkspace((child) {
             final index = calls.length;
@@ -65,7 +65,7 @@ void main() {
         }));
     final request = workspace.visit('A');
     await started.future;
-    final closing = scope.close();
+    final closing = scope.dispose();
     try {
       await Future<void>.delayed(Duration.zero);
       expect(workspace.isClosing, isTrue);
@@ -80,7 +80,7 @@ void main() {
 
   test('a current failure is visible and clears loading', () async {
     final scope = LevitTestScope();
-    addTearDown(scope.close);
+    addTearDown(scope.dispose);
     final workspace = scope.scope.put(() =>
         ChildWorkspace((_) async => throw TimeoutException('unavailable')));
     await workspace.visit('A');

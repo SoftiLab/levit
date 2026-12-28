@@ -21,5 +21,5 @@ Future<void> main() async {
   updates.restartDeferred(() => Stream.value(++generation));
   await second.future;
   await subscription.cancel();
-  await updates.close();
+  await updates.dispose();
 }

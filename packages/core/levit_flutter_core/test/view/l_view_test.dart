@@ -99,7 +99,7 @@ void main() {
         await tester.pumpWidget(
           Directionality(
             textDirection: TextDirection.ltr,
-            child: LAsyncView<String>(
+            child: LView<String>.async(
               resolver: (c) => completer.future,
               loading: (c) => const Text('Loading...'),
               builder: (context, val) => Text(val),

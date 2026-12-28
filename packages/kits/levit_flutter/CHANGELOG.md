@@ -1,3 +1,91 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Breaking
+
+- Scope replacement waits for initialization and teardown by default. Set a
+  finite `LScopeController.replacementTimeout` to permit overlap. The separate
+  cleanup limit remains 30 seconds per step.
+- Cancelled tasks retain their slots until exit by default. Set a finite
+  `LevitTaskEngine.cancellationGrace` to let waiting work overlap them.
+- Re-export the `0.5.0` Flutter widget consolidation (`LScope.async`,
+  `LRouteScope.async`, `LView.async`, `LWatch.value` / `select` / `status`,
+  `LLocalState`, `LScopeController`), lookup-only `context.levit`, single lazy
+  `LevitTasksMixin`, `LxAsyncMap`, `LevitTaskPolicy`, `LevitTaskMeta`, and
+  `dispose()`.
+- Rename `package:levit_flutter/levit_testing.dart` to
+  `package:levit_flutter/testing.dart` and update `closeScopeLifecycleInTest`
+  to take `LScopeController`.
+
+Requires `levit_dart` and `levit_flutter_core` at `^0.5.0`.
+
+## 0.4.0
+
+Neither 0.3.1 nor 0.4.0 was published to pub.dev. Their changes ship in 0.5.0.
+
+### Breaking
+
+- **Breaking for custom implementations** of `lxAsyncComputed` on
+  `LevitController`, `LevitRef` and `LevitStateMixin`. Accept the new named parameter
+  `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting`.
+- Failed `LScope` and `LAsyncScope` setup and failed `LAsyncView` resolution are
+  reported through `FlutterError.reportError`. In widget tests that provoke one,
+  call `tester.takeException()`.
+- A replacement scope opens even if its predecessor fails to close, or has not
+  closed after 5 seconds.
+- `LWatch` can run its builder up to four times in one build. Keep builders free
+  of side effects.
+- `LWatch`, `LBuilder` and `LStatusBuilder` no longer rebuild when an
+  `LxComputed` runs again and its result stays equal.
+- Default error widgets show a generic message instead of the exception text.
+- Submitting a task from the body of a running task on the same engine throws
+  `StateError`. Coordinate work from a group body. Task callbacks, listeners and
+  workers can still submit follow-up work.
+- A failed `runTask(...)` or `schedule(...)` goes to the current `Zone` if nobody
+  listens to its future and there is no `onError` or `onTaskError`. Cancelled,
+  superseded and dropped work stays quiet.
+- Queued tasks run in the zone, and so the scope, that submitted them. A
+  coalesced task uses the zone of the latest submission.
+- Cancelled or superseded work that does not stop gives up its slot after
+  1 second if other work waits for one, and can then overlap it. Set
+  `taskEngine.cancellationGrace = null` to rule that out.
+- Errors that used to stay hidden now reach the current `Zone`: failed
+  asynchronous `onInit` and `LxWorker` callbacks, and observer errors when an
+  async value completes.
+- Teardown closes a dependency after the registrations that used it, and
+  circular lookups throw `StateError`.
+- Teardown reports a step that has not finished after 30 seconds and closes the
+  rest. Change the limit with `scope.drainTimeout`.
+- Directly registered reactives close when their registration is removed.
+- A failed `LevitAsyncStore` builds again on the next lookup.
+- Values derived from sensitive sources are sensitive too.
+- A computed value keeps its result while nobody observes it, and observing it
+  again doesn't run it unless its inputs changed. Make everything that it reads
+  reactive, or call `refresh()`.
+
+### Added
+
+- Add `emitWaitingOnRecompute` to `lxAsyncComputed`. The default remains
+  `false`. The `showWaiting` alias is deprecated for removal in 0.5.0.
+- Add `LevitScope.drainTimeout`, `LevitScope.defaultDrainTimeout`,
+  `LevitTaskEngine.cancellationGrace` and
+  `LevitScopeLifecycleController.replacementTimeout`.
+
+### Fixed
+
+- Run a computed value without listeners once per change, however often other
+  computed values read it.
+- Show errors from sources that fail as soon as `LWatch` subscribes, and let
+  `LWatch` recover after its builder throws.
+- Stop workers, async computed values and tasks that keep triggering their own
+  next run from growing memory or overflowing the stack.
+- Return current computed values when they are read inside a batch.
+- Preserve nested listener notifications during unrelated async batches and
+  avoid false auto-linking warnings during async initialization.
+
+Requires `levit_dart` and `levit_flutter_core` at `^0.4.0`.
+
 ## 0.3.0
 
 - Re-export `LStateBuilder` and `LevitStateMixin` for widget-local reactive

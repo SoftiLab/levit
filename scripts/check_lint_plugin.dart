@@ -60,7 +60,7 @@ void main() {
   Levit.reset();
   Owner().onClose();
   final source = 0.lx;
-  LxWorker(source, (_) {}).close();
+  LxWorker(source, (_) {}).dispose();
 }
 ''');
     final invalid = await run(['analyze', '--fatal-infos', '--format=machine']);

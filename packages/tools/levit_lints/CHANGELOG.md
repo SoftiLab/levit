@@ -1,3 +1,21 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Changed
+
+- Update `avoid_inline_reactive_in_builder` to inspect `LWatch.value` and
+  `LWatch.status` static calls and recommend `LLocalState`.
+- Update `unowned_levit_resource` and `discarded_levit_future` for `LxAsyncMap`,
+  `LScopeController`, and `dispose()`.
+- Update `avoid_redundant_outer_lwatch` and setup examples for Levit `0.5.0`.
+
+## 0.4.0
+
+Neither 0.3.1 nor 0.4.0 was published to pub.dev. Their changes ship in 0.5.0.
+
+- Update plugin setup examples for Levit 0.4.0. The lint rules are unchanged.
+
 ## 0.3.0
 
 - Add `avoid_inline_reactive_in_builder`, which flags an `LBuilder` or

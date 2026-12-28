@@ -204,20 +204,24 @@ void main() {
     });
 
     test('undo/redo handles empty history', () {
-      pc.undo(); // Should not crash
-      pc.redo(); // Should not crash
+      expect(pc.engine.nodes, isEmpty);
+      pc.undo();
+      pc.redo();
+      expect(pc.engine.nodes, isEmpty);
     });
 
     test('drag guards', () {
-      pc.endDrag(); // Should return early (not dragging)
+      pc.endDrag();
+      expect(pc.engine.nodes, isEmpty);
 
       pc.addNode('rect');
-      pc.toggleSelection('rect_whatever'); // Select something (fake id)
+      pc.toggleSelection('rect_whatever');
+      expect(pc.selectedIds, contains('rect_whatever'));
 
       pc.startDrag();
-      pc.startDrag(); // Should be idempotent / guard re-entry
-
+      pc.startDrag();
       pc.endDrag();
+      expect(pc.engine.nodes, hasLength(1));
     });
 
     test('toggleSelection single vs multi', () {
@@ -329,15 +333,15 @@ void main() {
       pc.addNode('rect');
       pc.addNode('circle');
       pc.chaos();
-      // Just verifying it runs without error and things move potentially
+      expect(pc.engine.nodes, hasLength(2));
     });
 
     test('export sets status', () async {
       pc.addNode('rect');
       pc.export();
-      expect(pc.exportStatus.value!.status, isA<LxWaiting>());
-      // Wait 2s to complete in real app, might be slow for test?
-      // We can just verify it started.
+      final status = pc.exportStatus.value!;
+      expect(status.status, isA<LxWaiting>());
+      await status.dispose();
     });
 
     test('handleServerMessage updates state (node_create)', () async {

@@ -1,372 +1,324 @@
 import 'package:levit_dart_core/levit_dart_core.dart';
 import 'package:levit_monitor/levit_monitor.dart';
-import 'package:test/test.dart';
 import 'package:levit_monitor/spi.dart';
+import 'package:test/test.dart';
 
 void main() {
-  group('LevitConsoleTransport', () {
-    late LevitConsoleTransport transport;
-    late LevitConsoleTransport silentTransport;
-
-    setUp(() {
-      transport = LevitConsoleTransport();
-      // Use minLevel.off to suppress output in tests
-      silentTransport = LevitConsoleTransport(minLevel: LevitLogLevel.off);
+  group('LevitConsoleTransport formatting, filtering, and overrides', () {
+    tearDown(() {
+      LevitMonitor.setObfuscator(null);
     });
 
-    tearDown(() async {
-      await transport.close();
-      await silentTransport.close();
-    });
+    test('formats every monitor event type with colors and emojis by default',
+        () async {
+      final lines = <String>[];
+      final transport = LevitConsoleTransport(
+        minLevel: LevitLogLevel.all,
+        output: lines.add,
+      );
 
-    test('formats LevitReactiveChangeEvent', () {
-      final reactive = 0.lx.named('counter');
+      final rx = 0.lx.named('counter');
+      final anon = 1.lx;
+      final computed = LxComputed(() => rx.value * 2).named('doubled');
       final change = LevitReactiveChange<int>(
         timestamp: DateTime.now(),
         valueType: int,
         oldValue: 0,
         newValue: 1,
       );
-      final event = LevitReactiveChangeEvent(
-        sessionId: 'test',
-        reactive: reactive,
-        change: change,
-      );
+      const ctx = LxListenerContext(type: 'Widget', id: 1);
+      final dep = LevitDependency(builder: () => 'v', isLazy: true);
 
-      // Should not throw
-      expect(() => silentTransport.send(event), returnsNormally);
-    });
-
-    test('formats LevitReactiveBatchEvent', () {
-      final rx1 = 0.lx;
-      final rx2 = 1.lx;
-      final batchChange = LevitReactiveBatch([
-        (
-          rx1,
-          LevitReactiveChange(
-            timestamp: DateTime.now(),
-            valueType: int,
-            oldValue: 0,
-            newValue: 1,
-          ),
+      final events = <LevitMonitorEvent>[
+        LevitReactiveInitEvent(sessionId: 's', reactive: rx),
+        LevitReactiveMetadataEvent(sessionId: 's', reactive: rx),
+        LevitReactiveChangeEvent(sessionId: 's', reactive: rx, change: change),
+        LevitReactiveChangeEvent(
+            sessionId: 's', reactive: anon, change: change),
+        LevitReactiveBatchEvent(
+          sessionId: 's',
+          change: LevitReactiveBatch([(rx, change)], batchId: 42),
         ),
-        (
-          rx2,
-          LevitReactiveChange(
-            timestamp: DateTime.now(),
-            valueType: int,
-            oldValue: 1,
-            newValue: 2,
-          ),
+        LevitReactiveDisposeEvent(sessionId: 's', reactive: rx),
+        LevitReactiveGraphChangeEvent(
+          sessionId: 's',
+          reactive: computed,
+          dependencies: [rx],
         ),
-      ], batchId: 123);
+        LevitReactiveListenerAddedEvent(
+          sessionId: 's',
+          reactive: rx,
+          context: ctx,
+        ),
+        LevitReactiveListenerRemovedEvent(
+          sessionId: 's',
+          reactive: rx,
+          context: ctx,
+        ),
+        LevitReactiveErrorEvent(
+          sessionId: 's',
+          reactive: rx,
+          error: StateError('boom'),
+          stack: StackTrace.empty,
+        ),
+        LevitDependencyRegisterEvent(
+          sessionId: 's',
+          scopeId: 1,
+          scopeName: 'root',
+          key: 'k',
+          info: dep,
+          source: 'put',
+        ),
+        LevitDependencyResolveEvent(
+          sessionId: 's',
+          scopeId: 1,
+          scopeName: 'root',
+          key: 'k',
+          info: dep,
+          source: 'find',
+        ),
+        LevitDependencyDeleteEvent(
+          sessionId: 's',
+          scopeId: 1,
+          scopeName: 'root',
+          key: 'k',
+          info: dep,
+          source: 'delete',
+        ),
+        LevitDependencyInstanceCreateEvent(
+          sessionId: 's',
+          scopeId: 1,
+          scopeName: 'root',
+          key: 'k',
+          info: dep,
+        ),
+        LevitDependencyInstanceReadyEvent(
+          sessionId: 's',
+          scopeId: 1,
+          scopeName: 'root',
+          key: 'k',
+          info: dep,
+          instance: 'ready',
+        ),
+        LevitScopeCreateEvent(
+          sessionId: 's',
+          scopeId: 2,
+          scopeName: 'child',
+          parentScopeId: 1,
+        ),
+        LevitScopeDisposeEvent(sessionId: 's', scopeId: 2, scopeName: 'child'),
+        LevitSnapshotEvent(sessionId: 's', state: {'a': 1}),
+        LevitCustomMonitorEvent(
+          sessionId: 's',
+          namespace: 'app',
+          name: 'sync',
+          level: LevitLogLevel.warning,
+          attributes: {'ok': true},
+          error: 'warn-err',
+        ),
+        LevitLogEvent(
+          sessionId: 's',
+          level: LevitLogLevel.error,
+          data: 'log-msg',
+          error: StateError('bad state'),
+          stackTrace: StackTrace.fromString('frame 1'),
+        ),
+      ];
 
-      final event = LevitReactiveBatchEvent(
-        sessionId: 'test',
-        change: batchChange,
-      );
+      for (final event in events) {
+        transport.send(event);
+      }
 
-      expect(() => silentTransport.send(event), returnsNormally);
-    });
+      expect(lines, hasLength(events.length));
+      final joined = lines.join('\n');
+      expect(joined, contains('INIT: counter'));
+      expect(joined, contains('METADATA: counter'));
+      expect(joined, contains('VAL: counter <int> -> 1'));
+      expect(joined, contains('VAL: [anon] <int> -> 1'));
+      expect(joined, contains('BATCH: 42 (1 changes)'));
+      expect(joined, contains('DISPOSE: counter'));
+      expect(joined, contains('GRAPH: doubled dependencies changed'));
+      expect(joined, contains('LISTENER ADD: counter'));
+      expect(joined, contains('Listener removed: counter'));
+      expect(joined, contains('ERROR: counter'));
+      expect(joined, contains('DI REGISTER: k in root#1 (put)'));
+      expect(joined, contains('DI RESOLVE: k in root#1 (find)'));
+      expect(joined, contains('DI DELETE: k from root#1 (delete)'));
+      expect(joined, contains('DI CREATE: k'));
+      expect(joined, contains('DI INIT: k'));
+      expect(joined, contains('SCOPE CREATE: child#2 (Parent: 1)'));
+      expect(joined, contains('SCOPE DISPOSE: child#2'));
+      expect(joined, contains('Snapshot sent (1 items)'));
+      expect(joined, contains('CUSTOM app:sync'));
+      expect(joined, contains('LOG: log-msg'));
+      expect(joined, contains('Error: Bad state: bad state'));
+      expect(joined, contains('Stack: \nframe 1'));
+      expect(joined, contains('\x1B[0m'));
 
-    test('formats LevitReactiveInitEvent', () {
-      final reactive = 0.lx.named('init_test');
-      final event = LevitReactiveInitEvent(
-        sessionId: 'test',
-        reactive: reactive,
-      );
-
-      expect(() => silentTransport.send(event), returnsNormally);
-    });
-
-    test('formats LevitReactiveDisposeEvent', () {
-      final reactive = 0.lx.named('dispose_test');
-      final event = LevitReactiveDisposeEvent(
-        sessionId: 'test',
-        reactive: reactive,
-      );
-
-      expect(() => silentTransport.send(event), returnsNormally);
-    });
-
-    test('formats LevitReactiveGraphChangeEvent', () {
-      final source = 0.lx.named('source');
-      final computed = (() => source.value * 2).lx.named('computed');
-      final event = LevitReactiveGraphChangeEvent(
-        sessionId: 'test',
-        reactive: computed,
-        dependencies: [source],
-      );
-
-      expect(() => silentTransport.send(event), returnsNormally);
-    });
-
-    test('formats LevitDependencyRegisterEvent', () {
-      final info = LevitDependency(
-        builder: () => 'test',
-        isLazy: true,
-        permanent: false,
-      );
-      final event = LevitDependencyRegisterEvent(
-        sessionId: 'test',
-        scopeId: 1,
-        scopeName: 'root',
-        key: 'String_test',
-        info: info,
-        source: 'test',
-      );
-
-      expect(() => silentTransport.send(event), returnsNormally);
-    });
-
-    test('formats LevitDependencyResolveEvent', () {
-      final info = LevitDependency(instance: 'test_value', permanent: false);
-      final event = LevitDependencyResolveEvent(
-        sessionId: 'test',
-        scopeId: 1,
-        scopeName: 'root',
-        key: 'String_test',
-        info: info,
-        source: 'find',
-      );
-
-      expect(() => silentTransport.send(event), returnsNormally);
-    });
-
-    test('formats LevitDependencyDeleteEvent', () {
-      final info = LevitDependency(instance: 'deleted_value', permanent: false);
-      final event = LevitDependencyDeleteEvent(
-        sessionId: 'test',
-        scopeId: 1,
-        scopeName: 'root',
-        key: 'String_deleted',
-        info: info,
-        source: 'delete',
-      );
-
-      expect(() => silentTransport.send(event), returnsNormally);
-    });
-
-    test('formats LevitDependencyInstanceCreateEvent', () {
-      final info = LevitDependency(builder: () => 'created', permanent: false);
-      final event = LevitDependencyInstanceCreateEvent(
-        sessionId: 'test',
-        scopeId: 1,
-        scopeName: 'root',
-        key: 'String_created',
-        info: info,
-      );
-
-      expect(() => silentTransport.send(event), returnsNormally);
-    });
-
-    test('formats LevitDependencyInstanceReadyEvent', () {
-      final info = LevitDependency(instance: 'initialized', permanent: false);
-      final event = LevitDependencyInstanceReadyEvent(
-        sessionId: 'test',
-        scopeId: 1,
-        scopeName: 'root',
-        key: 'String_init',
-        info: info,
-        instance: 'initialized',
-      );
-
-      expect(() => silentTransport.send(event), returnsNormally);
-    });
-
-    test('formats LevitLogEvent properly with error and stack trace', () {
-      final event = LevitLogEvent(
-        sessionId: 'test',
-        level: LevitLogLevel.error,
-        data: 'an error occurred',
-        error: StateError('bad state'),
-        stackTrace: StackTrace.fromString('stack frame 1'),
-      );
-
-      // We expect output to contain Error and Stack strings
-      LevitMonitor.setObfuscator(null);
-      final lines = <String>[];
-      final t = LevitConsoleTransport(
-        minLevel: LevitLogLevel.all,
-        formatter: (_, message) => message,
-        output: lines.add,
-      );
-      t.send(event);
-
-      final output = lines.join('\n');
-      expect(output, contains('LOG: an error occurred'));
-      expect(output, contains('Error: Bad state: bad state'));
-      expect(output, contains('Stack: \nstack frame 1'));
-    });
-
-    test('LevitLogEvent trace and debug levels are mapped correctly', () {
-      final t = LevitConsoleTransport(minLevel: LevitLogLevel.all);
-
-      final traceEvent = LevitLogEvent(
-        sessionId: '1',
-        level: LevitLogLevel.trace,
-        data: 'trace',
-      );
-      final debugEvent = LevitLogEvent(
-        sessionId: '1',
-        level: LevitLogLevel.debug,
-        data: 'debug',
-      );
-
-      expect(() => t.send(traceEvent), returnsNormally);
-      expect(() => t.send(debugEvent), returnsNormally);
+      await transport.close();
+      await rx.dispose();
+      await anon.dispose();
+      await computed.dispose();
     });
 
     test(
-      'supports plain formatting without colors or emojis and ignores sends after close',
-      () async {
-        final lines = <String>[];
-        final t = LevitConsoleTransport(
-          minLevel: LevitLogLevel.info,
-          colors: false,
-          includeEmojis: false,
-          output: lines.add,
-        );
-        final event = LevitLogEvent(
-          sessionId: 'test',
-          level: LevitLogLevel.info,
-          data: 'plain message',
-        );
-        t.send(event);
-        expect(lines.single, '[INFO] LOG: plain message');
-
-        await t.close();
-        t.send(event);
-        expect(lines.length, 1);
-      },
-    );
-
-    test('close does not throw', () async {
-      final t = LevitConsoleTransport();
-      await expectLater(t.close(), completes);
-    });
-
-    test('obfuscates sensitive values in logged messages', () async {
-      LevitMonitor.setObfuscator(null);
+        'supports plain formatting, custom formatter, close no-op, and level overrides',
+        () async {
       final lines = <String>[];
-      final t = LevitConsoleTransport(
-        minLevel: LevitLogLevel.all,
-        formatter: (_, message) => message,
+      final overrides = LevitLogLevelConfig(
+        stateChange: LevitLogLevel.info,
+        batch: LevitLogLevel.warning,
+        reactiveInit: LevitLogLevel.info,
+        reactiveDispose: LevitLogLevel.info,
+        graphChange: LevitLogLevel.info,
+        diRegister: LevitLogLevel.warning,
+        diResolve: LevitLogLevel.info,
+        diDelete: LevitLogLevel.warning,
+        diCreate: LevitLogLevel.info,
+        diInit: LevitLogLevel.info,
+        listenerAdd: LevitLogLevel.info,
+        listenerRemove: LevitLogLevel.info,
+        reactiveError: LevitLogLevel.fatal,
+      );
+
+      final transport = LevitConsoleTransport(
+        minLevel: LevitLogLevel.info,
+        levelOverrides: overrides,
+        colors: false,
+        includeEmojis: false,
         output: lines.add,
       );
 
-      final reactive = 'sensitive-value'.lxVar(
-        name: 'password',
-        isSensitive: true,
+      final rx = 0.lx.named('counter');
+      final change = LevitReactiveChange<int>(
+        timestamp: DateTime.now(),
+        valueType: int,
+        oldValue: 0,
+        newValue: 2,
+      );
+      final dep = LevitDependency(instance: 'x');
+
+      // Filtered below minLevel
+      transport.send(
+        LevitLogEvent(sessionId: 's', level: LevitLogLevel.debug, data: 'skip'),
+      );
+      expect(lines, isEmpty);
+
+      // Promoted via levelOverrides
+      transport.send(LevitReactiveChangeEvent(
+          sessionId: 's', reactive: rx, change: change));
+      transport.send(LevitReactiveBatchEvent(
+          sessionId: 's', change: LevitReactiveBatch([])));
+      transport.send(LevitReactiveInitEvent(sessionId: 's', reactive: rx));
+      transport.send(LevitReactiveDisposeEvent(sessionId: 's', reactive: rx));
+      transport.send(LevitReactiveGraphChangeEvent(
+          sessionId: 's', reactive: rx, dependencies: []));
+      transport.send(LevitDependencyRegisterEvent(
+          sessionId: 's',
+          scopeId: 1,
+          scopeName: 'r',
+          key: 'k',
+          info: dep,
+          source: 'put'));
+      transport.send(LevitDependencyResolveEvent(
+          sessionId: 's',
+          scopeId: 1,
+          scopeName: 'r',
+          key: 'k',
+          info: dep,
+          source: 'find'));
+      transport.send(LevitDependencyDeleteEvent(
+          sessionId: 's',
+          scopeId: 1,
+          scopeName: 'r',
+          key: 'k',
+          info: dep,
+          source: 'del'));
+      transport.send(LevitDependencyInstanceCreateEvent(
+          sessionId: 's', scopeId: 1, scopeName: 'r', key: 'k', info: dep));
+      transport.send(LevitDependencyInstanceReadyEvent(
+          sessionId: 's',
+          scopeId: 1,
+          scopeName: 'r',
+          key: 'k',
+          info: dep,
+          instance: 'x'));
+      transport.send(LevitReactiveListenerAddedEvent(
+          sessionId: 's', reactive: rx, context: null));
+      transport.send(LevitReactiveListenerRemovedEvent(
+          sessionId: 's', reactive: rx, context: null));
+      transport.send(LevitReactiveErrorEvent(
+          sessionId: 's', reactive: rx, error: 'e', stack: null));
+
+      expect(lines, hasLength(13));
+      expect(lines.first, startsWith('[INFO] VAL: counter'));
+      expect(lines.last, startsWith('[FATAL] ERROR: counter'));
+      expect(lines.every((l) => !l.contains('\x1B[')), isTrue);
+
+      await transport.close();
+      transport.send(
+        LevitLogEvent(
+            sessionId: 's', level: LevitLogLevel.error, data: 'after-close'),
+      );
+      expect(lines, hasLength(13));
+      await rx.dispose();
+    });
+
+    test('obfuscates sensitive values and listener contexts', () async {
+      final lines = <String>[];
+      final transport = LevitConsoleTransport(
+        minLevel: LevitLogLevel.all,
+        formatter: (level, message) => '${level.name}:$message',
+        output: lines.add,
       );
 
-      t.send(LevitReactiveInitEvent(sessionId: 'test', reactive: reactive));
-      t.send(
+      final secret = 'top-secret'.lxVar(name: 'password', isSensitive: true);
+      const ctx = LxListenerContext(type: 'SecretWidget', id: 9);
+
+      transport.send(LevitReactiveInitEvent(sessionId: 's', reactive: secret));
+      transport.send(
         LevitReactiveChangeEvent(
-          sessionId: 'test',
-          reactive: reactive,
+          sessionId: 's',
+          reactive: secret,
           change: LevitReactiveChange<String>(
             timestamp: DateTime.now(),
             valueType: String,
-            oldValue: 'sensitive-value',
-            newValue: 'new-sensitive-value',
+            oldValue: 'top-secret',
+            newValue: 'rotated-secret',
           ),
+        ),
+      );
+      transport.send(
+        LevitReactiveListenerAddedEvent(
+          sessionId: 's',
+          reactive: secret,
+          context: ctx,
+        ),
+      );
+      transport.send(
+        LevitReactiveListenerRemovedEvent(
+          sessionId: 's',
+          reactive: secret,
+          context: ctx,
         ),
       );
 
       final output = lines.join('\n');
       expect(output, contains('***'));
-      expect(output, isNot(contains('new-sensitive-value')));
+      expect(output, isNot(contains('top-secret')));
+      expect(output, isNot(contains('rotated-secret')));
+      expect(output, isNot(contains('SecretWidget')));
 
-      await t.close();
-    });
-  });
-
-  group('LevitLogLevelConfig', () {
-    test('default config allows null overrides', () {
-      const config = LevitLogLevelConfig();
-      expect(config.stateChange, isNull);
-      expect(config.diRegister, isNull);
-    });
-
-    test('all config parameters can be set', () {
-      // Using non-const to trigger runtime constructor execution for coverage (line 81)
-      // ignore: prefer_const_constructors
-      final config = LevitLogLevelConfig(
-        stateChange: LevitLogLevel.trace,
-        batch: LevitLogLevel.debug,
-        reactiveInit: LevitLogLevel.debug,
-        reactiveDispose: LevitLogLevel.debug,
-        graphChange: LevitLogLevel.debug,
-        diRegister: LevitLogLevel.info,
-        diResolve: LevitLogLevel.debug,
-        diDelete: LevitLogLevel.info,
-        diCreate: LevitLogLevel.debug,
-        diInit: LevitLogLevel.debug,
-      );
-
-      expect(config.stateChange, LevitLogLevel.trace);
-      expect(config.batch, LevitLogLevel.debug);
-      expect(config.reactiveInit, LevitLogLevel.debug);
-      expect(config.reactiveDispose, LevitLogLevel.debug);
-      expect(config.graphChange, LevitLogLevel.debug);
-      expect(config.diRegister, LevitLogLevel.info);
-      expect(config.diResolve, LevitLogLevel.debug);
-      expect(config.diDelete, LevitLogLevel.info);
-      expect(config.diCreate, LevitLogLevel.debug);
-      expect(config.diInit, LevitLogLevel.debug);
-    });
-
-    test('custom overrides are applied', () async {
-      final transport = LevitConsoleTransport(
-        minLevel: LevitLogLevel.off,
-        levelOverrides: const LevitLogLevelConfig(
-          stateChange: LevitLogLevel.debug,
-          diResolve: LevitLogLevel.off,
-        ),
-      );
-
-      final reactive = 0.lx.named('test');
-      final event = LevitReactiveChangeEvent(
-        sessionId: 'test',
-        reactive: reactive,
-        change: LevitReactiveChange<int>(
-          timestamp: DateTime.now(),
-          valueType: int,
-          oldValue: 0,
-          newValue: 1,
-        ),
-      );
-
-      expect(() => transport.send(event), returnsNormally);
       await transport.close();
+      await secret.dispose();
     });
 
     test(
-      'reactiveDispose overrides determine the console disposal message',
-      () async {
-        final transport = LevitConsoleTransport(
-          minLevel: LevitLogLevel.off,
-          levelOverrides: const LevitLogLevelConfig(
-            reactiveDispose: LevitLogLevel.info,
-          ),
-        );
-
-        final reactive = 0.lx.named('dispose_test');
-        final event = LevitReactiveDisposeEvent(
-          sessionId: 'test',
-          reactive: reactive,
-        );
-
-        // This triggers the reactiveDispose branch in _levelFor
-        expect(() => transport.send(event), returnsNormally);
-        await transport.close();
-      },
-    );
-  });
-
-  group('LevitLogLevel enum', () {
-    test('all levels define monotonic severity values', () {
+        'LevitLogLevel enum defines monotonic severity values and default config is null',
+        () {
+      const config = LevitLogLevelConfig();
+      expect(config.stateChange, isNull);
+      expect(config.diRegister, isNull);
       expect(LevitLogLevel.all.value, lessThan(LevitLogLevel.trace.value));
       expect(LevitLogLevel.trace.value, lessThan(LevitLogLevel.debug.value));
       expect(LevitLogLevel.debug.value, lessThan(LevitLogLevel.info.value));

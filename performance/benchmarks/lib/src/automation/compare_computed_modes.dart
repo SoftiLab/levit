@@ -70,7 +70,9 @@ Future<void> compareComputedModes() async {
     report['workloadConfig'] = {
       'diamondUpdates': BenchmarkConfig.complexGraphIterations,
       'fanOutDependents': BenchmarkConfig.fanOutDependents,
+      'fanOutUpdates': BenchmarkConfig.fanOutUpdates,
       'fanInInputs': BenchmarkConfig.fanInInputs,
+      'fanInUpdates': BenchmarkConfig.fanInUpdates,
       'asyncUpdates': BenchmarkConfig.asyncComputedIterations,
       'batchUpdates': BenchmarkConfig.batchIterations,
       'chainDepth': BenchmarkConfig.computedChainIterations,

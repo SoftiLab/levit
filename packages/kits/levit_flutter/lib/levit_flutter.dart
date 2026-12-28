@@ -15,7 +15,7 @@
 ///   their Flutter app lifecycle integration.
 /// * `package:levit_flutter/tasks.dart`: Standalone `LevitTaskEngine`,
 ///   `LevitTaskGroup`, caching, middleware, tracking, and `LevitTaskResult`.
-/// * `package:levit_flutter/levit_testing.dart`: Isolated `LevitTestScope` and
+/// * `package:levit_flutter/testing.dart`: Isolated `LevitTestScope` and
 ///   typed overrides for widget and unit tests.
 ///
 /// ```dart

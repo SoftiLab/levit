@@ -51,7 +51,7 @@ void main() {
           await tester.pumpWidget(const SizedBox.shrink());
           for (final input in inputs) {
             expect(input.hasListener, isFalse);
-            await input.close();
+            await input.dispose();
           }
         },
       );

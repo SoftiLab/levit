@@ -74,7 +74,7 @@ class NodeModel {
 
   /// Closes all per-node state when the document releases this node.
   Future<void> close() async {
-    await Future.wait([position.close(), size.close(), color.close()]);
+    await Future.wait([position.dispose(), size.dispose(), color.dispose()]);
   }
 
   /// Serializes to JSON.

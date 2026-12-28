@@ -411,7 +411,7 @@ class LevitCountdown implements LevitDisposable {
     _closing = completion.future;
     _halt();
     _onDispose?.call();
-    completion.complete(Future<void>.sync(remaining.close));
+    completion.complete(Future<void>.sync(remaining.dispose));
     return _closing!;
   }
 }

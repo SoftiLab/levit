@@ -12,8 +12,8 @@ import '../../levit_monitor.dart';
 /// [send] after [close] starts throws a [StateError].
 ///
 /// For security, avoid placing logs in shared world-writable directories;
-/// symlink target paths are rejected on construction, and [maxBytes] can cap
-/// total written volume.
+/// symlink target paths are rejected on construction, and [maxBytes] caps the
+/// file at 50 MiB unless you choose another limit.
 ///
 /// ```dart
 /// import 'package:levit_monitor/levit_monitor_io.dart';
@@ -27,7 +27,10 @@ import '../../levit_monitor.dart';
 class LevitFileTransport extends LevitTransport {
   final File _file;
 
-  /// Optional maximum cumulative file size in UTF-8 bytes.
+  /// Default for [maxBytes]: 50 MiB.
+  static const int defaultMaxBytes = 50 * 1024 * 1024;
+
+  /// Maximum cumulative file size in UTF-8 bytes, or `null` for no limit.
   ///
   /// Initialized from the existing file length when the transport opens.
   /// Events whose serialized line would exceed this cap are dropped and
@@ -43,14 +46,15 @@ class LevitFileTransport extends LevitTransport {
 
   /// Creates a [LevitFileTransport] opening [filePath] in [FileMode.append].
   ///
-  /// Throws a [RangeError] if [maxBytes] is provided and `< 1`, or a
+  /// Throws a [RangeError] if [maxBytes] is `< 1`, or a
   /// [FileSystemException] if [filePath] is a symbolic link at construction
-  /// time. When [maxBytes] is provided, the cumulative file size (existing
+  /// time. [maxBytes] defaults to [defaultMaxBytes]; pass `null` only when
+  /// something else limits or rotates the file. The cumulative file size (existing
   /// bytes on disk plus newly appended UTF-8 bytes) is capped at [maxBytes];
   /// events that would exceed the remaining budget are dropped and counted in
   /// [droppedEvents] while smaller subsequent events that fit are still
   /// appended.
-  LevitFileTransport(String filePath, {this.maxBytes})
+  LevitFileTransport(String filePath, {this.maxBytes = defaultMaxBytes})
       : _file = File(filePath) {
     if (maxBytes != null && maxBytes! < 1) {
       throw RangeError.value(maxBytes!, 'maxBytes', 'Must be at least 1.');

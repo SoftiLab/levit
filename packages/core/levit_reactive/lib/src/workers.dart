@@ -78,7 +78,7 @@ class LxWorkerStat {
 /// final count = 0.lx;
 ///
 /// final worker = LxWorker(count, (value) => log('Changed: $value'));
-/// // Remember to own(worker) in a controller or await worker.close().
+/// // Remember to own(worker) in a controller or await worker.dispose().
 /// ```
 ///
 /// {@category Reactive State}
@@ -101,9 +101,9 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   late T _trailingValue;
 
   /// Whether execution statistics ([LxWorkerStat]) are collected for this
-  /// worker (inherits `Levit.enableWatchMonitoring` /
-  /// [Lx.enableWatchMonitoring] when not overridden).
-  bool get isMonitoringEnabled => _enableMonitoring ?? Lx.enableWatchMonitoring;
+  /// worker (inherits `Levit.enableWorkerStats` /
+  /// [Lx.enableWorkerStats] when not overridden).
+  bool get isMonitoringEnabled => _enableMonitoring ?? Lx.enableWorkerStats;
 
   /// {@template levit_reactive.worker_params}
   /// Does not fire for the initial value of [source]; runs on subsequent
@@ -114,18 +114,21 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   ///   asynchronous `stream.listen`.
   /// * [onProcessingError]: Handles errors thrown by the callback (excluding
   ///   [LxCancelledException], which is suppressed). When `null`, synchronous
-  ///   callback errors rethrow to the notifier; asynchronous callback rejections
-  ///   are recorded into [LxWorkerStat.error] when [isMonitoringEnabled] is
-  ///   `true`, or routed to [Zone.handleUncaughtError] on [Zone.current] when
-  ///   monitoring is disabled.
-  /// * [enableMonitoring]: Overrides global worker monitoring
-  ///   ([Lx.enableWatchMonitoring]) for this worker.
+  ///   callback errors rethrow to the notifier and asynchronous callback
+  ///   rejections are routed to [Zone.handleUncaughtError] on [Zone.current].
+  ///   Either way the error is also recorded into [LxWorkerStat.error] when
+  ///   [isMonitoringEnabled] is `true`; collecting statistics never hides it.
+  ///   An error thrown by this handler, or by a listener of the statistics,
+  ///   takes the same route and does not stop the worker. After an asynchronous
+  ///   callback, once [dispose] has started, it joins the [LxCleanupException].
+  /// * [enableMonitoring]: Overrides global worker statistics
+  ///   ([Lx.enableWorkerStats]) for this worker.
   /// * [name]: Optional diagnostic label.
   /// * [concurrency]: Controls overlapping async executions (defaults to
   ///   [LxAsyncConcurrency.latest]).
   ///
-  /// The caller owns the worker and must `own(...)` or call [close] (calling
-  /// [close] or [drain] from inside the worker's own callback throws
+  /// The caller owns the worker and must `own(...)` or call [dispose] (calling
+  /// [dispose] or [drain] from inside the worker's own callback throws
   /// [StateError]; cleanup failures aggregate into [LxCleanupException]).
   /// {@endtemplate}
   ///
@@ -194,100 +197,130 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
       return;
     }
 
+    // As with any other update, the writer receives the first error and the
+    // rest of the update still runs.
+    AsyncError? firstError;
+    void collect(Object error, StackTrace stack) {
+      if (firstError == null) {
+        firstError = AsyncError(error, stack);
+      } else {
+        _reportFurtherListenerError(error, stack);
+      }
+    }
+
     var currentValue = value;
     while (!_workCancelled && !isDisposed) {
       final context = _newExecution(
         cancelPrevious: concurrency == LxAsyncConcurrency.latest,
       );
       _executionRunning = true;
-      final monitoring = isMonitoringEnabled;
-      final clock = monitoring ? (Stopwatch()..start()) : null;
-      var syncCompleted = false;
+      final clock = isMonitoringEnabled ? (Stopwatch()..start()) : null;
 
-      void recordFinish({Object? error, bool asynchronous = false}) {
-        context._complete();
-        _executionContexts?.remove(context);
-        if (monitoring &&
-            !isDisposed &&
-            !_workCancelled &&
-            !context.isCancelled) {
-          final duration = clock!.elapsed;
-          _setValueInternal(
-            LxWorkerStat(
-              runCount: _value.runCount + 1,
-              lastDuration: duration,
-              totalDuration: _value.totalDuration + duration,
-              lastRun: DateTime.now(),
-              error: error,
-              isAsync: asynchronous,
-              isProcessing: _executionContexts?.isNotEmpty ?? false,
-            ),
-          );
-        }
-        _executionRunning = false;
+      FutureOr<void> result;
+      AsyncError? failure;
+      try {
+        result = context._run(() => _callback(currentValue, context));
+      } catch (error, stack) {
+        failure = AsyncError(error, stack);
       }
 
-      try {
-        final result = context._run(() => _callback(currentValue, context));
-        if (result is Future) {
-          _trackWork(
-            result.then<void>(
-              (_) {
-                recordFinish(asynchronous: true);
-                if (_trailingExecutionRequested &&
-                    !_workCancelled &&
-                    !isDisposed) {
-                  _trailingExecutionRequested = false;
-                  _requestExecution(_trailingValue);
-                }
-              },
-              onError: (Object error, StackTrace stack) {
-                recordFinish(error: error, asynchronous: true);
-                if (error is! LxCancelledException) {
-                  if (_onProcessingError != null) {
-                    _onProcessingError(error, stack);
-                  } else if (!monitoring) {
-                    Zone.current.handleUncaughtError(error, stack);
-                  }
-                }
-                if (_trailingExecutionRequested &&
-                    !_workCancelled &&
-                    !isDisposed) {
-                  _trailingExecutionRequested = false;
-                  _requestExecution(_trailingValue);
-                }
-              },
-            ),
+      if (result is Future<void>) {
+        void finish([AsyncError? failure]) {
+          _finishExecution(
             context,
+            clock,
+            failure: failure,
+            asynchronous: true,
+            onUnhandled: _reportObserverError,
           );
-          if (monitoring && !isDisposed && !_workCancelled) {
+          if (_takeTrailingRequest()) _requestExecution(_trailingValue);
+        }
+
+        _trackExecution(
+          result.then<void>(
+            (_) => finish(),
+            onError: (Object error, StackTrace stack) =>
+                finish(AsyncError(error, stack)),
+          ),
+          context,
+        );
+        if (clock != null && !isDisposed && !_workCancelled) {
+          try {
             _setValueInternal(
               _value.copyWith(isAsync: true, isProcessing: true),
             );
-          }
-          return;
-        } else {
-          recordFinish();
-          syncCompleted = true;
-        }
-      } catch (error, stack) {
-        recordFinish(error: error);
-        if (error is! LxCancelledException) {
-          if (_onProcessingError != null) {
-            _onProcessingError(error, stack);
-          } else {
-            rethrow;
+          } catch (error, stack) {
+            collect(error, stack);
           }
         }
-        syncCompleted = true;
+        break;
       }
 
-      if (syncCompleted && _trailingExecutionRequested) {
-        _trailingExecutionRequested = false;
-        currentValue = _trailingValue;
-        continue;
+      _finishExecution(context, clock, failure: failure, onUnhandled: collect);
+      if (!_takeTrailingRequest()) break;
+      currentValue = _trailingValue;
+    }
+    if (firstError case final error?) {
+      Error.throwWithStackTrace(error.error, error.stackTrace);
+    }
+  }
+
+  bool _takeTrailingRequest() {
+    final requested =
+        _trailingExecutionRequested && !_workCancelled && !isDisposed;
+    _trailingExecutionRequested = false;
+    return requested;
+  }
+
+  /// Records the end of one execution and hands [failure] to its handler.
+  ///
+  /// Errors without a handler, and those thrown by statistics listeners or by
+  /// the handler itself, go to [onUnhandled]. None of them stops the worker.
+  void _finishExecution(
+    LxExecutionContext context,
+    Stopwatch? clock, {
+    required void Function(Object error, StackTrace stack) onUnhandled,
+    AsyncError? failure,
+    bool asynchronous = false,
+  }) {
+    context._complete();
+    _executionContexts?.remove(context);
+    if (clock != null &&
+        !isDisposed &&
+        !_workCancelled &&
+        !context.isCancelled) {
+      final duration = clock.elapsed;
+      try {
+        _setValueInternal(
+          LxWorkerStat(
+            runCount: _value.runCount + 1,
+            lastDuration: duration,
+            totalDuration: _value.totalDuration + duration,
+            lastRun: DateTime.now(),
+            error: failure?.error,
+            isAsync: asynchronous,
+            isProcessing: _executionContexts?.isNotEmpty ?? false,
+          ),
+        );
+      } catch (error, stack) {
+        onUnhandled(error, stack);
       }
+    }
+    _executionRunning = false;
+
+    if (failure == null || failure.error is LxCancelledException) return;
+    final handler = _onProcessingError;
+    if (handler == null) {
+      // A failed callback is reported even while the worker closes.
+      asynchronous
+          ? Zone.current.handleUncaughtError(failure.error, failure.stackTrace)
+          : onUnhandled(failure.error, failure.stackTrace);
       return;
+    }
+    try {
+      handler(failure.error, failure.stackTrace);
+    } catch (error, stack) {
+      onUnhandled(error, stack);
     }
   }
 
@@ -307,7 +340,7 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   /// including repeated notifications from [LxReactive.refresh].
   ///
   /// Does not fire for the initial value. The caller owns the returned
-  /// [LxWorker] and must `own(...)` or call [close].
+  /// [LxWorker] and must `own(...)` or call [dispose].
   static LxWorker<T> watchValue<T>(
     LxReadable<T> source,
     T targetValue,
@@ -322,7 +355,7 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   /// Triggers [callback] only when [source] transitions from `false` to `true`.
   ///
   /// Does not fire for the initial value. The caller owns the returned
-  /// [LxWorker] and must `own(...)` or call [close].
+  /// [LxWorker] and must `own(...)` or call [dispose].
   static LxWorker<bool> onRising(
     LxReadable<bool> source,
     FutureOr<void> Function() callback, {
@@ -339,7 +372,7 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   /// Triggers [callback] only when [source] transitions from `true` to `false`.
   ///
   /// Does not fire for the initial value. The caller owns the returned
-  /// [LxWorker] and must `own(...)` or call [close].
+  /// [LxWorker] and must `own(...)` or call [dispose].
   static LxWorker<bool> onFalling(
     LxReadable<bool> source,
     FutureOr<void> Function() callback, {
@@ -357,7 +390,7 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   ///
   /// Useful when values may be re-notified without changing (for example via
   /// [LxReactive.refresh]). Does not fire for the initial value. The caller
-  /// owns the returned [LxWorker] and must `own(...)` or call [close].
+  /// owns the returned [LxWorker] and must `own(...)` or call [dispose].
   static LxWorker<T> onChangeDistinct<T>(
     LxReadable<T> source,
     FutureOr<void> Function(T value) callback, {
@@ -376,7 +409,7 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   /// Does not fire for the initial value. Unlike [LxWorker.new],
   /// [onProcessingError] defaults to [Zone.handleUncaughtError] on
   /// [Zone.current] when omitted. The caller owns the returned [LxWorker] and
-  /// must `own(...)` or call [close].
+  /// must `own(...)` or call [dispose].
   static LxWorker<T> debounce<T>(
     LxReadable<T> source,
     Duration duration,
@@ -407,7 +440,7 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   /// Does not fire for the initial value. Unlike [LxWorker.new],
   /// [onProcessingError] defaults to [Zone.handleUncaughtError] on
   /// [Zone.current] when omitted. The caller owns the returned [LxWorker] and
-  /// must `own(...)` or call [close].
+  /// must `own(...)` or call [dispose].
   static LxWorker<T> throttle<T>(
     LxReadable<T> source,
     Duration duration,
@@ -431,7 +464,7 @@ class LxWorker<T> extends LxBase<LxWorkerStat>
   /// Triggers callbacks based on status changes of an async [source].
   ///
   /// Does not fire for the initial status. The caller owns the returned
-  /// [LxWorker] and must `own(...)` or call [close].
+  /// [LxWorker] and must `own(...)` or call [dispose].
   static LxWorker<LxStatus<T>> watchStatus<T>(
     LxReadable<LxStatus<T>> source, {
     FutureOr<void> Function()? onIdle,

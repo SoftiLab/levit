@@ -83,7 +83,7 @@ void main() {
         expect(sensitiveLog['data'], '***');
         expect(sensitiveLog['error'], '***');
 
-        await secret.close();
+        await secret.dispose();
       },
     );
 
@@ -112,14 +112,14 @@ void main() {
         ).toJson();
         expect(listenerJson['context'], '***');
 
-        secret.close();
+        secret.dispose();
       },
     );
 
     test(
-      'fluent sensitive() scrubs queued init event and snapshot history',
+      'constructor isSensitive scrubs init event and snapshot history',
       () async {
-        final token = LxVar<String>('fluent-secret').sensitive();
+        final token = LxVar<String>('fluent-secret', isSensitive: true);
         await LevitMonitor.flush();
 
         final transportSerialized =
@@ -130,7 +130,7 @@ void main() {
             LevitMonitor.history.map((e) => e.data.toString()).join('\n');
         expect(historySerialized, isNot(contains('fluent-secret')));
 
-        final nullable = LxVar<String?>(null).sensitive();
+        final nullable = LxVar<String?>(null, isSensitive: true);
         await LevitMonitor.flush();
         final snapshotVars = LevitMonitor.snapshot!['variables'] as List;
         final nullableVar = snapshotVars.cast<Map>().firstWhere(
@@ -138,8 +138,8 @@ void main() {
             );
         expect(nullableVar['value'], isNull);
 
-        await token.close();
-        await nullable.close();
+        await token.dispose();
+        await nullable.dispose();
       },
     );
 

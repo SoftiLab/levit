@@ -56,6 +56,13 @@ class LevitWebSocketTransport extends LevitTransport {
 
   /// Whether cleartext `ws://` connections to non-loopback hosts are permitted.
   final bool allowInsecureRemote;
+
+  /// Base delay for WebSocket reconnect exponential backoff (`1x` to `32x`).
+  ///
+  /// Exposed through `package:levit_monitor/spi.dart` for deterministic testing
+  /// without waiting real seconds. Defaults to `1s`.
+  static Duration _reconnectBaseDelay = const Duration(seconds: 1);
+
   final _onConnectController = StreamController<void>.broadcast();
   final ListQueue<_SocketDelivery> _queue = ListQueue();
   _SocketDelivery? _inFlight;
@@ -152,7 +159,12 @@ class LevitWebSocketTransport extends LevitTransport {
 
   /// Connects to [serverUrl] using the platform WebSocket implementation (or
   /// [connectionBuilder] when supplied) with automatic exponential backoff
-  /// (`1s` to `32s` cap).
+  /// (`1s` to `32s` cap). The delay starts over once the relay acknowledges an
+  /// event.
+  ///
+  /// [onError] receives connection failures, including a relay that rejects a
+  /// message as too large. The complete state is sent as one message on every
+  /// connection, so raise the limit of the relay in that case.
   ///
   /// **Authentication & query parameters:**
   /// - On `dart:io` platforms (without a custom [connectionBuilder]), [token]
@@ -270,7 +282,8 @@ class LevitWebSocketTransport extends LevitTransport {
       (_) {
         if (!identical(_connection, connection) || _closing) return;
         _ready = true;
-        _retryAttempts = 0;
+        // A relay can accept the socket and still reject every message.
+        if (!requireAcknowledgement) _retryAttempts = 0;
         _onConnectController.add(null);
         _onReady?.call(this);
         _pump();
@@ -284,6 +297,7 @@ class LevitWebSocketTransport extends LevitTransport {
   }
 
   void _acknowledge() {
+    _retryAttempts = 0;
     _ackTimer?.cancel();
     _ackTimer = null;
     _inFlight?.complete.complete();
@@ -337,9 +351,9 @@ class LevitWebSocketTransport extends LevitTransport {
     if (_closing || _url == null || (_reconnectTimer?.isActive ?? false)) {
       return;
     }
-    final seconds = (1 << _retryAttempts.clamp(0, 5)).clamp(1, 32);
+    final factor = (1 << _retryAttempts.clamp(0, 5)).clamp(1, 32);
     _retryAttempts++;
-    _reconnectTimer = Timer(Duration(seconds: seconds), _connect);
+    _reconnectTimer = Timer(_reconnectBaseDelay * factor, _connect);
   }
 
   @override
@@ -479,4 +493,23 @@ final class _SocketDelivery {
   int count = 1;
   int ack;
   _SocketDelivery(this.event) : ack = event.seq;
+}
+
+/// Internal SPI configuration hooks for `levit_monitor` transports.
+///
+/// This API is internal and unstable; use only from transport tooling or tests.
+///
+/// {@category SPI}
+abstract final class LevitMonitorTransportSpi {
+  /// Base reconnect backoff delay used by [LevitWebSocketTransport].
+  ///
+  /// Defaults to `1s`. Restoring the default after changing it avoids
+  /// affecting unrelated transports in the same isolate.
+  static Duration get webSocketReconnectBaseDelay =>
+      LevitWebSocketTransport._reconnectBaseDelay;
+
+  /// Sets the base reconnect backoff delay used by [LevitWebSocketTransport].
+  static set webSocketReconnectBaseDelay(Duration value) {
+    LevitWebSocketTransport._reconnectBaseDelay = value;
+  }
 }

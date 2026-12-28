@@ -8,13 +8,12 @@ class TestService extends LevitController with LevitTasksMixin {
   int get maxConcurrentTasks => 2;
 }
 
-class TestController extends LevitController with LevitReactiveTasksMixin {
+class TestController extends LevitController with LevitTasksMixin {
   @override
   int get maxConcurrentTasks => 2;
 }
 
-class MixedController extends LevitController
-    with LevitTasksMixin, LevitReactiveTasksMixin {
+class MixedController extends LevitController with LevitTasksMixin {
   @override
   int get maxConcurrentTasks => 2;
 }
@@ -22,7 +21,7 @@ class MixedController extends LevitController
 // Helpers for default values
 class DefaultService extends LevitController with LevitTasksMixin {}
 
-class DefaultController extends LevitController with LevitReactiveTasksMixin {}
+class DefaultController extends LevitController with LevitTasksMixin {}
 
 void main() {
   group('LevitTasksMixin', () {
@@ -274,7 +273,7 @@ void main() {
     });
   });
 
-  group('LevitReactiveTasksMixin', () {
+  group('LevitTasksMixin', () {
     late TestController controller;
 
     setUp(() {
@@ -398,7 +397,7 @@ void main() {
     test('supports mixing both TasksMixins without name collisions', () async {
       final mixed = MixedController()..onInit();
       final r1 = await mixed.runTask((_) async => 'basic');
-      final r2 = await (mixed as LevitReactiveTasksMixin).runTask(
+      final r2 = await (mixed as LevitTasksMixin).runTask(
         (_) async => 'reactive',
         id: 'r1',
       );

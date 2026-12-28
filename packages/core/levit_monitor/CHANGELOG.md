@@ -1,3 +1,38 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Changed
+
+- Align with `Lx.enableWorkerStats`, `alias` scope registration source, and
+  `dispose()` reactive cleanup across `levit_reactive`, `levit_scope`, and
+  `levit_dart_core`.
+
+Requires `levit_reactive`, `levit_scope` and `levit_dart_core` at `^0.5.0`.
+
+## 0.4.0
+
+Neither 0.3.1 nor 0.4.0 was published to pub.dev. Their changes ship in 0.5.0.
+
+### Breaking
+
+- Attaching the monitor no longer keeps listener errors from the code that wrote
+  the value. Your own `onReactiveError` middleware still handles them.
+- `LevitFileTransport` stops at 50 MiB by default. Set `maxBytes` to change the
+  limit, or pass `null` if something else rotates the file.
+- `LevitLogEvent.toJson()` expands objects that have a `toJson()` method and
+  redacts sensitive reactives in the result. It used to return the object.
+
+### Fixed
+
+- Drop and count an event when the filter throws, and report the error from the
+  next `flush` or `detach`, instead of breaking the application write.
+- Record a write only if it was applied.
+- Report a message that the relay finds too large to `onError`, and keep slowing
+  down retries until the relay acknowledges an event.
+
+Requires `levit_reactive`, `levit_scope` and `levit_dart_core` at `^0.4.0`.
+
 ## 0.3.0
 
 - Reuse JSON across transports, streamline scalar encoding and write each

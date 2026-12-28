@@ -1,13 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:get/get.dart';
 import 'package:levit_flutter/levit_flutter.dart';
-import 'package:rxdart/rxdart.dart' as rxdart;
 
 import '../../harness/benchmark_config.dart';
 import '../../harness/benchmark.dart';
+import '../../harness/benchmark_observer.dart';
+import '../counter_state.dart';
 
 /// Benchmark for async computed values.
 /// Tests frameworks' ability to handle async dependency tracking.
@@ -29,10 +31,6 @@ class AsyncComputedBenchmark extends Benchmark {
   @override
   String get comparisonNote =>
       'Measures sequential async recomputation using each framework\'s closest async primitive.';
-
-  @override
-  String implementationLabel(Framework framework) =>
-      framework == Framework.bloc ? 'RxDart' : framework.label;
 
   @override
   BenchmarkImplementation createImplementation(Framework framework) {
@@ -97,8 +95,8 @@ class LevitAsyncComputedBenchmark extends BenchmarkImplementation {
   @override
   Future<void> teardown() async {
     asyncComputed.removeListener(listener);
-    await asyncComputed.close();
-    await source.close();
+    await asyncComputed.dispose();
+    await source.dispose();
   }
 }
 
@@ -199,7 +197,7 @@ class GetXAsyncComputedBenchmark extends BenchmarkImplementation {
 // --- Riverpod ---
 class RiverpodAsyncComputedBenchmark extends BenchmarkImplementation {
   late ProviderContainer container;
-  final sourceProvider = StateProvider<int>((ref) => 0);
+  final sourceProvider = counterProvider();
   late FutureProvider<String> asyncProvider;
   int expectedSource = 0;
 
@@ -219,7 +217,7 @@ class RiverpodAsyncComputedBenchmark extends BenchmarkImplementation {
   Future<void> run() async {
     final notifier = container.read(sourceProvider.notifier);
     for (int i = 0; i < BenchmarkConfig.asyncComputedIterations; i++) {
-      notifier.state++;
+      notifier.increment();
       expectedSource++;
       final value = await container.read(asyncProvider.future);
       if (value != 'Result: $expectedSource') {
@@ -246,42 +244,57 @@ class RiverpodAsyncComputedBenchmark extends BenchmarkImplementation {
   }
 }
 
-// --- BLoC (RxDart with async transformation) ---
+// --- BLoC (Cubit that reloads when its source Cubit changes) ---
+class _ResultCubit extends Cubit<String> {
+  _ResultCubit(CounterCubit source) : super('Result: ${source.state}') {
+    _subscription = source.stream.listen(_load);
+  }
+
+  late final StreamSubscription<int> _subscription;
+
+  Future<void> _load(int value) async {
+    await Future<void>.delayed(Duration.zero);
+    if (!isClosed) emit('Result: $value');
+  }
+
+  @override
+  Future<void> close() async {
+    await _subscription.cancel();
+    await super.close();
+  }
+}
+
 class BlocAsyncComputedBenchmark extends BenchmarkImplementation {
-  late rxdart.BehaviorSubject<int> source;
-  late StreamSubscription sub;
-  String latestResult = 'Result: 0';
+  late CounterCubit source;
+  late _ResultCubit result;
+  late StreamSubscription<String> sub;
+  late BenchmarkObserver<String> observed;
   int expectedSource = 0;
 
   @override
   Future<void> setup() async {
-    source = rxdart.BehaviorSubject.seeded(0);
-    sub = source.listen((val) async {
-      await Future<void>.delayed(Duration.zero);
-      latestResult = 'Result: $val';
-    });
-    latestResult = 'Result: 0';
+    source = CounterCubit();
+    result = _ResultCubit(source);
+    observed = BenchmarkObserver();
+    sub = result.stream.listen(observed.record);
     expectedSource = 0;
   }
 
   @override
   Future<void> run() async {
     for (int i = 0; i < BenchmarkConfig.asyncComputedIterations; i++) {
-      source.add(source.value + 1);
+      source.increment();
       expectedSource++;
-      await _waitForStringValue(
-        current: () => latestResult,
-        expected: 'Result: $expectedSource',
-        label: 'BLoC async',
-      );
+      await observed.waitFor('Result: $expectedSource');
     }
   }
 
   @override
   Future<void> verify() async {
-    if (latestResult != 'Result: $expectedSource') {
+    if (observed.value != 'Result: $expectedSource' ||
+        observed.count != expectedSource) {
       throw StateError(
-        'BLoC async mismatch: expected Result: $expectedSource, got $latestResult',
+        'BLoC async mismatch: expected Result: $expectedSource, got ${observed.value}',
       );
     }
   }
@@ -289,6 +302,7 @@ class BlocAsyncComputedBenchmark extends BenchmarkImplementation {
   @override
   Future<void> teardown() async {
     await sub.cancel();
+    await result.close();
     await source.close();
   }
 }

@@ -53,7 +53,7 @@ void main() {
         expect(builds, unmounted);
       }
       for (final row in rows) {
-        await Future<void>.sync(row.close);
+        await Future<void>.sync(row.dispose);
       }
       debugPrint('route rows: $measuredBuilds rebuilds, cycle us $times');
     },

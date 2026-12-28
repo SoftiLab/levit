@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 
 import '../../harness/benchmark.dart';
+import '../counter_state.dart';
 
 class LargeListBenchmark extends Benchmark {
   @override
@@ -40,6 +41,9 @@ abstract class _LargeListBase extends BenchmarkImplementation {
   int renderedVersion = 0;
   int updateVersion = 0;
   int lastUpdatedIndex = 0;
+
+  @override
+  int rebuilds = 0;
 
   @override
   Future<void> setup() async {
@@ -88,7 +92,10 @@ abstract class _LargeListBase extends BenchmarkImplementation {
     return ListView.builder(
       itemExtent: 24,
       itemCount: items.length,
-      itemBuilder: (context, index) => Text(items[index]),
+      itemBuilder: (context, index) {
+        rebuilds++;
+        return Text(items[index]);
+      },
     );
   }
 }
@@ -112,13 +119,13 @@ class LevitLargeList extends _LargeListBase {
 
   @override
   Widget build(BuildContext context) {
-    return LBuilder(version, (_) => buildList());
+    return LWatch.value(version, (_) => buildList());
   }
 
   @override
   Future<void> teardown() async {
     await super.teardown();
-    await version.close();
+    await version.dispose();
   }
 }
 
@@ -223,7 +230,7 @@ class BlocLargeList extends _LargeListBase {
   }
 }
 
-final listVersionProvider = StateProvider<int>((ref) => 0);
+final listVersionProvider = counterProvider();
 
 class RiverpodLargeList extends _LargeListBase {
   late ProviderContainer container;
@@ -236,7 +243,7 @@ class RiverpodLargeList extends _LargeListBase {
 
   @override
   void notifyUpdate() {
-    container.read(listVersionProvider.notifier).state = updateVersion;
+    container.read(listVersionProvider.notifier).update(updateVersion);
   }
 
   @override

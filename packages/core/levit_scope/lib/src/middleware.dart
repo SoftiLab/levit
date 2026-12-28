@@ -35,8 +35,8 @@ abstract class LevitScopeMiddleware {
   ///
   /// Triggers on [LevitScope.put] (`source: 'put'`), [LevitScope.lazyPut]
   /// (`'lazyPut'` / `'putFactory'`), [LevitScope.lazyPutAsync]
-  /// (`'lazyPutAsync'` / `'putFactoryAsync'`), and [LevitScope.bindExisting]
-  /// (`'bindExisting'`).
+  /// (`'lazyPutAsync'` / `'putFactoryAsync'`), and [LevitScope.alias]
+  /// (`'alias'`).
   void onDependencyRegister(
     int scopeId,
     String scopeName,
@@ -109,4 +109,149 @@ abstract class LevitScopeMiddleware {
     LevitDependency info,
   ) =>
       onInit;
+}
+
+/// Internal helper to apply observer hooks in a single place.
+///
+/// Consolidates iteration logic for better maintainability and optimization.
+class _LevitScopeMiddlewareChain {
+  static S Function() applyOnCreate<S>(
+    S Function() builder,
+    LevitScope scope,
+    String key,
+    LevitDependency info,
+  ) {
+    if (LevitScope._middlewares.isEmpty) return builder;
+    var wrapped = builder;
+    for (final observer in LevitScope._middlewareSnapshot) {
+      wrapped = observer.onDependencyCreate<S>(wrapped, scope, key, info);
+    }
+    return wrapped;
+  }
+
+  static void Function() applyOnDependencyInit<S>(
+    void Function() onInit,
+    S instance,
+    LevitScope scope,
+    String key,
+    LevitDependency info,
+  ) {
+    if (LevitScope._middlewares.isEmpty) return onInit;
+    var wrapped = onInit;
+    for (final observer in LevitScope._middlewareSnapshot) {
+      wrapped = observer.onDependencyInit<S>(
+        wrapped,
+        instance,
+        scope,
+        key,
+        info,
+      );
+    }
+    return wrapped;
+  }
+
+  static void applyOnRegister(
+    int scopeId,
+    String scopeName,
+    String key,
+    LevitDependency info,
+    String source,
+    int? parentScopeId,
+  ) {
+    if (LevitScope._middlewares.isEmpty) return;
+    for (final observer in LevitScope._middlewareSnapshot) {
+      observer.onDependencyRegister(
+        scopeId,
+        scopeName,
+        key,
+        info,
+        source: source,
+        parentScopeId: parentScopeId,
+      );
+    }
+  }
+
+  static void applyOnResolve(
+    int scopeId,
+    String scopeName,
+    String key,
+    LevitDependency info,
+    String source,
+    int? parentScopeId,
+  ) {
+    if (LevitScope._middlewares.isEmpty) return;
+    for (final observer in LevitScope._middlewareSnapshot) {
+      observer.onDependencyResolve(
+        scopeId,
+        scopeName,
+        key,
+        info,
+        source: source,
+        parentScopeId: parentScopeId,
+      );
+    }
+  }
+
+  static List<LevitDisposalFailure>? applyOnDelete(
+    int scopeId,
+    String scopeName,
+    String key,
+    LevitDependency info,
+    String source,
+    int? parentScopeId,
+  ) {
+    if (LevitScope._middlewares.isEmpty) return null;
+    List<LevitDisposalFailure>? failures;
+    for (final observer in LevitScope._middlewareSnapshot) {
+      try {
+        observer.onDependencyDelete(
+          scopeId,
+          scopeName,
+          key,
+          info,
+          source: source,
+          parentScopeId: parentScopeId,
+        );
+      } catch (error, stack) {
+        (failures ??= []).add(
+          LevitDisposalFailure(
+            resource: observer,
+            error: error,
+            stackTrace: stack,
+          ),
+        );
+      }
+    }
+    return failures;
+  }
+
+  static void applyOnScopeCreate(
+    int scopeId,
+    String scopeName,
+    int? parentScopeId,
+  ) {
+    if (LevitScope._middlewares.isEmpty) return;
+    for (final observer in LevitScope._middlewareSnapshot) {
+      observer.onScopeCreate(scopeId, scopeName, parentScopeId);
+    }
+  }
+
+  static void applyOnScopeDispose(int scopeId, String scopeName) {
+    if (LevitScope._middlewares.isEmpty) return;
+    List<LevitDisposalFailure>? failures;
+    for (final observer in LevitScope._middlewareSnapshot) {
+      try {
+        observer.onScopeDispose(scopeId, scopeName);
+      } catch (error, stack) {
+        (failures ??= []).add(
+          LevitDisposalFailure(
+            resource: observer,
+            error: error,
+            stackTrace: stack,
+          ),
+        );
+      }
+    }
+    if (failures != null) throw LevitDisposalException.aggregate(failures);
+  }
 }

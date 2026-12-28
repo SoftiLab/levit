@@ -12,156 +12,251 @@ import '../reporting/benchmark_environment.dart';
 import '../reporting/benchmark_reporter.dart';
 import '../reporting/benchmark_result.dart';
 import '../workloads/catalog.dart';
+import 'timings.dart';
 
+/// What the sheet shows where a workload row meets a framework column.
+enum CellState { excluded, planned, queued, running, measured, failed }
+
+/// How the last run ended.
+class RunOutcome {
+  const RunOutcome({
+    required this.workloads,
+    required this.completed,
+    required this.total,
+    required this.failed,
+    required this.elapsed,
+  });
+
+  final int workloads;
+
+  /// Finished rounds out of the [total] that the run planned.
+  final int completed;
+  final int total;
+
+  /// Results that failed, each on one workload and framework.
+  final int failed;
+  final Duration elapsed;
+
+  bool get stoppedEarly => completed < total;
+}
+
+/// Owns the run selection, the run itself, and what the sheet has open.
 class AppBenchmarkController extends LevitController {
   final runner = BenchmarkRunner();
-
-  // Selected Frameworks
-  late LxSet<Framework> selectedFrameworks;
-
-  // Selected Benchmarks
-  late LxSet<Benchmark> selectedBenchmarks;
-
-  // Results
-  late LxMap<String, List<BenchmarkResult>> results;
-  late LxVar<BenchmarkEnvironment?> lastEnvironment;
-
-  // State
-  late LxVar<bool> isRunning;
-  late LxVar<String> currentStatus;
-  late LxVar<double> progress; // 0.0 to 1.0
-
-  // Widget for active UI benchmarks
-  late LxVar<WidgetBuilder?> activeBenchmarkWidget;
-
   final List<Benchmark> availableBenchmarks = BenchmarkCatalog.allBenchmarks;
 
-  @override
-  void onInit() {
-    super.onInit();
+  /// Applies to the next run. A run in progress keeps the steps it began with.
+  final selectedFrameworks = LxSet<Framework>(
+    initial: Framework.values.toSet(),
+  );
+  final selectedBenchmarks = LxSet<Benchmark>(
+    initial: BenchmarkCatalog.allBenchmarks.toSet(),
+  );
 
-    selectedFrameworks = LxSet(initial: Framework.values.toSet());
-    selectedBenchmarks = LxSet(initial: availableBenchmarks.toSet());
-    results = LxMap();
-    lastEnvironment = LxVar<BenchmarkEnvironment?>(null);
-    isRunning = LxVar(false);
-    currentStatus = LxVar('Ready');
-    progress = LxVar(0.0);
-    activeBenchmarkWidget = LxVar(null);
-  }
+  final results = LxMap<String, List<BenchmarkResult>>();
+  final lastEnvironment = LxVar<BenchmarkEnvironment?>(null);
+  final lastOutcome = LxVar<RunOutcome?>(null);
+
+  final isRunning = LxVar(false);
+  final stopRequested = LxVar(false);
+  final currentStatus = LxVar('');
+
+  /// Empty when automation drives [runner] without calling [runAll].
+  final steps = LxVar<List<RunStep>>(const []);
+  final completedSteps = LxVar(0);
+
+  /// The UI workload being measured. The sheet is unmounted while this is set.
+  final activeBenchmarkWidget = LxVar<WidgetBuilder?>(null);
+
+  final expandedBenchmark = LxVar<Benchmark?>(null);
+  final uiMetric = LxVar(TimingMetric.build);
+
+  bool get hasSelection =>
+      selectedFrameworks.isNotEmpty && selectedBenchmarks.isNotEmpty;
+
+  /// Fraction of the current run that is finished, or null outside [runAll].
+  double? get progress => isRunning.value && steps.value.isNotEmpty
+      ? completedSteps.value / steps.value.length
+      : null;
 
   Future<void> mountBenchmarkWidget(WidgetBuilder builder) async {
     activeBenchmarkWidget.value = builder;
-    // Wait for the UI to rebuild and mount the active widget
-    // We add a delay to allow the frame to process
+    // Give the frame that mounts the workload time to complete.
     await Future.delayed(const Duration(milliseconds: 50));
   }
 
   Future<void> runAll() async {
     if (isRunning.value) return;
-    isRunning.value = true;
-    results.clear();
-    progress.value = 0.0;
 
     final benchmarks = availableBenchmarks
         .where(selectedBenchmarks.contains)
         .toList();
-    final sortedFrameworks = selectedFrameworks.toList()
-      ..sort((a, b) => a.index.compareTo(b.index));
+    final frameworks = Framework.values
+        .where(selectedFrameworks.contains)
+        .toList();
+    final plan = interleavedRunOrder(
+      benchmarks,
+      frameworks,
+      rounds: BenchmarkRunner.defaultRounds,
+    ).toList();
+
+    results.clear();
+    lastOutcome.value = null;
     lastEnvironment.value = BenchmarkEnvironment.capture(
       executionContext: 'app',
       benchmarkProfile: BenchmarkConfig.profileName,
       iterations: BenchmarkRunner.defaultIterations,
       warmupIterations: BenchmarkRunner.defaultWarmupIterations,
-      frameworks: sortedFrameworks,
+      rounds: BenchmarkRunner.defaultRounds,
+      frameworks: frameworks,
       benchmarks: benchmarks,
       frameworkOrderRotation: true,
     );
-    final totalSteps = sortedFrameworks.length * benchmarks.length;
-    int completedSteps = 0;
+    steps.value = plan;
+    completedSteps.value = 0;
+    stopRequested.value = false;
+    isRunning.value = true;
 
-    for (final (benchmark, frameworks) in benchmarkRunOrder(
-      benchmarks,
-      sortedFrameworks,
-    )) {
-      currentStatus.value = 'Benchmark: ${benchmark.name}';
+    final clock = Stopwatch()..start();
+    try {
+      for (final (:benchmark, :framework, :measured) in plan) {
+        if (stopRequested.value) break;
+        final earlier = _resultOf(benchmark, framework);
+        // More rounds cannot make a rejected result valid.
+        if (earlier?.success == false) {
+          completedSteps.value++;
+          continue;
+        }
+        // The framework comes first because long titles are cut on phones.
+        currentStatus.value = '${framework.label}, ${benchmark.title}';
+        if (!benchmark.isUI) activeBenchmarkWidget.value = null;
 
-      for (final fw in frameworks) {
-        currentStatus.value = 'Running ${benchmark.name} on ${fw.label}...';
-
-        // Run
         final result = await runner.runBenchmark(
           benchmark,
-          fw,
+          framework,
+          iterations:
+              BenchmarkRunner.defaultIterations ~/
+              BenchmarkRunner.defaultRounds,
           mountWidget: mountBenchmarkWidget,
         );
+        if (isClosed) return;
 
-        // Store
-        final currentResults = results[benchmark.name] ?? [];
-        results[benchmark.name] = [...currentResults, result];
-
-        completedSteps++;
-        progress.value = completedSteps / totalSteps;
+        // A failure rejects the result even in the unmeasured round.
+        if (measured || !result.success) {
+          final row = results[benchmark.name] ?? const <BenchmarkResult>[];
+          results[benchmark.name] = earlier == null
+              ? [...row, result]
+              : [
+                  for (final other in row)
+                    identical(other, earlier)
+                        ? earlier.withRound(result)
+                        : other,
+                ];
+        }
+        completedSteps.value++;
+      }
+    } finally {
+      if (!isClosed) {
+        lastOutcome.value = RunOutcome(
+          workloads: benchmarks.length,
+          completed: completedSteps.value,
+          total: plan.length,
+          failed: results.values
+              .expand((results) => results)
+              .where((result) => !result.success)
+              .length,
+          elapsed: clock.elapsed,
+        );
+        activeBenchmarkWidget.value = null;
+        steps.value = const [];
+        currentStatus.value = '';
+        isRunning.value = false;
       }
     }
-
-    // Ensure widget is cleared
-    activeBenchmarkWidget.value = null;
-    isRunning.value = false;
-    currentStatus.value = 'Done!';
-    progress.value = 1.0;
   }
 
-  Future<void> copyResults({bool json = false}) async {
-    final report = json
-        ? BenchmarkReporter.generateJsonReport(
-            results: results,
-            environment: lastEnvironment.value,
-          )
-        : BenchmarkReporter.generateMarkdownReport(
-            results: results,
-            title: 'Benchmark Results',
-            environment: lastEnvironment.value,
-          );
+  /// Ends the run after the current round, which cannot be interrupted without
+  /// skipping its verification and cleanup.
+  void stop() {
+    if (isRunning.value) stopRequested.value = true;
+  }
 
-    await Clipboard.setData(ClipboardData(text: report));
+  Future<void> copyResults({bool json = false}) => Clipboard.setData(
+    ClipboardData(
+      text: json
+          ? BenchmarkReporter.generateJsonReport(
+              results: results,
+              environment: lastEnvironment.value,
+            )
+          : BenchmarkReporter.generateMarkdownReport(
+              results: results,
+              title: 'Benchmark Results',
+              environment: lastEnvironment.value,
+            ),
+    ),
+  );
 
-    currentStatus.value = 'Copied to clipboard!';
-    await Future.delayed(const Duration(seconds: 2));
-    if (!isRunning.value) {
-      currentStatus.value = 'Ready';
+  BenchmarkResult? _resultOf(Benchmark benchmark, Framework framework) {
+    for (final result in results[benchmark.name] ?? const <BenchmarkResult>[]) {
+      if (result.framework == framework) return result;
+    }
+    return null;
+  }
+
+  /// A framework that waits for its next round shows its median so far.
+  CellState cellState(Benchmark benchmark, Framework framework) {
+    bool matches(RunStep step) =>
+        step.benchmark == benchmark && step.framework == framework;
+
+    final result = _resultOf(benchmark, framework);
+    if (result != null && !result.success) return CellState.failed;
+    final plan = steps.value;
+    if (isRunning.value &&
+        completedSteps.value < plan.length &&
+        matches(plan[completedSteps.value])) {
+      return CellState.running;
+    }
+    if (result != null) return CellState.measured;
+    if (isRunning.value) {
+      return plan.any(matches) ? CellState.queued : CellState.excluded;
+    }
+    return selectedBenchmarks.contains(benchmark) &&
+            selectedFrameworks.contains(framework)
+        ? CellState.planned
+        : CellState.excluded;
+  }
+
+  /// Whether every step this run plans for [benchmark] has a result. Ratios
+  /// would keep changing before then.
+  bool isSettled(Benchmark benchmark) {
+    if (!isRunning.value || steps.value.isEmpty) return true;
+    final last = steps.value.lastIndexWhere(
+      (step) => step.benchmark == benchmark,
+    );
+    return last < completedSteps.value;
+  }
+
+  void toggleFramework(Framework framework) {
+    if (!selectedFrameworks.remove(framework)) {
+      selectedFrameworks.add(framework);
     }
   }
 
-  void toggleFramework(Framework fw) {
-    if (selectedFrameworks.contains(fw)) {
-      selectedFrameworks.remove(fw);
+  void toggleBenchmark(Benchmark benchmark) {
+    if (!selectedBenchmarks.remove(benchmark)) {
+      selectedBenchmarks.add(benchmark);
+    }
+  }
+
+  /// Clears a fully selected group and otherwise selects all of it.
+  void toggleGroup(List<Benchmark> group) {
+    if (group.every(selectedBenchmarks.contains)) {
+      selectedBenchmarks.removeAll(group);
     } else {
-      selectedFrameworks.add(fw);
+      selectedBenchmarks.addAll(group);
     }
   }
 
-  void toggleBenchmark(Benchmark bench) {
-    if (selectedBenchmarks.contains(bench)) {
-      selectedBenchmarks.remove(bench);
-    } else {
-      selectedBenchmarks.add(bench);
-    }
-  }
-
-  void toggleAllFrameworks(bool selectAll) {
-    if (selectAll) {
-      selectedFrameworks.addAll(Framework.values.toSet());
-    } else {
-      selectedFrameworks.removeAll(Framework.values.toSet());
-    }
-  }
-
-  void toggleAllBenchmarks(bool selectAll) {
-    if (selectAll) {
-      selectedBenchmarks.addAll(availableBenchmarks.toSet());
-    } else {
-      selectedBenchmarks.removeAll(availableBenchmarks.toSet());
-    }
-  }
+  void toggleExpanded(Benchmark benchmark) => expandedBenchmark.value =
+      expandedBenchmark.value == benchmark ? null : benchmark;
 }

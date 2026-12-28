@@ -1,14 +1,14 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 import 'package:levit_example_scope_playground/session_replacement.dart';
 
 void main() {
   testWidgets(
     'rapid replacement drains old session and coalesces intermediate requests',
     (tester) async {
-      final lifecycle = LevitScopeLifecycleController();
+      final lifecycle = LScopeController();
       final events = <String>[];
       await tester.pumpWidget(
         MaterialApp(
@@ -35,7 +35,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
       await lifecycle
-          .close(); // observe cleanup errors, not just the completion signal
+          .dispose(); // observe cleanup errors, not just the completion signal
       expect(events.last, 'closed:Session 3');
     },
   );
@@ -44,9 +44,9 @@ void main() {
     'typed widget override is local and receiving scope owns its value',
     (tester) async {
       final test = LevitTestScope();
-      addTearDown(test.close);
+      addTearDown(test.dispose);
       final parent = sessionLabel.findIn(test.scope);
-      final lifecycle = LevitScopeLifecycleController();
+      final lifecycle = LScopeController();
       LxVar<String>? overridden;
       await test.run(
         () => tester.pumpWidget(
@@ -75,7 +75,7 @@ void main() {
       await tester.pump();
       expect(find.text('Changed'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
-      await lifecycle.close();
+      await lifecycle.dispose();
       expect(overridden!.isDisposed, isTrue);
       expect(parent.isDisposed, isFalse);
     },

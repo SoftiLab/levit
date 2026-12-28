@@ -8,5 +8,5 @@ Future<void> main() async {
   });
 
   count.value++;
-  await count.close();
+  await count.dispose();
 }

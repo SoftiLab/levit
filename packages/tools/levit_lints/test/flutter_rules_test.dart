@@ -57,7 +57,7 @@ extension LxExtension<T> on T {
 }
 extension LxNamingExtension<R extends LxReactive> on R {
   R named(String name) => this;
-  R sensitive() => this;
+  R ownedBy(String ownerId) => this;
 }
 ''');
     newPackage('levit_flutter_core').addFile('lib/levit_flutter_core.dart', '''
@@ -65,19 +65,8 @@ export 'package:levit_reactive/levit_reactive.dart';
 import 'package:flutter/widgets.dart';
 import 'package:levit_reactive/levit_reactive.dart';
 
-class LBuilder<T> extends Widget {
-  const LBuilder(LxReadable<T> x, Widget Function(T value) builder);
-}
-
-class LStatusBuilder<T> extends Widget {
-  const LStatusBuilder(
-    LxReadable<LxStatus<T>> source, {
-    Widget Function(T value)? onSuccess,
-  });
-}
-
-class LStateBuilder<S> extends Widget {
-  const LStateBuilder({
+class LLocalState<S> extends Widget {
+  const LLocalState({
     required S Function() create,
     required Widget Function(BuildContext context, S state) builder,
   });
@@ -85,6 +74,12 @@ class LStateBuilder<S> extends Widget {
 
 class LWatch extends Widget {
   const LWatch(Widget Function() builder);
+  static Widget value<T>(LxReadable<T> x, Widget Function(T value) builder) =>
+      const Text('');
+  static Widget status<T>(
+    LxReadable<LxStatus<T>> source, {
+    Widget Function(T value)? onSuccess,
+  }) => const Text('');
 }
 
 class LScope extends Widget {
@@ -94,6 +89,10 @@ class LScope extends Widget {
 
 class LView<T> extends Widget {
   const LView({
+    Widget Function(BuildContext context, T controller)? builder,
+    bool autoWatch = true,
+  });
+  const LView.async({
     Widget Function(BuildContext context, T controller)? builder,
     bool autoWatch = true,
   });
@@ -110,14 +109,6 @@ class LScopedView<T> extends LView<T> {
     required Widget Function(BuildContext context, T controller) builder,
     bool autoWatch = true,
   }) => LScopedView<T>(builder: builder, autoWatch: autoWatch);
-}
-
-class LAsyncView<T> extends Widget {
-  const LAsyncView({
-    Widget Function(BuildContext context, T controller)? builder,
-    bool autoWatch = true,
-  });
-  Widget buildView(BuildContext context, T controller) => const Text('');
 }
 ''');
     newPackage('levit_flutter').addFile('lib/levit_flutter.dart', '''
@@ -323,13 +314,13 @@ class InlineReactiveInBuilderTest extends AnalysisRuleTest
 import 'package:flutter/widgets.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 
-Widget extension() => LBuilder(false.lx, (v) => const Text('a'));
-Widget constructor() => LBuilder(LxVar(0), (v) => const Text('b'));
-Widget named() => LBuilder(0.lx.named('n'), (v) => const Text('c'));
-Widget method() => LBuilder(1.lxVar(), (v) => const Text('d'));
-Widget computed() => LBuilder(LxComputed(() => 2), (v) => const Text('e'));
-Widget cascade() => LBuilder(3.lx..named('x'), (v) => const Text('f'));
-Widget status() => LStatusBuilder(LxStatus<int>().lx);
+Widget extension() => LWatch.value(false.lx, (v) => const Text('a'));
+Widget constructor() => LWatch.value(LxVar(0), (v) => const Text('b'));
+Widget named() => LWatch.value(0.lx.named('n'), (v) => const Text('c'));
+Widget method() => LWatch.value(1.lxVar(), (v) => const Text('d'));
+Widget computed() => LWatch.value(LxComputed(() => 2), (v) => const Text('e'));
+Widget cascade() => LWatch.value(3.lx..named('x'), (v) => const Text('f'));
+Widget status() => LWatch.status(LxStatus<int>().lx);
 ''';
     await assertDiagnostics(source, [
       lint(source.indexOf('false.lx'), 'false.lx'.length),
@@ -342,7 +333,7 @@ Widget status() => LStatusBuilder(LxStatus<int>().lx);
     ]);
   }
 
-  Future<void> test_allowsBorrowedSourcesAndLStateBuilder() async {
+  Future<void> test_allowsBorrowedSourcesAndLLocalState() async {
     await assertNoDiagnostics('''
 import 'package:flutter/widgets.dart';
 import 'package:levit_flutter/levit_flutter.dart';
@@ -355,13 +346,14 @@ class Controller {
 final shared = 0.lx;
 
 Widget field(Controller controller) =>
-    LBuilder(controller.expanded, (v) => const Text('a'));
-Widget variable() => LBuilder(shared, (v) => const Text('b'));
-Widget local() => LStateBuilder(
+    LWatch.value(controller.expanded, (v) => const Text('a'));
+Widget variable() => LWatch.value(shared, (v) => const Text('b'));
+Widget local() => LLocalState(
       create: () => false.lx,
       builder: (context, expanded) => const Text('c'),
     );
-Widget helper(Controller c) => LBuilder(c.makeCount(), (v) => const Text('d'));
+Widget helper(Controller c) =>
+    LWatch.value(c.makeCount(), (v) => const Text('d'));
 ''');
   }
 }

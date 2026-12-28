@@ -2,7 +2,7 @@ part of '../levit_flutter_core.dart';
 
 /// Flutter runtime integration hooks for Levit.
 ///
-/// Widget entry points such as [LScope], [LAsyncScope], [LView], [LAsyncView],
+/// Widget entry points such as [LScope], [LScope.async], [LView], [LView.async],
 /// and [LScopedView] call [ensureInitialized] automatically. Direct root-scope
 /// registrations via `Levit.put` or `context.levit.put` without an ancestor
 /// [LScope] do not invoke [ensureInitialized] automatically, so call it during

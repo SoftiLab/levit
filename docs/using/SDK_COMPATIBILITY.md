@@ -27,7 +27,8 @@ To build and test the repository itself, see [Development Setup](../contributing
 ## Related Docs
 
 - [Getting Started](ONBOARDING.md)
+- [AI-Assisted Workflow](AI_WORKFLOW.md)
 - [Upgrading Levit](UPGRADING.md)
 - [API Stability](STABILITY.md)
 - [Advanced Recipes](ADVANCED.md)
-- [Migrating to Levit](MIGRATING.md)
+- [Adopting Levit Incrementally](ADOPTING.md)

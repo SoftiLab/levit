@@ -31,7 +31,7 @@ class StreamRegistry implements LevitDisposable {
   Future<void> evict(int key) async {
     final child = _children.remove(key);
     if (child == null) return;
-    final done = child.close();
+    final done = child.dispose();
     _closing.add(done);
     try {
       await done;

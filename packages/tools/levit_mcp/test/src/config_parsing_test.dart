@@ -41,9 +41,12 @@ void main() {
         '8',
         '--max-connections',
         '12',
+        '--max-message-bytes',
+        '2048',
       ]);
       expect(fromCli, isNotNull);
-      expect(fromCli!.port, 9301);
+      expect(fromCli!.maxMessageBytes, 2048);
+      expect(fromCli.port, 9301);
       expect(fromCli.token, 'cli-secret');
       expect(fromCli.tokenGenerated, isFalse);
       expect(fromCli.allowWebOrigins, {'http://localhost:8080'});

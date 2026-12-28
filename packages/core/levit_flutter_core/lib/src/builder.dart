@@ -1,73 +1,93 @@
 part of '../levit_flutter_core.dart';
 
-/// A widget that explicitly observes a single [LxReadable] value.
-///
-/// Use [LBuilder] when you want to be explicit about the dependency, or when
-/// avoiding the overhead of proxy-tracking in [LWatch]. Bridges the nearest
-/// [LScope] synchronously during [builder].
-///
-/// **[x] is borrowed:** [LBuilder] observes it but never closes it. Create it
-/// in an owner (a controller, a store, [LStateBuilder], or a [State] with
-/// [LevitStateMixin]), never inline: `LBuilder(false.lx, ...)` creates a new
-/// reactive on every parent rebuild, resets the observed value, and leaves
-/// the previous one unclosed. The `avoid_inline_reactive_in_builder` rule in
-/// `levit_lints` flags this.
-///
-/// **See also:** [LWatch] for multi-source proxy tracking, [LSelectorBuilder]
-/// for a locally computed projection, [LStatusBuilder] for [LxStatus], and
-/// [LStateBuilder] for state owned by this subtree.
-///
-/// ```dart
-/// LBuilder(counter, (value) {
-///   return Text('Count: $value');
-/// });
-/// ```
-///
-/// {@category Flutter Widgets & Interop}
-class LBuilder<T> extends Widget {
-  /// The builder function used to generate the widget tree.
-  final Widget Function(T x) builder;
+abstract class _SingleSourceWatch<T> extends Widget {
+  const _SingleSourceWatch(this.x, {super.key});
 
-  /// The reactive object to observe.
   final LxReadable<T> x;
-
-  /// Creates an explicit reactive builder.
-  const LBuilder(this.x, this.builder, {super.key});
+  String get _diagnosticType;
+  Widget _render(T value);
 
   @override
-  Element createElement() => _LBuilderElement<T>(this);
+  Element createElement() => _SingleSourceElement<T>(this);
 }
 
-class _LBuilderElement<T> extends ComponentElement
-    with _LReactiveElementMixin<LBuilder<T>> {
-  _LBuilderElement(super.widget);
+class _LValueWatch<T> extends _SingleSourceWatch<T> {
+  final Widget Function(T value) builder;
+
+  const _LValueWatch(super.x, this.builder, {super.key});
+
+  @override
+  String get _diagnosticType => 'LWatch.value<$T>';
+
+  @override
+  Widget _render(T value) => builder(value);
+}
+
+class _LStatusWatch<T> extends _SingleSourceWatch<LxStatus<T>> {
+  final Widget Function(T data) onSuccess;
+  final Widget Function(LxWaiting<T> status)? onWaiting;
+  final Widget Function(LxError<T> status)? onError;
+  final Widget Function(LxIdle<T> status)? onIdle;
+
+  const _LStatusWatch(
+    super.x, {
+    super.key,
+    required this.onSuccess,
+    this.onWaiting,
+    this.onError,
+    this.onIdle,
+  });
+
+  @override
+  String get _diagnosticType => 'LWatch.status<$T>';
+
+  @override
+  Widget _render(LxStatus<T> status) => switch (status) {
+        LxIdle<T>() => onIdle?.call(status) ??
+            onWaiting?.call(LxWaiting<T>.fromPrevious(status)) ??
+            const SizedBox.shrink(),
+        LxWaiting<T>() => onWaiting?.call(status) ?? const SizedBox.shrink(),
+        LxError<T>() => onError?.call(status) ??
+            const Center(child: Text('Unable to load data.')),
+        LxSuccess<T>(:final value) => onSuccess(value),
+      };
+}
+
+class _SingleSourceElement<T> extends ComponentElement
+    with _ScopedElement, _LReactiveElementMixin, _UnchangedResultSkip {
+  _SingleSourceElement(_SingleSourceWatch<T> super.widget);
+
+  _SingleSourceWatch<T> get _watch => widget as _SingleSourceWatch<T>;
+
+  @override
+  String get _diagnosticType => _watch._diagnosticType;
 
   @override
   void mount(Element? parent, Object? newSlot) {
-    _attachListener((widget as LBuilder<T>).x);
+    _attachListener(_watch.x);
     super.mount(parent, newSlot);
   }
 
   @override
-  void update(LBuilder<T> newWidget) {
-    final oldWidget = widget as LBuilder<T>;
+  void update(_SingleSourceWatch<T> newWidget) {
+    final oldSource = _watch.x;
     super.update(newWidget);
-    if (newWidget.x != oldWidget.x) {
-      _swapListener(oldWidget.x, newWidget.x);
+    if (!identical(newWidget.x, oldSource)) {
+      _swapListener(oldSource, newWidget.x);
     }
+    _checksResults = false;
     rebuild(force: true);
   }
 
   @override
   Widget build() {
-    final w = widget as LBuilder<T>;
     final scope = _resolveNearestScope();
     if (scope == null || identical(scope, Ls.currentScope)) {
-      return w.builder(w.x.value);
+      return _buildUnlessUnchanged();
     }
     final previous = LsSpi.enterSyncScope(scope);
     try {
-      return w.builder(w.x.value);
+      return _buildUnlessUnchanged();
     } finally {
       LsSpi.exitSyncScope(previous);
     }
@@ -75,59 +95,70 @@ class _LBuilderElement<T> extends ComponentElement
 
   @override
   void unmount() {
-    _detachListener((widget as LBuilder<T>).x);
+    _detachListener(_watch.x);
     super.unmount();
+  }
+
+  // The computed result that the last build showed.
+  int? _shownResult;
+
+  Widget _buildUnlessUnchanged() {
+    final watch = _watch;
+    final reactive = watch.x;
+    final previous = _takeResultCheck();
+    if (reactive is! LxComputed<T>) {
+      _shownResult = null;
+      _builtWithResults = null;
+      return watch._render(reactive.value);
+    }
+    if (previous != null) {
+      try {
+        if (!LxSpi.hasChangedSince(reactive, _shownResult!)) return previous;
+      } catch (_) {
+        // The build reads the value again and reports its error.
+      }
+    }
+    _shownResult = null;
+    _builtWithResults = null;
+    final built = watch._render(reactive.value);
+    _shownResult = LxSpi.resultVersion(reactive);
+    return _builtWithResults = built;
+  }
+
+  @override
+  void onNotify() {
+    if (_shownResult != null) {
+      _scheduleResultCheck();
+    } else {
+      super.onNotify();
+    }
   }
 }
 
-/// A widget that manages a local [LxComputed] and triggers reactive rebuilds
-/// only when its derived value changes according to `==`.
-///
-/// Useful for observing a derived value that is only needed for this specific
-/// widget subtree. Bridges the nearest [LScope] synchronously during
-/// [valueBuilder] and [builder]. The internal computed value is automatically
-/// closed when the widget unmounts.
-///
-/// **Parent rebuild note:** Standard Flutter parent rebuilds still invoke
-/// [builder] (`rebuild(force: true)`), and passing a freshly allocated inline
-/// [valueBuilder] closure on parent rebuilds causes the internal computed to
-/// refresh in place because `newWidget.valueBuilder != oldWidget.valueBuilder`.
-///
-/// **See also:** [LWatch] for direct proxy tracking and [LBuilder] for a single
-/// existing [LxReadable].
-///
-/// ```dart
-/// LSelectorBuilder(
-///   () => '${user.firstName()} ${user.lastName()}',
-///   (fullName) => Text('Hello $fullName'),
-/// );
-/// ```
-///
-/// {@category Flutter Widgets & Interop}
-class LSelectorBuilder<T> extends Widget {
-  /// The function that computes the value to observe.
+class _LSelectWatch<T> extends Widget {
   final T Function() valueBuilder;
-
-  /// The widget builder.
   final Widget Function(T value) builder;
 
-  /// Creates a widget with a locally-managed computed value.
-  const LSelectorBuilder(this.valueBuilder, this.builder, {super.key});
+  const _LSelectWatch(this.valueBuilder, this.builder, {super.key});
 
   @override
-  Element createElement() => _LSelectBuilderElement<T>(this);
+  Element createElement() => _LSelectWatchElement<T>(this);
 }
 
-class _LSelectBuilderElement<T> extends ComponentElement
-    with _LReactiveElementMixin<LSelectorBuilder<T>> {
-  _LSelectBuilderElement(super.widget);
+class _LSelectWatchElement<T> extends ComponentElement
+    with _ScopedElement, _LReactiveElementMixin {
+  _LSelectWatchElement(super.widget);
+
+  @override
+  String get _diagnosticType => 'LWatch.select<$T>';
 
   LxComputed<T>? _computed;
   bool _isUpdating = false;
+  LevitScope? _evaluatedScope;
 
   T _evaluateInScope() {
-    final w = widget as LSelectorBuilder<T>;
-    final scope = _resolveNearestScope();
+    final w = widget as _LSelectWatch<T>;
+    final scope = _evaluatedScope = _resolveNearestScope();
     if (scope == null || identical(scope, Ls.currentScope)) {
       return w.valueBuilder();
     }
@@ -154,28 +185,30 @@ class _LSelectBuilderElement<T> extends ComponentElement
   }
 
   @override
-  void update(LSelectorBuilder<T> newWidget) {
-    final oldWidget = widget as LSelectorBuilder<T>;
+  void update(_LSelectWatch<T> newWidget) {
+    final oldWidget = widget as _LSelectWatch<T>;
     super.update(newWidget);
 
-    final computed = _computed;
-    if (computed != null && newWidget.valueBuilder != oldWidget.valueBuilder) {
-      _isUpdating = true;
-      try {
-        computed.refresh();
-      } finally {
-        _isUpdating = false;
-      }
-    }
+    if (newWidget.valueBuilder != oldWidget.valueBuilder) _refreshSelector();
 
     rebuild(force: true);
   }
 
+  void _refreshSelector() {
+    _isUpdating = true;
+    try {
+      _computed?.refresh();
+    } finally {
+      _isUpdating = false;
+    }
+  }
+
   @override
   Widget build() {
-    final w = widget as LSelectorBuilder<T>;
-    final computed = _ensureComputed();
+    final w = widget as _LSelectWatch<T>;
     final scope = _resolveNearestScope();
+    if (!identical(scope, _evaluatedScope)) _refreshSelector();
+    final computed = _ensureComputed();
     if (scope == null || identical(scope, Ls.currentScope)) {
       return w.builder(computed.value);
     }
@@ -193,127 +226,16 @@ class _LSelectBuilderElement<T> extends ComponentElement
     _computed = null;
     if (computed != null) {
       _detachListener(computed);
-      unawaited(computed.close());
+      unawaited(computed.dispose());
     }
     super.unmount();
   }
 }
 
-/// A widget specialized for handling [LxStatus].
-///
-/// Eliminates boilerplate when handling loading, error, and success states of
-/// an asynchronous reactive value, bridging the nearest [LScope] synchronously
-/// during callbacks. Inside [onWaiting], [onError], or [onIdle], check
-/// `status.hasLastValue` (rather than `status.lastValue != null`) when `T` is
-/// nullable to distinguish retained `null` data from absent data.
-///
-/// Like [LBuilder], the observed source is borrowed and never closed: keep it
-/// on an owner such as a controller field rather than creating it inline.
-///
-/// ```dart
-/// LStatusBuilder(
-///   userStatus,
-///   onSuccess: (user) => UserProfile(user),
-///   onWaiting: (status) => const LoadingSpinner(),
-///   onError: (status) => ErrorView(status.error),
-/// );
-/// ```
-///
-/// {@category Flutter Widgets & Interop}
-class LStatusBuilder<T> extends Widget {
-  /// The reactive status to observe.
-  final LxReadable<LxStatus<T>> x;
-
-  /// Called when the status is [LxSuccess].
-  final Widget Function(T data) onSuccess;
-
-  /// Called when the status is [LxWaiting], and used as a fallback for
-  /// [LxIdle] when [onIdle] is `null`. Defaults to `SizedBox.shrink()`.
-  final Widget Function(LxWaiting<T> status)? onWaiting;
-
-  /// Called when the status is [LxError]. Defaults to
-  /// `Center(child: Text('Error: ${status.error}'))`.
-  final Widget Function(LxError<T> status)? onError;
-
-  /// Called when the status is [LxIdle]. Falls back to [onWaiting] (with a
-  /// waiting view retaining any previous value) or `SizedBox.shrink()`.
-  final Widget Function(LxIdle<T> status)? onIdle;
-
-  /// Creates a status-aware builder.
-  const LStatusBuilder(
-    this.x, {
-    super.key,
-    required this.onSuccess,
-    this.onWaiting,
-    this.onError,
-    this.onIdle,
-  });
-
-  @override
-  Element createElement() => _LStatusBuilderElement<T>(this);
-}
-
-class _LStatusBuilderElement<T> extends ComponentElement
-    with _LReactiveElementMixin<LStatusBuilder<T>> {
-  _LStatusBuilderElement(super.widget);
-
-  @override
-  void mount(Element? parent, Object? newSlot) {
-    _attachListener((widget as LStatusBuilder<T>).x);
-    super.mount(parent, newSlot);
-  }
-
-  @override
-  void update(LStatusBuilder<T> newWidget) {
-    final oldWidget = widget as LStatusBuilder<T>;
-    super.update(newWidget);
-    if (newWidget.x != oldWidget.x) {
-      _swapListener(oldWidget.x, newWidget.x);
-    }
-    rebuild(force: true);
-  }
-
-  @override
-  Widget build() {
-    final w = widget as LStatusBuilder<T>;
-    final scope = _resolveNearestScope();
-    if (scope == null || identical(scope, Ls.currentScope)) {
-      return _buildStatus(w);
-    }
-    final previous = LsSpi.enterSyncScope(scope);
-    try {
-      return _buildStatus(w);
-    } finally {
-      LsSpi.exitSyncScope(previous);
-    }
-  }
-
-  Widget _buildStatus(LStatusBuilder<T> w) {
-    final status = w.x.value;
-    return switch (status) {
-      LxIdle<T>() => w.onIdle?.call(status) ??
-          w.onWaiting?.call(LxWaiting<T>.fromPrevious(status)) ??
-          const SizedBox.shrink(),
-      LxWaiting<T>() => w.onWaiting?.call(status) ?? const SizedBox.shrink(),
-      LxError<T>(:final error) =>
-        w.onError?.call(status) ?? Center(child: Text('Error: $error')),
-      LxSuccess<T>(:final value) => w.onSuccess(value),
-    };
-  }
-
-  @override
-  void unmount() {
-    _detachListener((widget as LStatusBuilder<T>).x);
-    super.unmount();
-  }
-}
-
-mixin _LReactiveElementMixin<W extends Widget> on ComponentElement {
+mixin _ScopedElement on ComponentElement {
   late final int _monitorViewId = _nextMonitorViewId++;
-  LxListenerContext? _cachedContext;
   LevitScope? _cachedScope;
   bool _scopeResolved = false;
-  late final _onNotifyCallback = onNotify;
 
   LevitScope? _resolveNearestScope() {
     if (!_scopeResolved) {
@@ -341,6 +263,15 @@ mixin _LReactiveElementMixin<W extends Widget> on ComponentElement {
     _scopeResolved = false;
     super.unmount();
   }
+}
+
+// LLocalState delegates observation to its child. Only elements that attach
+// their own listeners need a diagnostic type and a listener context.
+mixin _LReactiveElementMixin on ComponentElement, _ScopedElement {
+  LxListenerContext? _cachedContext;
+  late final _onNotifyCallback = onNotify;
+
+  String get _diagnosticType;
 
   void onNotify() {
     if (mounted) markNeedsBuild();
@@ -383,9 +314,9 @@ mixin _LReactiveElementMixin<W extends Widget> on ComponentElement {
 
   LxListenerContext _buildContext() {
     return _cachedContext ??= LxListenerContext(
-      type: widget.runtimeType.toString(),
+      type: _diagnosticType,
       id: _monitorViewId,
-      data: {'kind': 'view', 'runtimeType': widget.runtimeType.toString()},
+      data: {'kind': 'view', 'runtimeType': _diagnosticType},
     );
   }
 }

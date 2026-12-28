@@ -81,13 +81,13 @@ class OrdersPage extends LView<WorkspaceController> {
           ),
         ),
         const SizedBox(height: 16),
-        if (snapshot.isLoading) const LinearProgressIndicator(),
+        if (snapshot.isWaiting) const LinearProgressIndicator(),
         if (snapshot.errorOrNull case final Object error)
           Text(error.toString()),
         if (rows.isEmpty && snapshot is LxSuccess)
           const Text('No matching work orders.'),
         for (final order in rows)
-          LBuilder<WorkOrder?>(c.orderEntry(order.id), (current) {
+          LWatch.value<WorkOrder?>(c.orderEntry(order.id), (current) {
             if (current == null) return const SizedBox.shrink();
             return Card(
               child: ListTile(
@@ -129,7 +129,7 @@ Future<void> openInspection(BuildContext context, WorkOrder order) async {
   await Navigator.of(context).push<void>(
     MaterialPageRoute(
       settings: RouteSettings(name: 'Inspection/${order.id}'),
-      builder: (_) => LAsyncRouteScope(
+      builder: (_) => LRouteScope.async(
         name: 'Inspection ${order.id}',
         configure: (scope) async {
           final repo = scope.find<WorkRepository>();

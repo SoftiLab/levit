@@ -1,3 +1,59 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Breaking
+
+- Mirror `putFactory`, `putFactoryAsync`, `alias`, and
+  `Levit.enableWorkerStats` on `Levit` and `LevitRef`.
+- Rename `findAsyncStore` and `overrideAsyncStore` to `findStoreAsync` and
+  `overrideStoreAsync`.
+- Remove the deprecated `showWaiting` parameter on
+  `LevitController.lxAsyncComputed` and `LevitRef.lxAsyncComputed`.
+- Remove `.sensitive()` from `LxNamingExtension`; pass `isSensitive: true` at
+  construction time.
+- Rename `package:levit_dart_core/levit_testing.dart` to
+  `package:levit_dart_core/testing.dart` and `LevitTestScope.close()` to
+  `dispose()`.
+
+Requires `levit_scope` and `levit_reactive` at `^0.5.0`.
+
+## 0.4.0
+
+Neither 0.3.1 nor 0.4.0 was published to pub.dev. Their changes ship in 0.5.0.
+
+### Breaking
+
+- **Breaking for custom implementations** of `lxAsyncComputed` on
+  `LevitController` and `LevitRef`. Accept the new named parameter
+  `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting`.
+- A reactive registered directly, or returned by a registered factory, closes
+  when its registration is removed, even with auto-linking disabled. Remove
+  duplicate ownership.
+- A `LevitAsyncStore` whose builder failed builds again on the next lookup. It
+  used to return the same error until it was deleted.
+- Circular lookups between async stores throw `StateError` instead of never
+  completing.
+- A failed asynchronous `onInit` goes to the current `Zone` when it fails. It
+  joins the disposal failure only if teardown had already started.
+- Stores close before the stores and services that their builders used.
+- Teardown reports a step that has not finished after 30 seconds and closes the
+  rest. Change the limit with `scope.drainTimeout`.
+
+### Added
+
+- Add `emitWaitingOnRecompute` to `lxAsyncComputed`. The default remains
+  `false`. The `showWaiting` alias is deprecated for removal in 0.5.0.
+
+### Fixed
+
+- Wait for the rollback of a failed store build when its scope closes, and
+  report cleanup failures.
+- Avoid false missing-capture warnings when an async factory or `onInit` is
+  pending in an unrelated context.
+
+Requires `levit_scope` and `levit_reactive` at `^0.4.0`.
+
 ## 0.3.0
 
 - Add `LevitAutoLinkSpi.runCapturing` and `releaseFromCapture` (SPI). Local

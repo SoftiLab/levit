@@ -1,3 +1,52 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Breaking
+
+- Replace `isFactory: true` on `lazyPut` / `lazyPutAsync` with first-class
+  `putFactory` and `putFactoryAsync` methods across `LevitScope` and `Ls`.
+- Rename `bindExisting` to `alias` (and middleware registration source
+  `'bindExisting'` to `'alias'`).
+
+## 0.4.0
+
+Neither 0.3.1 nor 0.4.0 was published to pub.dev. Their changes ship in 0.5.0.
+
+### Breaking
+
+- A dependency now closes after every registration that looked it up while
+  being built or initialized, even if it was registered later. Unrelated
+  registrations still close in reverse registration order.
+- Circular lookups throw a `StateError` that lists the path (`A -> B -> A`).
+  Asynchronous builders used to wait for each other forever.
+- Builders, factories and setup hooks run with the registering scope active,
+  also after an `await`. Register dependencies that differ per session in the
+  session scope.
+- A failed initialization of a service that is still in use goes to the current
+  `Zone` when it fails. It joins the disposal failure only if teardown had
+  already started.
+- Teardown gives up on a step that has not finished after 30 seconds, reports a
+  `TimeoutException` and closes the rest. It used to wait forever. Raise
+  `scope.drainTimeout` where cleanup takes longer, or set it to `null` to wait
+  without a limit.
+
+### Added
+
+- Add `LevitScope.drainTimeout`, inherited by child scopes, and the app-wide
+  `LevitScope.defaultDrainTimeout` to change the limit of a teardown step.
+- Add internal SPI hooks for resource adapters, store rollback and deferred
+  construction.
+
+### Fixed
+
+- Request cancellation from owners before deletion or reset waits for their
+  initialization.
+- Name the failed resources and their errors in the text of a
+  `LevitDisposalException`.
+- Keep zone depth constant when chained work calls `run` on the scope that is
+  already active.
+
 ## 0.3.0
 
 - Align with the Levit 0.3.0 release.

@@ -1,3 +1,42 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Changed
+
+- Report `0.5.0` by default in the MCP handshake.
+
+Requires `levit_monitor` at `^0.5.0`.
+
+## 0.4.0
+
+Neither 0.3.1 nor 0.4.0 was published to pub.dev. Their changes ship in 0.5.0.
+
+### Breaking
+
+- Tools reject unknown arguments instead of ignoring them.
+- `inspect_scope_tree` returns at most 200 scopes plus registrations, outer
+  scopes first, and reports what it left out. Pass `limit` for up to 2000.
+- An app that restarts with the same session ID starts clean: its watches end
+  and its recent errors are cleared.
+
+### Added
+
+- Add `--max-message-bytes`. The default grows from 256 KiB to 16 MiB, so that
+  larger apps can connect.
+- Accept whole numbers written as `7.0` for integer arguments.
+
+### Fixed
+
+- Exit with code 69 and an explanation when the port is in use, and exit
+  reliably on a signal or when the input closes.
+- Answer requests with an invalid query encoding with `400` instead of ending
+  the process.
+- At capacity, evict the disconnected session that was inactive the longest.
+- Report `0.4.0` by default in the MCP handshake.
+
+Requires `levit_monitor` at `^0.4.0`.
+
 ## 0.3.0
 
 - Negotiate compact scalar frames with opted-in producers and acknowledge

@@ -39,7 +39,7 @@ void main() {
       );
 
       for (final f in futures) {
-        f.close();
+        f.dispose();
       }
     });
 
@@ -65,7 +65,7 @@ void main() {
       expect(receivedCount, greaterThan(0));
 
       await controller.close();
-      lxStream.close();
+      lxStream.dispose();
     });
 
     test('LxStream Rapid Restart + Fan-out - 200 restarts', () async {
@@ -119,7 +119,7 @@ void main() {
       for (final controller in controllers) {
         await controller.close();
       }
-      lxStream.close();
+      lxStream.dispose();
     });
 
     test('LxAsyncComputed Rapid Invalidation - 500 invalidations', () async {
@@ -159,8 +159,8 @@ void main() {
       );
 
       await subscription.cancel();
-      source.close();
-      asyncComputed.close();
+      source.dispose();
+      asyncComputed.dispose();
     });
 
     test('Async Race - 50 concurrent LxAsyncComputed on same source', () async {
@@ -205,12 +205,12 @@ void main() {
 
       expect(successCount, computedCount);
 
-      source.close();
+      source.dispose();
       for (final subscription in subscriptions) {
         await subscription.cancel();
       }
       for (final c in computeds) {
-        c.close();
+        c.dispose();
       }
     });
   });

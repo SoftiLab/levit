@@ -24,14 +24,22 @@ final class _EntryChannel extends LxBase<Object?> {
       _name ??= '${collection.name ?? collection.runtimeType}[$id]';
 
   @override
-  void _protectedOnInactive() => retireIfUnused();
+  void _protectedOnInactive() {
+    // A running capture may already have read this channel. Keep it until the
+    // capture had time to observe it.
+    if (_LevitReactiveCore.proxy != null) {
+      collection._scheduleRetireCheck(this);
+    } else {
+      retireIfUnused();
+    }
+  }
 
   void retireIfUnused() {
     if (isDisposed || hasListener) return;
     collection._removeChannel(this);
     if (_controller == null &&
         !LevitReactiveMiddleware._hasDisposeMiddlewares) {
-      dispose();
+      _disposeNotifier();
     } else {
       collection._retire(this);
     }
@@ -235,7 +243,7 @@ mixin _PreciseCollection<C> on LxVar<C> {
     pending.add(completion.future);
     Future<void> finish() async {
       try {
-        await channel.close();
+        await channel.dispose();
       } catch (error, stack) {
         (_retirementErrors ??= []).add(AsyncError(error, stack));
       } finally {
@@ -251,6 +259,11 @@ mixin _PreciseCollection<C> on LxVar<C> {
   void _observe(_ReadKind kind, [Object? address]) {
     final tracker = _LevitReactiveCore.proxy;
     if (tracker is _DependencyTracker) {
+      if (tracker.isCoarse) {
+        tracker.replacedEntries = true;
+        tracker._add(this);
+        return;
+      }
       tracker.hasCollectionReads = true;
       final expected = tracker._expected;
       if (expected != null && tracker._matched < expected.length) {
@@ -506,6 +519,9 @@ mixin _PreciseCollection<C> on LxVar<C> {
     _singleWrite = false;
     _written = null;
     _forceRefresh = false;
+    // Entry listeners run before whole-collection listeners. A computed they
+    // read must already see that the collection changed.
+    _touch();
     try {
       if (!LevitReactiveMiddleware._hasBatchMiddlewares) {
         _LevitReactiveCore._batchDepth++;
@@ -558,6 +574,7 @@ mixin _PreciseCollection<C> on LxVar<C> {
 
   @override
   void mutate(void Function(C) mutator) {
+    if (isDisposed) return;
     try {
       mutator(_value);
     } finally {
@@ -567,6 +584,7 @@ mixin _PreciseCollection<C> on LxVar<C> {
 
   @override
   void updateValue(C Function(C) update) {
+    if (isDisposed) return;
     final C next;
     try {
       next = update(_value);
@@ -603,14 +621,14 @@ mixin _PreciseCollection<C> on LxVar<C> {
     final bindingCleanup = super._cleanupBinding();
     final pending = <Future<void>>[
       if (bindingCleanup is Future<void>) bindingCleanup,
-      if (sole != null) sole.close(),
+      if (sole != null) sole.dispose(),
       if (elements != null)
-        for (final channel in elements.values) channel.close(),
+        for (final channel in elements.values) channel.dispose(),
       if (memberships != null)
-        for (final channel in memberships.values) channel.close(),
-      if (lengthCh != null) lengthCh.close(),
-      if (emptyCh != null) emptyCh.close(),
-      if (keysCh != null) keysCh.close(),
+        for (final channel in memberships.values) channel.dispose(),
+      if (lengthCh != null) lengthCh.dispose(),
+      if (emptyCh != null) emptyCh.dispose(),
+      if (keysCh != null) keysCh.dispose(),
     ];
     await Future.wait([
       ...?_retirements,

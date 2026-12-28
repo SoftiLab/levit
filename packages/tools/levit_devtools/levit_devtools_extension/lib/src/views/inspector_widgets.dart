@@ -112,7 +112,7 @@ class ClearableSearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LBuilder<String>(
+    return LWatch.value<String>(
       query,
       (text) => TextField(
         controller: controller,

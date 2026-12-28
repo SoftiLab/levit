@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 import '../../harness/benchmark_config.dart';
 import '../../harness/benchmark.dart';
+import '../../harness/benchmark_observer.dart';
+import '../counter_state.dart';
 
 /// Benchmark comparing batched vs un-batched updates.
 /// Demonstrates the value of Levit.batch() for bulk operations.
@@ -26,11 +28,6 @@ class BatchVsUnBatchedBenchmark extends Benchmark {
   @override
   String get comparisonNote =>
       'Levit uses a native batching primitive; others measure un-batched closest equivalents.';
-
-  @override
-  String implementationLabel(Framework framework) => framework == Framework.bloc
-      ? 'ValueNotifier (substitute)'
-      : framework.label;
 
   @override
   BenchmarkImplementation createImplementation(Framework framework) {
@@ -110,9 +107,9 @@ class LevitBatchBenchmark extends BenchmarkImplementation {
   @override
   Future<void> teardown() async {
     sum.removeListener(listener);
-    await sum.close();
+    await sum.dispose();
     for (final s in sources) {
-      await s.close();
+      await s.dispose();
     }
   }
 }
@@ -243,7 +240,7 @@ class GetXBatchBenchmark extends BenchmarkImplementation {
 // --- Riverpod ---
 class RiverpodBatchBenchmark extends BenchmarkImplementation {
   late ProviderContainer container;
-  final List<StateProvider<int>> providers = [];
+  final List<CounterProvider> providers = [];
   int notifyCount = 0;
   int observedSum = 0;
   int expectedSum = 0;
@@ -255,7 +252,7 @@ class RiverpodBatchBenchmark extends BenchmarkImplementation {
     notifyCount = 0;
 
     for (int i = 0; i < 100; i++) {
-      final p = StateProvider<int>((ref) => 0);
+      final p = counterProvider();
       providers.add(p);
       container.listen(p, (_, __) => notifyCount++);
     }
@@ -267,7 +264,7 @@ class RiverpodBatchBenchmark extends BenchmarkImplementation {
     notifyCount = 0;
 
     for (int i = 0; i < BenchmarkConfig.batchIterations; i++) {
-      container.read(providers[i % 100].notifier).state++;
+      container.read(providers[i % 100].notifier).increment();
     }
 
     await Future.microtask(() {});
@@ -297,53 +294,63 @@ class RiverpodBatchBenchmark extends BenchmarkImplementation {
 
 // --- BLoC ---
 class BlocBatchBenchmark extends BenchmarkImplementation {
-  final List<ValueNotifier<int>> sources = [];
-  int notifyCount = 0;
+  final List<CounterCubit> sources = [];
+  final subs = <StreamSubscription<int>>[];
+  final notifications = BenchmarkObserver<int>();
   int observedSum = 0;
   int expectedSum = 0;
 
   @override
   Future<void> setup() async {
     sources.clear();
-    notifyCount = 0;
+    subs.clear();
     for (int i = 0; i < 100; i++) {
-      final notifier = ValueNotifier(0);
-      notifier.addListener(() => notifyCount++);
-      sources.add(notifier);
+      final cubit = CounterCubit();
+      sources.add(cubit);
+      subs.add(
+        cubit.stream.listen((_) {
+          notifications.record(notifications.count + 1);
+        }),
+      );
     }
     expectedSum = 0;
   }
 
   @override
   Future<void> run() async {
-    notifyCount = 0;
+    notifications
+      ..count = 0
+      ..value = null;
 
     for (int i = 0; i < BenchmarkConfig.batchIterations; i++) {
-      sources[i % 100].value++;
+      sources[i % 100].increment();
     }
 
-    await Future.microtask(() {});
+    // Cubit streams deliver asynchronously, one event per listener at a time.
+    await notifications.waitFor(BenchmarkConfig.batchIterations);
     expectedSum += BenchmarkConfig.batchIterations;
     observedSum = _readTotal();
   }
 
-  int _readTotal() => sources.fold<int>(0, (sum, source) => sum + source.value);
+  int _readTotal() => sources.fold<int>(0, (sum, source) => sum + source.state);
 
   @override
   Future<void> verify() async {
-    final total = observedSum;
-    if (total != expectedSum ||
-        notifyCount != BenchmarkConfig.batchIterations) {
+    if (observedSum != expectedSum ||
+        notifications.count != BenchmarkConfig.batchIterations) {
       throw StateError(
-        'BLoC batch mismatch: total=$total, expected=$expectedSum, notifyCount=$notifyCount',
+        'BLoC batch mismatch: total=$observedSum, expected=$expectedSum, notifyCount=${notifications.count}',
       );
     }
   }
 
   @override
   Future<void> teardown() async {
+    for (final s in subs) {
+      await s.cancel();
+    }
     for (final s in sources) {
-      s.dispose();
+      await s.close();
     }
   }
 }

@@ -154,7 +154,7 @@ class _GroupPane extends StatelessWidget {
           ),
           const Divider(height: 1),
           Expanded(
-            child: LBuilder<String?>(
+            child: LWatch.value<String?>(
               tasks.executionSelection,
               (selected) => narrow
                   ? (selected == null

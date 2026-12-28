@@ -123,15 +123,15 @@ void main() {
       await Levit.reset();
     });
 
-    testWidgets('LevitContext put works in scope', (tester) async {
+    testWidgets('LScope configure infers concrete type for expression-body put',
+        (tester) async {
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
           child: LScope(
-            configure: (s) => s.put<int>(() => 0),
+            configure: (s) => s.put(() => 'inferred'),
             child: Builder(
               builder: (context) {
-                context.levit.put<String>(() => 'dynamic');
                 final s = context.levit.find<String>();
                 return Text(s);
               },
@@ -140,7 +140,7 @@ void main() {
         ),
       );
 
-      expect(find.text('dynamic'), findsOneWidget);
+      expect(find.text('inferred'), findsOneWidget);
     });
   });
 }

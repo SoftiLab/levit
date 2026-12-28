@@ -36,7 +36,7 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
 
   /// Updates the value and triggers notifications if the value changed.
   ///
-  /// Silently no-ops after [close].
+  /// Silently no-ops after [dispose].
   set value(T val) => _setValueInternal(val);
 
   /// Reads the current value without modifying it, including nullable values.
@@ -47,7 +47,7 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
   /// Applies an in-place [mutator] to the current value and notifies listeners
   /// via [refresh].
   ///
-  /// Silently no-ops after [close].
+  /// Silently no-ops after [dispose].
   void mutate(void Function(T value) mutator) {
     if (isDisposed) return;
     mutator(_value);
@@ -57,7 +57,7 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
   /// Replaces the current value with the result of [fn], reading the current
   /// value without registering a reactive dependency.
   ///
-  /// Silently no-ops after [close].
+  /// Silently no-ops after [dispose].
   void updateValue(T Function(T val) fn) {
     if (isDisposed) return;
     _setValueInternal(fn(_value));
@@ -72,7 +72,7 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
   bool _bindingClosing = false;
   int _bindingGeneration = 0;
 
-  /// Owns one upstream subscription until [unbind] or [close]. Subscribers use
+  /// Owns one upstream subscription until [unbind] or [dispose]. Subscribers use
   /// this value's stable [stream], so replacing a binding preserves
   /// observation.
   ///
@@ -174,9 +174,9 @@ class LxVar<T> extends LxBase<T> implements LxAsyncResource {
 
   /// Transforms the stream of changes using [transformer].
   ///
-  /// Returns a new [LxStream] reflecting the transformed data.
+  /// Returns a caller-owned [LxStream] with the current sensitivity flag.
   LxStream<R> transform<R>(Stream<R> Function(Stream<T> stream) transformer) {
-    return LxStream<R>(transformer(stream));
+    return LxStream<R>(transformer(stream), isSensitive: isSensitive);
   }
 }
 

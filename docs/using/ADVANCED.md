@@ -9,20 +9,39 @@ top to bottom. Every recipe uses the standard kit import
 
 ---
 
+## Lifecycle guarantees
+
+Cancellation requests a stop. A runner may still be using its resources until
+it returns. Choose the wait policy at the boundary that owns the work.
+
+| Boundary | Default | When to change it |
+| --- | --- | --- |
+| Task engine | `cancellationGrace: null` keeps cancelled runners in their slots until exit. | For independent searches, set `taskEngine.cancellationGrace = const Duration(seconds: 1)`. The clock starts when all slots are full and work waits. After that, cancelled runners can overlap new work and still count toward drain. |
+| Widget scope | `replacementTimeout: null` waits for the previous scope to finish initialization and teardown. | Pass a stable `LScopeController(replacementTimeout: const Duration(seconds: 5))` as `lifecycle` to allow overlap. Both phases share the limit. Timeout reports to `FlutterError` and cleanup continues. |
+| Cleanup step | `scope.drainTimeout` inherits its parent's limit, initially 30 seconds per step. | Set it to `null` to wait indefinitely. A finite timeout records a `TimeoutException` in `LevitDisposalException` and continues cleanup. It cannot stop abandoned code. |
+
+For an exclusive writer, set `maxConcurrentTasks` to one, keep both overlap
+options at `null`, and set `scope.drainTimeout = null` on the owning scope.
+Multiple slots can run concurrently even with strict cancellation. If the
+writer never returns, these settings can block shutdown. Make the underlying
+operation cancellable and release locks in `finally`. A failed cleanup is
+reported and replacement can proceed, so enforce exclusivity in the resource
+itself if independent owners can access it.
+
 ## 1. Coordinated Async Workflows, Retries & Double-Taps
 
 **Use when:** A user action triggers multi-step async work (such as saving a
 record and uploading attachments) that must prevent duplicate runs, retry
 transient network errors, and cancel cleanly if the screen closes.
 
-Add `LevitTasksMixin` to a controller when you need background scheduling and
-cancellation, or `LevitReactiveTasksMixin` when your UI also needs reactive
-`isBusy`, `totalProgress`, and `hasBlockingTasks` indicators:
+Add `LevitTasksMixin` to schedule and cancel background work. The same mixin
+creates reactive `tasks`, `isBusy`, `totalProgress`, and `hasBlockingTasks`
+on first read.
 
 ```dart
 import 'package:levit/levit.dart';
 
-class UploadController extends LevitController with LevitReactiveTasksMixin {
+class UploadController extends LevitController with LevitTasksMixin {
   UploadController(this.repository);
   final UploadRepository repository;
 
@@ -41,7 +60,7 @@ class UploadController extends LevitController with LevitReactiveTasksMixin {
             (doc) => uploads.schedule(
               (task) => repository.upload(doc, cancelled: task.cancelled),
               id: doc.id,
-              conflictPolicy: LevitTaskConflictPolicy.restart,
+              conflictPolicy: LevitTaskPolicy.restart,
               retryPolicy: _retry,
             ),
           )
@@ -55,7 +74,7 @@ class UploadController extends LevitController with LevitReactiveTasksMixin {
 ### Handling overlapping calls (`conflictPolicy`)
 
 When two calls submit the same `id` inside the same group, `conflictPolicy`
-controls what happens. On `LevitTasksMixin` and `LevitReactiveTasksMixin`, you
+controls what happens. On `LevitTasksMixin`, you
 can either pass `conflictPolicy:` to `runTask(...)` or use the keyed shorthand
 helpers:
 
@@ -73,7 +92,14 @@ helpers:
   outside, so pass `task.cancelled` to your HTTP/IO client or call
   `task.throwIfCancelled()` between steps, and release handles in `finally`.
   When the controller closes, Levit cancels all active tasks and waits for them
-  to finish before closing your repositories or other owned resources.
+  to finish before closing your repositories or other owned resources. Work that
+  has not finished after 30 seconds is reported and left behind. Change that with
+  `scope.drainTimeout`.
+- **Work that ignores cancellation** keeps its slot until it exits by default.
+  See [lifecycle guarantees](#lifecycle-guarantees) before opting into overlap.
+- **No silent failures:** If a task fails, nobody listens to its future, and
+  there is no `onError` or `onTaskError`, the error reaches the current `Zone`
+  and your crash reporting. Cancelled and dropped calls stay quiet.
 - **Concurrency & deadlines:** A parent group can safely wait on child tasks
   without deadlocking the worker pool—only individual scheduled tasks use
   concurrency slots (default `8` at a time, up to `256` queued). If you set a
@@ -99,7 +125,7 @@ Future<Uint8List> _resizeImage(
   return encodeResizedJpeg(bytes);
 }
 
-// Inside a LevitTasksMixin / LevitReactiveTasksMixin controller:
+// Inside a LevitTasksMixin controller:
 Future<void> processPhoto(String id, Uint8List rawBytes) => runTask<void>(
   (ctx) async {
     ctx.reportProgress(0.1);
@@ -152,11 +178,28 @@ Invalidate the revision on logout too if the controller survives logout.
 hold the second A open while the first A succeeds or fails, then deliver B
 after the new A. They also check that a current failure is visible.
 
-The same rule applies to [debounced catalog searches](../../packages/kits/levit_flutter/example/lib/catalog_sync.dart).
-Advance the revision and cancel the old read when the query changes, before
-the debounce starts. An immediate refresh cancels the typing timer and uses
-the same task ID. Check the revision again before publishing results, errors
-or loading state.
+### Debounced catalog search
+
+Use [`lxAsyncComputed`](ONBOARDING.md#step-4-load-async-data-cleanly) when
+results follow a single input. The [complete catalog controller](../../packages/kits/levit_flutter/example/lib/catalog_sync.dart)
+also handles an initial load, a 300 ms typing delay, refresh events from a
+subscription and transport cancellation. All reads share one task ID.
+
+1. In `onInit`, create an `LxWorker` for the query, own the external sync
+   subscription with `own(...)` and start the first refresh.
+2. On each edit, advance the revision and cancel the running task **before**
+   starting the debounce. A slow response can arrive during those 300 ms.
+   If the user types A → B → A, the two visits to A have different revisions.
+3. On refresh, cancel the typing timer and start a new revision immediately.
+   Use `runLatestOrNull` for both paths. Pass `task.cancelled` to the transport
+   and call `task.throwIfCancelled()` when handling an expected abort.
+4. Check the revision and `!isClosed` before publishing results, errors or
+   loading state. A listener can change the query synchronously when loading
+   starts, so check again before submitting the request.
+
+The [catalog tests](../../packages/kits/levit_flutter/test/catalog_request_order_test.dart)
+exercise late responses, refresh during debounce and closing the screen while
+the timer is pending.
 
 ---
 
@@ -171,14 +214,14 @@ refreshed, or reconnected, pick the tool that matches your scenario:
 | Wrap one `Future` as loading/data/error | `lxFuture` / `LxFuture` | Simplest wrapper when inputs don't change (supports `restart(...)`). |
 | Wrap or reconnect a live `Stream` / WebSocket | `lxStream` / `LxStream.defer` | Lazy subscription, keeps listeners connected across `restartDeferred(...)`, and supports `completionPolicy: retain`. |
 | Auto-refetch whenever reactive state changes | `lxAsyncComputed` / `LxComputed.async` | Supports `latest` (ignore older runs), `exhaustLatest` (finish the current run, then run once more with the latest input), and `await computed.wait` for awaiting the next settled value. |
-| Cache and refresh data per ID or search query | `lxAsyncMap` / `LevitAsyncMap` | Keeps one cached entry per key, deduplicates concurrent fetches, and cleans up unused entries automatically. |
+| Cache and refresh data per ID or search query | `lxAsyncMap` / `LxAsyncMap` | Keeps one cached entry per key, deduplicates concurrent fetches, and cleans up unused entries automatically. |
 
-### Caching & refreshing by key (`LevitAsyncMap`)
+### Caching & refreshing by key (`LxAsyncMap`)
 
 **Use when:** A screen fetches data by key (a search string, user ID, or filter)
 and you want automatic caching, pull-to-refresh, and stale-while-revalidate UI.
 
-You give `LevitAsyncMap` a loader function once on your controller. After that:
+You give `LxAsyncMap` a loader function once on your controller. After that:
 - Watching `byQuery.entry(query)` in the UI automatically starts loading on
   first read and keeps the widget subscribed even across refreshes.
 - Calling `await byQuery.fetch(query)` returns cached data if it is still fresh,
@@ -203,8 +246,8 @@ class ProductsController extends LevitController with LevitTasksMixin {
   Future<void> reload(String query) => byQuery.refresh(query);
 }
 
-// In Flutter — pass entry(query) directly to LStatusBuilder:
-LStatusBuilder<List<Product>>(
+// In Flutter — pass entry(query) directly to LWatch.status:
+LWatch.status<List<Product>>(
   controller.byQuery.entry(query),
   onWaiting: (status) => status.hasLastValue
       ? ProductList(status.lastValue!) // Show previous results while refreshing
@@ -214,7 +257,7 @@ LStatusBuilder<List<Product>>(
 );
 ```
 
-For private reads, pass `metadata: const LevitTaskMetadata(sensitive: true)`
+For private reads, pass `metadata: const LevitTaskMeta(sensitive: true)`
 (from `tasks.dart`) to `lxAsyncMap`. Every load, refresh and retry is then
 marked sensitive. Task telemetry uses opaque identifiers and reactive
 monitoring redacts results, previous values and errors from the first event.
@@ -271,7 +314,7 @@ class FeedController extends LevitController {
 finish tearing down the old scope (and its connections/controllers) completely
 before initializing the next one.
 
-Attach a stable `LevitScopeLifecycleController` to `LAsyncScope` (or `LScope`)
+Attach a stable `LScopeController` to `LScope.async` (or `LScope`)
 to render loading/error states, retry failed setup, and await cleanup in tests:
 
 ```dart
@@ -284,11 +327,11 @@ class SessionHost extends StatefulWidget {
 }
 
 class _SessionHostState extends State<SessionHost> {
-  final lifecycle = LevitScopeLifecycleController();
+  final lifecycle = LScopeController();
 
   @override
   Widget build(BuildContext context) {
-    return LAsyncScope(
+    return LScope.async(
       lifecycle: lifecycle,
       args: [widget.sessionId], // Changing args closes the old scope before opening the new one
       configure: (scope) async {
@@ -310,7 +353,13 @@ class _SessionHostState extends State<SessionHost> {
 - **Fast switches skip stale work:** If `sessionId` changes `A → B → C` while
   `A` is still shutting down, Levit finishes closing `A`, skips `B`, and opens
   `C` directly—stale work from `A` can never accidentally close `C`.
-- **Route-tied lifetimes (`LRouteScope` / `LAsyncRouteScope`):** Use these
+- **Replacement waits by default.** A cleanup failure is reported through
+  `FlutterError` and the next session opens. A finite `replacementTimeout`
+  allows the new session to open while the previous one is still closing.
+  A timeout reports the delay and leaves cleanup running.
+- **Failed setup is reported:** `configure` errors render `error:` and also reach
+  `FlutterError.onError`.
+- **Route-tied lifetimes (`LRouteScope` / `LRouteScope.async`):** Use these
   instead of `LScope` when a `Navigator` route owns the state and you want to
   react when another screen covers or uncovers this route via
   `LRouteScope.visibilityOf(context)` (for example, pausing video playback or
@@ -358,32 +407,32 @@ final childCount = counterStore.findIn(child);   // 10
 ```
 
 Inside a store builder, resolve other stores with `ref.findStore` /
-`ref.findAsyncStore` and register async cleanup callbacks with `ref.onDispose`.
+`ref.findStoreAsync` and register async cleanup callbacks with `ref.onDispose`.
 
-### Exposing multiple interfaces for one singleton (`bindExisting`)
+### Exposing multiple interfaces for one singleton (`alias`)
 
 **Use when:** One concrete class implements separate read/write interfaces and
 both should resolve to the exact same instance.
 
 Register the concrete class once, then point each interface to it with
-`bindExisting`:
+`alias`:
 
 ```dart
 scope.put(() => UserRepository());
-scope.bindExisting<UserReader, UserRepository>();
-scope.bindExisting<UserWriter, UserRepository>();
+scope.alias<UserReader, UserRepository>();
+scope.alias<UserWriter, UserRepository>();
 ```
 
 Both interfaces return the same `UserRepository`, and disposal still runs only
 once when `UserRepository` (or its scope) is closed.
 
-### Creating a fresh instance per lookup (`isFactory: true`)
+### Creating a fresh instance per lookup (`putFactory` / `putFactoryAsync`)
 
 **Use when:** Every `find()` call needs a new instance (such as a per-request
 helper or disposable form session) rather than a shared singleton:
 
 ```dart
-scope.lazyPut(() => RequestSession(), isFactory: true);
+scope.putFactory(() => RequestSession());
 ```
 
 Levit still tracks every disposable instance created by that factory and closes
@@ -510,7 +559,7 @@ ValueListenableBuilder<int>(
 The adapter subscribes only while Flutter widgets are listening, and disposing
 the adapter unsubscribes without closing `count`.
 
-### Local widget state (`LStateBuilder` / `LevitStateMixin`)
+### Local widget state (`LLocalState` / `LevitStateMixin`)
 
 **Use when:** State belongs to one widget only (hover, expanded, a local
 draft, an animation) and promoting it to a controller would add a scope for a
@@ -520,7 +569,7 @@ reactivity.
 
 ```dart
 // Inline: create runs once per mount; reactives it creates close on unmount.
-LStateBuilder(
+LLocalState(
   create: () => (expanded: false.lx),
   builder: (context, s) => ExpansionTile(
     title: Text(s.expanded() ? 'Hide details' : 'Show details'),
@@ -551,7 +600,7 @@ class _PlayerState extends State<Player>
 }
 ```
 
-`LStateBuilder` borrows explicitly owned fields even when `create` first
+`LLocalState` borrows explicitly owned fields even when `create` first
 reads a lazy field. Release non-reactive resources with `dispose:`. Flutter
 does not wait for cleanup futures and reports errors through `FlutterError`.
 With `LevitStateMixin`, wrap newly allocated resources
@@ -614,10 +663,21 @@ tasks drain. See
 Levit's defaults are fast enough for most apps. Reach for these tools only when
 profiling shows a specific hotspot:
 
-- **Updating several fields at once?** Wrap the writes in `Levit.batch(() { ... })`
-  (or `Levit.batchAsync` across awaits) so dependent widgets rebuild once
-  instead of once per write. Note that `batchAsync` only groups notifications
-  for the current async flow—it does not roll back writes if an error occurs.
+- **Updating several fields at once?** Fetch data first and use `Levit.batch`
+  to publish related writes together. Use `Levit.batchAsync` when you need
+  to defer notifications across awaits. While it is open, other writes in
+  the same isolate check their async context and keep their normal delivery
+  order. Values remain shared and errors do not roll back writes.
+- **Widget rebuilding although what it shows stays the same?** Read an
+  `LxComputed` instead of its source. `LWatch(() => ItemTile(selected: isSelected()))` with
+  `isSelected = lxComputed(() => selectedId() == id)` rebuilds only when the
+  answer changes. For a value that only one widget needs, use
+  `LWatch.select`.
+- **Expensive filter or sort running too often?** Derive its input first. A
+  computed value runs only if one of its inputs has another result, so with
+  `query = lxComputed(() => search().trim().toLowerCase())` a search that reads
+  `query` stays idle when only the case or spacing changes. Its result also
+  survives closing and reopening a screen, as long as its controller lives.
 - **Large map or list rebuilding too many rows?** Observe a single item with
   `map.entry(key)` or `list.entry(index)` so row #42 rebuilds only when item #42
   changes.
@@ -629,7 +689,7 @@ profiling shows a specific hotspot:
 final quantity = 1.lx;
 final unitPrice = 250.lx;
 late final total = lxComputed(
-  () => quantity.value * unitPrice.value,
+  () => quantity() * unitPrice(),
   staticDeps: true,
 );
 ```
@@ -659,6 +719,10 @@ Future<void> main() async {
   redacted before logging or buffering. Stream, future, and computed
   constructors and their owned shorthands accept the same option. A chained
   metadata update happens after synchronous initialization observers run.
+  Computed values that read a sensitive source are redacted as well. Set
+  `isSensitive = false` on one that is safe to show.
+- **Attaching never hides errors:** The monitor records listener errors and
+  still lets them reach the code that wrote the value.
 - **Lightweight snapshots without `levit_monitor`:** Call `scope.describe()`
   anywhere to get a read-only snapshot of scope ancestry, registrations, and
   cleanup progress without exposing values.
@@ -670,7 +734,7 @@ Future<void> main() async {
   from `levit_dart`, bridge task transitions into the monitor in debug startup
   with `LevitTaskTelemetry.attach(emit: LevitMonitor.emitCustomEvent);` (from
   `tasks.dart`). Mark private submissions with
-  `LevitTaskMetadata(sensitive: true)`. Reattach the bridge after a user
+  `LevitTaskMeta(sensitive: true)`. Reattach the bridge after a user
   change to rotate its opaque task IDs. In inspectors, `cleanupOwnerId`
   records direct registration separately from `ownerId` attribution.
   To investigate a retry, choose a session from `list_sessions`, find the
@@ -680,7 +744,7 @@ Future<void> main() async {
   has pushed them out of the general timeline.
 - **Web vs. IO imports:** `package:levit_monitor/levit_monitor.dart` works on
   all platforms including Web; import `package:levit_monitor/levit_monitor_io.dart`
-  for `LevitFileTransport`.
+  for `LevitFileTransport`, which stops at 50 MiB unless you set `maxBytes`.
 - **Optional developer tooling:**
   - [levit_devtools](../../packages/tools/levit_devtools) — read-only Flutter DevTools extension
     streaming redacted scopes, reactives, tasks, timeline, and diagnostics over
@@ -708,7 +772,8 @@ Future<void> main() async {
 ## Related Docs
 
 - [Getting Started](ONBOARDING.md)
-- [Migrating to Levit](MIGRATING.md)
+- [AI-Assisted Workflow](AI_WORKFLOW.md)
+- [Adopting Levit Incrementally](ADOPTING.md)
 - [Upgrading Levit](UPGRADING.md)
 - [API Stability](STABILITY.md)
 - [SDK Compatibility](SDK_COMPATIBILITY.md)

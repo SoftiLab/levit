@@ -27,7 +27,7 @@ final class LevitWebSocketRelay {
   int _fallbackSessionCounter = 0;
 
   LevitWebSocketRelay._(this.config, this.store, this._server) {
-    _server.listen(_handleRequest, onError: (_) {});
+    _server.listen((request) => unawaited(_serve(request)), onError: (_) {});
   }
 
   /// Starts listening on `127.0.0.1` at [LevitMcpConfig.port].
@@ -43,6 +43,9 @@ final class LevitWebSocketRelay {
   /// 5. Active plus in-flight upgrading connections below
   ///    [LevitMcpConfig.maxConnections] (`503` when full).
   /// 6. Valid WebSocket upgrade request (`400` otherwise).
+  ///
+  /// A request that cannot be parsed, such as one with an invalid query
+  /// encoding, is answered with `400` and never stops the relay.
   ///
   /// Upgraded sockets reserve a connection slot during handshake, enable a 30s
   /// WebSocket keep-alive ping interval, and forward any `?appId=` query
@@ -67,6 +70,15 @@ final class LevitWebSocketRelay {
 
   /// Number of currently connected producer WebSockets.
   int get activeConnections => _activeConnections.length;
+
+  // An error that escapes a request handler would end the whole process.
+  Future<void> _serve(HttpRequest request) async {
+    try {
+      await _handleRequest(request);
+    } catch (_) {
+      await _reject(request.response, HttpStatus.badRequest, 'Bad request.');
+    }
+  }
 
   Future<void> _handleRequest(HttpRequest request) async {
     final response = request.response;
@@ -134,7 +146,11 @@ final class LevitWebSocketRelay {
     attachProducerStream(
       stream: socket,
       send: socket.add,
-      closeConnection: ([code]) => socket.close(code),
+      closeConnection: ([code]) {
+        // A pending keep-alive timer outlives the socket.
+        socket.pingInterval = null;
+        return socket.close(code);
+      },
       appId: appId,
       binary:
           request.uri.queryParameters['levitBinary'] ==

@@ -28,6 +28,7 @@ library;
 export 'src/scope_library.dart'
     hide
         LevitDependencyInitObserver,
+        LevitDrainAbandonable,
         LevitDrainable,
         LevitExecutionBoundary,
         LevitScopeProgressObserver,

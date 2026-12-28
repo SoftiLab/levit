@@ -45,8 +45,11 @@ class _RouteBinding extends StatefulWidget {
     List<Object?> scopeArgs,
   ) builder;
 
-  const _RouteBinding(
-      {this.args, required this.ownerLabel, required this.builder});
+  const _RouteBinding({
+    this.args,
+    required this.ownerLabel,
+    required this.builder,
+  });
 
   @override
   State<_RouteBinding> createState() => _RouteBindingState();
@@ -69,6 +72,7 @@ class _RouteBindingState extends State<_RouteBinding> {
   ModalRoute<dynamic>? _route;
   Animation<double>? _routeAnimation;
   Animation<double>? _secondaryAnimation;
+  bool _visibilitySyncScheduled = false;
 
   @override
   void didChangeDependencies() {
@@ -128,11 +132,13 @@ class _RouteBindingState extends State<_RouteBinding> {
         _visibility.hasListener &&
         SchedulerBinding.instance.schedulerPhase ==
             SchedulerPhase.persistentCallbacks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _visibility.value != next) {
-          _visibility.value = next;
-        }
-      });
+      if (!_visibilitySyncScheduled) {
+        _visibilitySyncScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _visibilitySyncScheduled = false;
+          if (mounted) _syncVisibility(allowDefer: false);
+        });
+      }
       return;
     }
     _visibility.value = next;
@@ -141,7 +147,7 @@ class _RouteBindingState extends State<_RouteBinding> {
   @override
   void dispose() {
     _unsubscribeFromRoute();
-    unawaited(_visibility.close().catchError(_reportScopeCleanupError));
+    unawaited(_visibility.dispose().catchError(_reportScopeCleanupError));
     super.dispose();
   }
 
@@ -160,29 +166,28 @@ class _RouteBindingState extends State<_RouteBinding> {
 
 /// A route-aware wrapper around [LScope].
 ///
-/// [LRouteScope] keeps the underlying dependency scope widget-tree-bound, but
-/// also binds that scope to the current [ModalRoute]. When the route identity
-/// changes, the local scope is recreated. Descendants can observe the current
-/// route visibility ([LRouteVisibility.current], [LRouteVisibility.covered],
-/// or [LRouteVisibility.inactive]) through [visibilityOf].
+/// [LRouteScope] keeps the underlying dependency scope widget-tree-bound, while
+/// binding its lifetime to the current [ModalRoute]. When the route identity
+/// changes, the local scope is recreated. Descendants can observe route
+/// visibility ([LRouteVisibility.current], [LRouteVisibility.covered], or
+/// [LRouteVisibility.inactive]) through [visibilityOf].
 ///
-/// **Visibility update timing:** Updates observed during
-/// `didChangeDependencies` while [SchedulerPhase.persistentCallbacks] is active
-/// (when the visibility signal already has listeners) are deferred to a
-/// post-frame callback so reactive listeners are never notified mid-build.
-/// Route animation status transitions update synchronously.
+/// Use [LRouteScope.async] for asynchronous route scope initialization.
 ///
 /// ```dart
 /// LRouteScope(
-///   configure: (scope) => scope.put<DetailsController>(() => DetailsController()),
+///   configure: (scope) => scope.put(DetailsController.new),
 ///   child: const DetailsPage(),
 /// )
 /// ```
 ///
 /// {@category Flutter Widgets & Interop}
 class LRouteScope extends StatelessWidget {
-  /// Optional callback to register dependencies in this scope.
-  final void Function(LevitScope scope)? configure;
+  /// Registers dependencies in this scope. A returned future delays [child]
+  /// until setup succeeds, as in [LRouteScope.async].
+  final dynamic Function(LevitScope scope)? configure;
+
+  final FutureOr<void> Function(LevitScope scope)? _asyncConfigure;
 
   /// The widget subtree that will have access to this scope.
   final Widget child;
@@ -199,14 +204,45 @@ class LRouteScope extends StatelessWidget {
   /// when route identity changes.
   final List<Object?>? args;
 
-  /// Creates a route-bound dependency scope.
+  /// Optional loading builder (used with [LRouteScope.async] or predecessor draining).
+  final Widget Function(BuildContext context)? loading;
+
+  /// Optional error builder rendered when setup fails.
+  final Widget Function(BuildContext context, Object error)? error;
+
+  /// Creates a synchronously configured route-bound dependency scope.
   const LRouteScope({
     super.key,
     this.configure,
     required this.child,
     this.name,
     this.args,
-  });
+    this.loading,
+    this.error,
+  }) : _asyncConfigure = null;
+
+  /// Creates an asynchronously initialized route-bound dependency scope.
+  ///
+  /// ```dart
+  /// LRouteScope.async(
+  ///   configure: (scope) async {
+  ///     scope.lazyPutAsync(SessionService.load);
+  ///     await scope.findAsync<SessionService>();
+  ///   },
+  ///   loading: (_) => const CircularProgressIndicator(),
+  ///   child: const SessionPage(),
+  /// )
+  /// ```
+  const LRouteScope.async({
+    super.key,
+    required FutureOr<void> Function(LevitScope scope) configure,
+    required this.child,
+    this.name,
+    this.loading,
+    this.error,
+    this.args,
+  })  : configure = null,
+        _asyncConfigure = configure;
 
   /// A shorthand for creating a route-bound scope and immediately registering
   /// a dependency.
@@ -215,7 +251,7 @@ class LRouteScope extends StatelessWidget {
     Key? key,
     required Widget child,
     String? name,
-    String? tag,
+    Object? tag,
     bool permanent = false,
     List<Object?>? args,
   }) {
@@ -231,15 +267,14 @@ class LRouteScope extends StatelessWidget {
   }
 
   /// A shorthand for creating a route-bound scope and registering a lazy
-  /// dependency.
+  /// singleton dependency.
   static LRouteScope lazyPut<S>(
     S Function() builder, {
     Key? key,
     required Widget child,
     String? name,
-    String? tag,
+    Object? tag,
     bool permanent = false,
-    bool isFactory = false,
     List<Object?>? args,
   }) {
     return LRouteScope(
@@ -247,27 +282,43 @@ class LRouteScope extends StatelessWidget {
       name: name,
       args: args,
       configure: (s) {
-        s.lazyPut<S>(
-          builder,
-          tag: tag,
-          permanent: permanent,
-          isFactory: isFactory,
-        );
+        s.lazyPut<S>(builder, tag: tag, permanent: permanent);
+      },
+      child: child,
+    );
+  }
+
+  /// A shorthand for creating a route-bound scope and registering a factory
+  /// dependency.
+  static LRouteScope putFactory<S>(
+    S Function() builder, {
+    Key? key,
+    required Widget child,
+    String? name,
+    Object? tag,
+    bool permanent = false,
+    List<Object?>? args,
+  }) {
+    return LRouteScope(
+      key: key,
+      name: name,
+      args: args,
+      configure: (s) {
+        s.putFactory<S>(builder, tag: tag, permanent: permanent);
       },
       child: child,
     );
   }
 
   /// A shorthand for creating a route-bound scope and registering an async
-  /// lazy dependency.
+  /// lazy singleton dependency.
   static LRouteScope lazyPutAsync<S>(
     Future<S> Function() builder, {
     Key? key,
     required Widget child,
     String? name,
-    String? tag,
+    Object? tag,
     bool permanent = false,
-    bool isFactory = false,
     List<Object?>? args,
   }) {
     return LRouteScope(
@@ -275,19 +326,36 @@ class LRouteScope extends StatelessWidget {
       name: name,
       args: args,
       configure: (s) {
-        s.lazyPutAsync<S>(
-          builder,
-          tag: tag,
-          permanent: permanent,
-          isFactory: isFactory,
-        );
+        s.lazyPutAsync<S>(builder, tag: tag, permanent: permanent);
       },
       child: child,
     );
   }
 
-  /// The [ModalRoute] currently bound to the nearest [LRouteScope] or
-  /// [LAsyncRouteScope], or `null` if no route scope ancestor exists.
+  /// A shorthand for creating a route-bound scope and registering an async
+  /// factory dependency.
+  static LRouteScope putFactoryAsync<S>(
+    Future<S> Function() builder, {
+    Key? key,
+    required Widget child,
+    String? name,
+    Object? tag,
+    bool permanent = false,
+    List<Object?>? args,
+  }) {
+    return LRouteScope(
+      key: key,
+      name: name,
+      args: args,
+      configure: (s) {
+        s.putFactoryAsync<S>(builder, tag: tag, permanent: permanent);
+      },
+      child: child,
+    );
+  }
+
+  /// The [ModalRoute] currently bound to the nearest [LRouteScope], or `null`
+  /// if no route scope ancestor exists.
   ///
   /// Set [listen] to `true` to rebuild when the bound route changes.
   static ModalRoute<dynamic>? routeOf(
@@ -296,28 +364,18 @@ class LRouteScope extends StatelessWidget {
   }) =>
       _RouteScopeProvider.of(context, listen: listen)?.route;
 
-  /// Reactive visibility for the nearest [LRouteScope] or [LAsyncRouteScope],
-  /// or `null` if no route scope ancestor exists.
+  /// Reactive visibility for the nearest [LRouteScope], or `null` if no route
+  /// scope ancestor exists.
   ///
-  /// Observe this with [LBuilder] or [LWatch] when route visibility matters.
-  /// The same [LxReactive] signal instance is preserved across scope
-  /// replacements (with its `ownerId` rebound to the new scope) and closed when
-  /// the route widget unmounts. Set [listen] to `true` only to rebuild if the
-  /// enclosing route scope provider itself changes.
+  /// Observe this with [LWatch] or [LWatch.value] when route visibility matters.
   static LxReactive<LRouteVisibility>? visibilityOf(
     BuildContext context, {
     bool listen = false,
   }) =>
       _RouteScopeProvider.of(context, listen: listen)?.visibility;
 
-  /// Current [LRouteVisibility] value for the nearest [LRouteScope] or
-  /// [LAsyncRouteScope], returning [LRouteVisibility.inactive] if none exists.
-  ///
-  /// **Note on [listen]:** Setting `listen: true` subscribes the widget only to
-  /// changes in the ancestor route-scope provider identity—**not** to
-  /// [LRouteVisibility] value transitions. To rebuild on visibility changes,
-  /// call [visibilityValueOf] inside [LWatch] or observe [visibilityOf] with
-  /// [LBuilder].
+  /// Current [LRouteVisibility] value for the nearest [LRouteScope], returning
+  /// [LRouteVisibility.inactive] if none exists.
   static LRouteVisibility visibilityValueOf(
     BuildContext context, {
     bool listen = false,
@@ -326,6 +384,7 @@ class LRouteScope extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final asyncConfigure = _asyncConfigure;
     return _RouteBinding(
       args: args,
       ownerLabel: 'LRouteScope',
@@ -333,117 +392,25 @@ class LRouteScope extends StatelessWidget {
         final resolvedName = name ??
             route?.settings.name ??
             _uniqueScopeName('LRouteScope', context);
+        if (asyncConfigure != null) {
+          return LScope.async(
+            name: resolvedName,
+            args: scopeArgs,
+            configure: (scope) {
+              bindScope(scope);
+              return asyncConfigure(scope);
+            },
+            loading: loading,
+            error: error,
+            child: child,
+          );
+        }
         return LScope(
           name: resolvedName,
           args: scopeArgs,
           configure: (scope) {
             bindScope(scope);
-            configure?.call(scope);
-          },
-          child: child,
-        );
-      },
-    );
-  }
-}
-
-/// An async route-aware wrapper around [LAsyncScope].
-///
-/// [LAsyncRouteScope] keeps async dependency initialization widget-tree-bound,
-/// but resets that local scope when the current [ModalRoute] identity changes.
-/// Descendants can observe the current route visibility through [visibilityOf]
-/// (with the same post-frame update deferral and signal reuse as
-/// [LRouteScope]).
-///
-/// ```dart
-/// LAsyncRouteScope(
-///   configure: (scope) async {
-///     scope.lazyPutAsync(() => SessionService.load());
-///     await scope.findAsync<SessionService>();
-///   },
-///   loading: (_) => const CircularProgressIndicator(),
-///   child: const SessionPage(),
-/// )
-/// ```
-///
-/// {@category Flutter Widgets & Interop}
-class LAsyncRouteScope extends StatelessWidget {
-  /// An async callback to register dependencies.
-  final FutureOr<void> Function(LevitScope scope) configure;
-
-  /// The widget subtree to render after initialization.
-  final Widget child;
-
-  /// A descriptive name for the scope.
-  ///
-  /// When omitted, uses the bound route's [RouteSettings.name] when available.
-  /// Otherwise Levit generates a unique framework fallback name.
-  final String? name;
-
-  /// Optional builder for the loading state. Defaults to `SizedBox.shrink()`.
-  final Widget Function(BuildContext context)? loading;
-
-  /// Optional builder for the error state. Defaults to a [Text] describing the
-  /// error.
-  final Widget Function(BuildContext context, Object error)? error;
-
-  /// Optional dependency keys for reactive re-initialization.
-  ///
-  /// The bound [ModalRoute] is always appended internally so the scope resets
-  /// when route identity changes.
-  final List<Object?>? args;
-
-  /// Creates an asynchronously initialized route-bound dependency scope.
-  const LAsyncRouteScope({
-    super.key,
-    required this.configure,
-    required this.child,
-    this.name,
-    this.loading,
-    this.error,
-    this.args,
-  });
-
-  /// Delegates to [LRouteScope.routeOf] (`listen: true` subscribes to bound
-  /// route changes; returns `null` when no route scope ancestor exists).
-  static ModalRoute<dynamic>? routeOf(
-    BuildContext context, {
-    bool listen = false,
-  }) =>
-      LRouteScope.routeOf(context, listen: listen);
-
-  /// Delegates to [LRouteScope.visibilityOf] (returns `null` when no route
-  /// scope ancestor exists).
-  static LxReactive<LRouteVisibility>? visibilityOf(
-    BuildContext context, {
-    bool listen = false,
-  }) =>
-      LRouteScope.visibilityOf(context, listen: listen);
-
-  /// Delegates to [LRouteScope.visibilityValueOf] (returns
-  /// [LRouteVisibility.inactive] when absent; [listen] tracks provider
-  /// identity, not visibility transitions).
-  static LRouteVisibility visibilityValueOf(
-    BuildContext context, {
-    bool listen = false,
-  }) =>
-      LRouteScope.visibilityValueOf(context, listen: listen);
-
-  @override
-  Widget build(BuildContext context) {
-    return _RouteBinding(
-      args: args,
-      ownerLabel: 'LAsyncRouteScope',
-      builder: (context, route, bindScope, scopeArgs) {
-        final resolvedName = name ??
-            route?.settings.name ??
-            _uniqueScopeName('LAsyncRouteScope', context);
-        return LAsyncScope(
-          name: resolvedName,
-          args: scopeArgs,
-          configure: (scope) {
-            bindScope(scope);
-            return configure(scope);
+            return configure?.call(scope);
           },
           loading: loading,
           error: error,

@@ -1,3 +1,98 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Breaking
+
+- Rename `LxReactive.close()` / `LxWorker.close()` to `dispose()`.
+- Remove the deprecated `showWaiting` parameter on `LxComputed.async`,
+  `LxComputed.deferred`, and `LxAsyncComputed` (use `emitWaitingOnRecompute`).
+- Remove `LxFunctionExtension` and `LxAsyncFunctionExtension` (`(() => ...).lx`
+  and `.lxStatic`); use `LxComputed(...)` or `lxComputed(...)`.
+- Remove `LxFuture.from` (pass the future directly to `LxFuture(...)`).
+- Remove the `isLoading` alias on `LxStatus` and `LxStatusReactiveExtensions`
+  (use `isWaiting`).
+- Rename `Lx.enableWatchMonitoring` to `Lx.enableWorkerStats`.
+
+## 0.4.0
+
+Neither 0.3.1 nor 0.4.0 was published to pub.dev. Their changes ship in 0.5.0.
+
+### Breaking
+
+- Asynchronous `LxWorker` failures go to the current `Zone` even when worker
+  statistics are enabled. So do errors thrown by `onProcessingError`.
+- An error thrown by an observer when an `LxFuture` or `LxAsyncComputed`
+  completes goes to the current `Zone` right away instead of surfacing from
+  `close()`.
+- A computed value keeps its result while nobody observes it, and observing it
+  again doesn't run it unless its inputs changed. Make everything that it reads
+  reactive, or call `refresh()`.
+- `LxComputed.refresh()` notifies listeners if the computation returns the same
+  mutable object again.
+- `LxStream` reports a failed subscription, such as a second listen on a
+  single-subscription stream, as an `LxError` instead of throwing.
+- Computed values that read a sensitive source, and streams derived from one,
+  are now sensitive too. Set `isSensitive = false` on a derived value that is
+  safe to show.
+- Closed collections no longer change their backing storage. `removeAt`,
+  `removeLast`, `update` and `putIfAbsent` throw `StateError` after close, and
+  other mutations do nothing.
+
+### Added
+
+- Add `emitWaitingOnRecompute` to `LxAsyncComputed`, `LxComputed.async` and
+  `LxComputed.deferred`. The default remains `false`. A non-null value takes
+  precedence over `showWaiting`, deprecated for removal in 0.5.0.
+- Add the SPI marker `LevitReactiveErrorObserver` for tools that record listener
+  errors without handling them, and `LxSpi` hooks for triggered work and zones.
+- Add the SPI marker `LevitComputedObserver`, `LxSpi.resultVersion`
+  and `LxSpi.hasChangedSince`. Widgets use them to skip a rebuild when a
+  computed result stays the same.
+- Add the SPI hooks `LxSpi.addReader` and `LxSpi.removeReader` for listeners
+  that read a computed value again when they are notified.
+
+### Fixed
+
+- Stop workers, async computed values and async batches that keep triggering
+  their own next run from growing memory or overflowing the stack.
+- Return current computed values when they are read inside a synchronous or
+  asynchronous batch.
+- Run a computed value without listeners once per change, however often other
+  computed values or observers read it. Chains that read each value twice used
+  to double the work at every level.
+- Start one `LxAsyncComputed` run when a batch changes several of its inputs,
+  and don't let an abandoned run hold back the run of a new observer.
+- Invalidate consumers when an inactive computed value is refreshed, and let a
+  failed eager computed value recover when an input it read changes.
+- Let a computed value that reads a failing computed value for the first time
+  recover together with it.
+- Report the failure of an eager computed value, such as one from
+  `select(...)`, to the computed values that read it, even if a plain listener
+  or a stream subscriber observes it too. They used to keep the old result.
+- Return the current result when a batch repairs the failed input of a computed
+  value and reads that value before it ends.
+- Report the error of an input that closes its reader and then fails in a chain
+  of more than 64 computed values, instead of a null check error.
+- Support chains of computed values of any depth. They used to overflow the
+  stack at about 20,000 levels in debug mode and 40,000 in release mode.
+- Keep a worker running after its callback, error handler or statistics
+  listener throws.
+- Keep the entries when a reactive map is assigned a view of itself.
+- Preserve normal notification order and coalescing for writes inside
+  listeners while an unrelated `batchAsync` is open.
+
+### Performance
+
+- A computed value without listeners runs again only if one of its inputs has
+  another result, also through chains of computed values.
+- Reopening a screen reuses computed results whose inputs didn't change,
+  including those of values that read list lengths, items or map keys.
+- Writes, batches and updates of many observers do less work.
+- Updating chains of more than 64 computed values does less work.
+- Every computed value in a chain now checks its own inputs. A chain of trivial
+  computed values takes a few dozen nanoseconds longer per value than in 0.3.0.
+
 ## 0.3.0
 
 - Match repeated passes over computed inputs by identity while preserving

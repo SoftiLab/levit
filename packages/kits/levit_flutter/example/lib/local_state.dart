@@ -5,7 +5,7 @@ import 'package:levit_flutter/levit_flutter.dart';
 /// Run with `flutter run -t lib/local_state.dart` from this example package.
 ///
 /// Ephemeral UI state without a scope or a controller:
-/// - [HoverCard] keeps hover and tap state inline with `LStateBuilder`.
+/// - [HoverCard] keeps hover and tap state inline with `LLocalState`.
 /// - [Spinner] is an ordinary `StatefulWidget` that keeps Flutter's ticker and
 ///   lifecycle, and adds Levit ownership with `LevitStateMixin`.
 void main() {
@@ -41,7 +41,7 @@ class HoverCard extends StatelessWidget {
   final String label;
 
   @override
-  Widget build(BuildContext context) => LStateBuilder(
+  Widget build(BuildContext context) => LLocalState(
         create: () => (hovered: false.lx, taps: 0.lx),
         builder: (context, s) => MouseRegion(
           onEnter: (_) => s.hovered.value = true,

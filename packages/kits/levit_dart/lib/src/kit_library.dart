@@ -16,12 +16,18 @@ import 'package:levit_dart_core/spi.dart';
 
 import 'utilities/isolate_bridge.dart';
 
+part 'mixins/task_history.dart';
+part 'mixins/task_projections.dart';
 part 'mixins/tasks_mixin.dart';
 part 'mixins/time_mixin.dart';
 part 'mixins/execution_loop_mixin.dart';
 part 'utilities/task_engine_models.dart';
+part 'utilities/task_events.dart';
+part 'utilities/task_tracker.dart';
+part 'utilities/task_isolate.dart';
 part 'utilities/task_group.dart';
 part 'utilities/async_map.dart';
+part 'utilities/async_map_resource.dart';
 part 'utilities/task_engine_cache.dart';
 part 'utilities/task_engine_queue.dart';
 part 'utilities/levit_task_engine.dart';

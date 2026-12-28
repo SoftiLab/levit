@@ -133,7 +133,7 @@ class ProjectController extends LevitController {
 
     // Showcase: Lx.select (Pillar 6)
     // Optimization: Only notifies when length changes, ignoring other node updates
-    nodeCount = (() => engine.nodes.length).lx;
+    nodeCount = LxComputed(() => engine.nodes.length);
 
     // Showcase: LxStream (Pillar 6)
     // Wraps a Dart Stream into a reactive Lx value

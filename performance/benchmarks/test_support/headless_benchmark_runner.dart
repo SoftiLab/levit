@@ -24,7 +24,6 @@ class HeadlessBenchmarkRunner {
   ) async {
     final impl = benchmark.createImplementation(framework);
     final samples = <int>[];
-    bool success = true;
     String? error;
 
     try {
@@ -45,33 +44,18 @@ class HeadlessBenchmarkRunner {
         await Future.delayed(Duration.zero);
       }
     } catch (e, stack) {
-      success = false;
       error = '$e\n$stack';
       print('Error running ${benchmark.name} for ${framework.label}: $e');
     } finally {
       try {
         await impl.teardown();
       } catch (e, stack) {
-        success = false;
         error = [if (error != null) error, 'Teardown: $e\n$stack'].join('\n');
         print('Error tearing down ${benchmark.name}: $e');
       }
     }
 
-    return BenchmarkResult(
-      framework: framework,
-      benchmarkName: benchmark.name,
-      classification: benchmark.classification,
-      comparisonNote: benchmark.comparisonNote,
-      implementationLabel: benchmark.implementationLabel(framework),
-      measurement: benchmark.isUI
-          ? 'Widget-test pump wall time (not device rendering)'
-          : 'Completed logic work (wall time)',
-      samplesMicros: success ? samples : const [],
-      warmupIterations: warmupIterations,
-      success: success,
-      error: error,
-    );
+    return _result(benchmark, framework, samples, error);
   }
 
   /// Runs a UI benchmark using WidgetTester.
@@ -82,7 +66,6 @@ class HeadlessBenchmarkRunner {
   ) async {
     final impl = benchmark.createImplementation(framework);
     final samples = <int>[];
-    bool success = true;
     String? error;
 
     try {
@@ -116,25 +99,31 @@ class HeadlessBenchmarkRunner {
         samples.add(stopwatch.elapsedMicroseconds);
       }
     } catch (e, stack) {
-      success = false;
       error = '$e\n$stack';
       print('Error running ${benchmark.name} for ${framework.label}: $e');
     } finally {
       try {
         await tester.pumpWidget(const SizedBox.shrink());
       } catch (e, stack) {
-        success = false;
         error = [if (error != null) error, 'Unmount: $e\n$stack'].join('\n');
       }
       try {
         await impl.teardown();
       } catch (e, stack) {
-        success = false;
         error = [if (error != null) error, 'Teardown: $e\n$stack'].join('\n');
         print('Error tearing down ${benchmark.name}: $e');
       }
     }
 
+    return _result(benchmark, framework, samples, error);
+  }
+
+  BenchmarkResult _result(
+    Benchmark benchmark,
+    Framework framework,
+    List<int> samples,
+    String? error,
+  ) {
     return BenchmarkResult(
       framework: framework,
       benchmarkName: benchmark.name,
@@ -144,9 +133,9 @@ class HeadlessBenchmarkRunner {
       measurement: benchmark.isUI
           ? 'Widget-test pump wall time (not device rendering)'
           : 'Completed logic work (wall time)',
-      samplesMicros: success ? samples : const [],
+      samplesMicros: error == null ? samples : const [],
       warmupIterations: warmupIterations,
-      success: success,
+      success: error == null,
       error: error,
     );
   }

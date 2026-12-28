@@ -23,7 +23,7 @@ class ServerController extends LevitController {
   final clients = <WebSocketChannel>{}.lx;
 
   /// Computed property for logging/monitoring.
-  late final clientCount = (() => clients.length).lx;
+  late final clientCount = lxComputed(() => clients.length);
 
   /// Whether to auto-start the server on initialization.
   final bool autoStart;

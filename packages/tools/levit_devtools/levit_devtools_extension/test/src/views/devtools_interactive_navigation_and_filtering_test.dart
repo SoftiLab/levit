@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_devtools_extension/src/client/devtools_client.dart';
 import 'package:levit_devtools_extension/src/views/levit_devtools_screen.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 import 'package:levit_monitor/spi.dart';
 
 import '../../inspector_controller_test.dart';
@@ -353,7 +353,14 @@ void main() {
           await tester.pumpAndSettle();
         }
 
+        await tap(find.byKey(const ValueKey('registration:1:AuthService')));
+        expect(find.text('Alias of'), findsOneWidget);
+        expect(find.text('BaseAuth'), findsOneWidget);
+        expect(find.text('permanent · singleton'), findsOneWidget);
+        expect(find.text('Closing'), findsNothing);
+
         await tap(find.byKey(const ValueKey('reactive:10')));
+        expect(find.text('Alias of'), findsNothing);
         expect(find.text('105'), findsOneWidget);
         await tap(find.byKey(const ValueKey('Read by reactive:11')));
         expect(find.text('109'), findsOneWidget);
@@ -435,7 +442,7 @@ void main() {
       (tester) async {
         late FakeDevToolsClient scopedClient;
         var factoryCalls = 0;
-        final lifecycle = LevitScopeLifecycleController();
+        final lifecycle = LScopeController();
 
         await tester.pumpWidget(
           MaterialApp(

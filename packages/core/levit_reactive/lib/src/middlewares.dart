@@ -186,6 +186,8 @@ abstract class LevitReactiveMiddleware {
   static bool _hasGraphChangeMiddlewares = false;
   static bool _hasListenerMiddlewares = false;
   static bool _hasErrorMiddlewares = false;
+  // Whether any of them takes over errors instead of only observing them.
+  static bool _hasErrorHandlers = false;
 
   static void _updateFlags() {
     _middlewareSnapshot = List<LevitReactiveMiddleware>.unmodifiable(
@@ -198,6 +200,7 @@ abstract class LevitReactiveMiddleware {
     _hasGraphChangeMiddlewares = false;
     _hasListenerMiddlewares = false;
     _hasErrorMiddlewares = false;
+    _hasErrorHandlers = false;
 
     for (final mw in _middlewares) {
       if (mw.onSet != null) _hasSetMiddlewares = true;
@@ -208,7 +211,10 @@ abstract class LevitReactiveMiddleware {
       if (mw.startedListening != null || mw.stoppedListening != null) {
         _hasListenerMiddlewares = true;
       }
-      if (mw.onReactiveError != null) _hasErrorMiddlewares = true;
+      if (mw.onReactiveError != null) {
+        _hasErrorMiddlewares = true;
+        if (mw is! LevitReactiveErrorObserver) _hasErrorHandlers = true;
+      }
     }
   }
 
@@ -279,11 +285,10 @@ abstract class LevitReactiveMiddleware {
     if (existingStillTokenized) {
       if (!alreadyRegistered) _middlewares.add(middleware);
     } else if (alreadyRegistered) {
-      if (index >= 0) _middlewares.removeAt(index);
-    } else if (index >= 0) {
-      _middlewares[index] = middleware;
+      _middlewares.removeAt(index);
     } else {
-      _middlewares.add(middleware);
+      assert(index >= 0);
+      _middlewares[index] = middleware;
     }
     _updateFlags();
     return middleware;
@@ -368,7 +373,7 @@ abstract class LevitReactiveMiddleware {
   /// [LevitReactiveBatch.isAsync] is `true`; synchronous boundaries close on return.
   LevitReactiveOnBatch? get onBatch => null;
 
-  /// Intercepts reactive disposal during [LxReactive.close].
+  /// Intercepts reactive disposal during [LxReactive.dispose].
   ///
   /// Disposal cannot be prevented: even if a middleware omits `next()` or
   /// throws, the underlying reactive still releases its resources and any
@@ -396,16 +401,18 @@ abstract class LevitReactiveMiddleware {
   ///
   /// Fires only when an existing listener is actually removed (never for
   /// missing listeners, [LxReadable.stream] cancellations, or bulk listener
-  /// clearing during [LxReactive.close] / [LevitReactiveNotifier.dispose]).
+  /// clearing during [LxReactive.dispose] / [LevitReactiveNotifier.dispose]).
   /// `context` is `null` unless invoked inside [LxSpi.runWithContext].
   void Function(LxReactive reactive, LxListenerContext? context)?
       get stoppedListening => null;
 
   /// Observes synchronous listener errors caught during reactive notification.
   ///
-  /// Registering **any** middleware with a non-null [onReactiveError]
-  /// suppresses rethrowing listener errors to the state writer and routes them
-  /// here instead. Applies only to synchronous notifier listener errors (not
+  /// Registering a middleware with a non-null [onReactiveError] suppresses
+  /// rethrowing listener errors to the state writer and routes them here
+  /// instead, so the callback must report them. Middleware that implements the
+  /// SPI marker `LevitReactiveErrorObserver`, such as Levit's monitor, only
+  /// observes: the writer still receives the error. Applies only to synchronous notifier listener errors (not
   /// [LxComputed] compute errors or async [LxWorker] callback rejections).
   void Function(Object error, StackTrace? stack, LxReactive? context)?
       get onReactiveError => null;
@@ -542,6 +549,9 @@ abstract class _LevitReactiveMiddlewareChain {
     }
   }
 
+  // Identifies an error that unwinds through several notifications.
+  static StackTrace? _observedStack;
+
   /// Notifies middlewares that an error occurred.
   static void applyOnReactiveError(
     Object error,
@@ -549,12 +559,28 @@ abstract class _LevitReactiveMiddlewareChain {
     LxReactive? context,
   ) {
     if (!LevitReactiveMiddleware._hasErrorMiddlewares) return;
+    if (!LevitReactiveMiddleware._hasErrorHandlers) {
+      if (stack != null && identical(stack, _observedStack)) return;
+      _observedStack = stack;
+    }
     final middlewares = LevitReactiveMiddleware._middlewareSnapshot;
     for (var i = 0; i < middlewares.length; i++) {
       middlewares[i].onReactiveError?.call(error, stack, context);
     }
   }
 }
+
+/// Marks a [LevitReactiveMiddleware] whose
+/// [LevitReactiveMiddleware.onReactiveError] records listener errors without
+/// handling them (`package:levit_reactive/spi.dart`).
+///
+/// Unlike an ordinary error middleware, registering one does not change where
+/// errors go: unless another middleware handles them, the first error is still
+/// rethrown to the state writer and later ones still reach the current [Zone].
+/// Diagnostics tools implement it so that attaching them cannot hide failures.
+///
+/// {@category SPI}
+abstract interface class LevitReactiveErrorObserver {}
 
 /// Advanced optional SPI observer for reactive metadata mutations (`name`,
 /// `ownerId`, `isSensitive`), independent of value notifications

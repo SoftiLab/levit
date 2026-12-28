@@ -1,3 +1,19 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Changed
+
+- Update the bundled DevTools extension to `0.5.0` and require
+  `levit_monitor` at `^0.5.0`.
+
+## 0.4.0
+
+Neither 0.3.1 nor 0.4.0 was published to pub.dev. Their changes ship in 0.5.0.
+
+- Update the bundled DevTools extension to `0.4.0` and require
+  `levit_monitor` at `^0.4.0`.
+
 ## 0.3.0
 
 - Require `levit_monitor` at `^0.3.0`.

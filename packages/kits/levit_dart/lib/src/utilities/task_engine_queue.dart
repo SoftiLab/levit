@@ -2,15 +2,9 @@ part of '../kit_library.dart';
 
 enum _TaskExecutionState { queued, running, completed }
 
-enum _IsolateTaskMessage {
-  cancellationPort,
-  cancelled,
-  progress,
-  success,
-  error,
-}
-
 class _TaskExecutionConfig {
+  // Coalescing replaces the configuration, including the submitter context.
+  final Zone zone = Zone.current;
   FutureOr<dynamic> Function(LevitTaskContext context) task;
   LevitTaskPriority priority;
   LevitRetryPolicy? retryPolicy;
@@ -23,7 +17,7 @@ class _TaskExecutionConfig {
   void Function(double progress)? onProgress;
   void Function()? onCancel;
   void Function(LevitTaskEvent event)? onEvent;
-  LevitTaskMetadata metadata;
+  LevitTaskMeta metadata;
 
   _TaskExecutionConfig({
     required this.task,
@@ -46,6 +40,7 @@ class _TaskExecution {
   final String taskId;
   final Object schedulingKey;
   Timer? deadlineTimer;
+  Timer? graceTimer;
   final String executionId;
   final String ownerPath;
   final DateTime queuedAt;
@@ -60,7 +55,15 @@ class _TaskExecution {
   bool detachedByRestart = false;
   bool inPriorityQueue = false;
   LevitTaskSkipReason? cancellationReason;
-  LevitDisposalFailure? cleanupFailure;
+  final _TaskResultState resultState;
+
+  LxExecutionContext? reactiveContext;
+
+  // Also stands for this execution as the owner of what it triggers.
+  late final _Leaf leaf = _Leaf(this);
+
+  // Callbacks run beside the task body, which never waits for them.
+  void callback(void Function() run) => LxSpi.runTriggered(leaf, run);
 
   _TaskExecution({
     required this.taskId,
@@ -69,17 +72,104 @@ class _TaskExecution {
     required this.ownerPath,
     required this.queuedAt,
     required this.config,
-  });
+  }) : resultState = _TaskResultState(config.group);
+}
+
+// Shared by every result for one execution. Detach the engine on completion
+// so cached handles and futures cannot retain the runner or its callbacks.
+final class _TaskResultState {
+  _TaskResultState(LevitTaskGroup group)
+      : engine = group.engine,
+        reportToZone = group._root;
+
+  LevitTaskEngine? engine;
+  final bool reportToZone;
+  bool failureHandled = false;
+  bool observed = false;
+  LevitDisposalFailure? cleanupFailure;
+
+  void reportUnobserved(Object error, StackTrace stack) {
+    if (observed ||
+        failureHandled ||
+        !reportToZone ||
+        error is LevitTaskCancelledException) {
+      return;
+    }
+    observed = true;
+    Zone.current.handleUncaughtError(error, stack);
+  }
+}
+
+// Only schedule requests zone reporting. Both schedule and submit observe
+// the same failure when a listener attaches, including through outcome.
+final class _TaskResultFuture<T> implements Future<T> {
+  _TaskResultFuture(this._result, this._state);
+
+  final Future<T> _result;
+  final _TaskResultState _state;
+
+  Future<T> get _observed {
+    _state.observed = true;
+    return _result;
+  }
+
+  @override
+  Stream<T> asStream() => _observed.asStream();
+
+  @override
+  Future<T> catchError(Function onError, {bool Function(Object error)? test}) =>
+      _observed.catchError(onError, test: test);
+
+  @override
+  Future<R> then<R>(FutureOr<R> Function(T value) onValue,
+          {Function? onError}) =>
+      _observed.then(onValue, onError: onError);
+
+  @override
+  Future<T> timeout(Duration timeLimit, {FutureOr<T> Function()? onTimeout}) =>
+      _observed.timeout(timeLimit, onTimeout: onTimeout);
+
+  @override
+  Future<T> whenComplete(FutureOr<void> Function() action) =>
+      _observed.whenComplete(action);
 }
 
 class _TaskGroup {
-  final Object key;
-  final ListQueue<_TaskExecution> outstanding = ListQueue<_TaskExecution>();
-  _TaskExecution? coalescedTail;
-
   _TaskGroup(this.key);
 
-  _TaskExecution? get latest => outstanding.isEmpty ? null : outstanding.last;
+  final Object key;
+  _TaskExecution? coalescedTail;
+
+  // Most keys have only one execution. Allocate a FIFO only on contention.
+  _TaskExecution? head;
+  ListQueue<_TaskExecution>? _waiting;
+
+  void add(_TaskExecution execution) {
+    if (head == null) {
+      head = execution;
+    } else {
+      (_waiting ??= ListQueue<_TaskExecution>()).add(execution);
+    }
+  }
+
+  void remove(_TaskExecution execution) {
+    final waiting = _waiting;
+    if (identical(head, execution)) {
+      head =
+          waiting != null && waiting.isNotEmpty ? waiting.removeFirst() : null;
+    } else {
+      waiting?.remove(execution);
+    }
+    if (identical(coalescedTail, execution)) coalescedTail = null;
+  }
+
+  List<_TaskExecution> snapshot() =>
+      [if (head case final first?) first, ...?_waiting];
+
+  _TaskExecution? get latest {
+    final waiting = _waiting;
+    return waiting != null && waiting.isNotEmpty ? waiting.last : head;
+  }
 }
 
 Queue<_TaskExecution> _queueForPriority({

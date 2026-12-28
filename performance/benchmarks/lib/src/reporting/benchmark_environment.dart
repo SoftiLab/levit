@@ -39,6 +39,7 @@ class BenchmarkEnvironment {
   final String benchmarkProfile;
   final int iterations;
   final int warmupIterations;
+  final int rounds;
   final List<String> frameworks;
   final List<String> benchmarks;
   final bool frameworkOrderRotation;
@@ -58,6 +59,7 @@ class BenchmarkEnvironment {
     required this.benchmarkProfile,
     required this.iterations,
     required this.warmupIterations,
+    this.rounds = 1,
     required this.frameworks,
     required this.benchmarks,
     required this.frameworkOrderRotation,
@@ -79,6 +81,7 @@ class BenchmarkEnvironment {
     'benchmarkProfile': benchmarkProfile,
     'iterations': iterations,
     'warmupIterations': warmupIterations,
+    'rounds': rounds,
     'frameworks': frameworks,
     'benchmarks': benchmarks,
     'frameworkOrderRotation': frameworkOrderRotation,
@@ -101,6 +104,7 @@ class BenchmarkEnvironment {
     required String benchmarkProfile,
     required int iterations,
     required int warmupIterations,
+    int rounds = 1,
     required Iterable<Framework> frameworks,
     required Iterable<Benchmark> benchmarks,
     bool frameworkOrderRotation = false,
@@ -119,6 +123,7 @@ class BenchmarkEnvironment {
       benchmarkProfile: benchmarkProfile,
       iterations: iterations,
       warmupIterations: warmupIterations,
+      rounds: rounds,
       frameworks: frameworks.map((framework) => framework.label).toList(),
       benchmarks: benchmarks.map((benchmark) => benchmark.name).toList(),
       frameworkOrderRotation: frameworkOrderRotation,

@@ -53,14 +53,15 @@ with `dart run scripts/check_test_names.dart`. See
    `<T>` in backticks, and specify a language on every fenced code block.
 4. Mark `spi.dart` APIs with `{@category SPI}` and internal/unstable notices;
    show explicit sub-barrel imports (`utilities.dart`, `tasks.dart`,
-   `levit_testing.dart`) when snippets use them.
+   `testing.dart`) when snippets use them.
 5. Do not add resolution-dependent doc lints (`comment_references`,
    `public_member_api_docs`) to `analysis_options.yaml` — they break
    unresolved-import source-only analysis (`scripts/check_source_lints.dart` and
    CodeFactor) and are enforced instead by `scripts/check_docs.dart`.
 6. Follow the [Change-Propagation Matrix](./docs/contributing/DOCUMENTATION_STANDARDS.md#change-propagation-matrix)
+   and [Positioning, Style & Anti-Accretion Rules](./docs/contributing/DOCUMENTATION_STANDARDS.md#positioning-style--anti-accretion-rules)
    so package READMEs, runnable examples, `docs/using/`, `skills/levit/`, and
-   `docs/contributing/` stay in sync with API and tooling changes.
+   `docs/contributing/` stay readable, strength-led, and free of release-note accretion.
 
 ## Repo checks
 

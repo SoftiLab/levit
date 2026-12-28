@@ -117,7 +117,7 @@ void main() {
       return MaterialApp(
         home: LScope(
           args: [arg],
-          child: LAsyncView<int>(
+          child: LView<int>.async(
             resolver: (context) async => LScope.of(context)!.id,
             builder: (_, id) => Text('async-scope:$id'),
           ),

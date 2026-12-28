@@ -7,7 +7,7 @@ import 'package:levit_dart/tasks.dart';
 
 class TaskOwner extends LevitController with LevitTasksMixin {}
 
-class ReactiveTaskOwner extends LevitController with LevitReactiveTasksMixin {}
+class ReactiveTaskOwner extends LevitController with LevitTasksMixin {}
 
 class DelayedCache implements LevitTaskCacheProvider {
   final _inner = LevitTaskCacheProvider.inMemory();
@@ -43,7 +43,7 @@ class FailingService implements LevitLoopService {
   @override
   Future<void> stop() async {
     await gate.future;
-    await status.close();
+    await status.dispose();
     throw error;
   }
 }

@@ -1,6 +1,6 @@
 ## Levit Bubbles
 
-A minimal Flutter example demonstrating **Levit as a lifecycle-aware, time-driven reactive runtime**, not just a state container.
+A compact Flutter example demonstrating readable, lifecycle-aware reactive loops and fine-grained domain updates:
 
 This app renders animated circles (“bubbles”) that:
 
@@ -99,11 +99,7 @@ All with minimal boilerplate.
 
 ### Key takeaway
 
-Levit is best understood as:
-
-> A runtime for orchestrating reactive systems over time — not just a state management library.
-
-This example shows that philosophy in its smallest complete form.
+Controller-owned loops, app-lifecycle pause separation, and fine-grained reactive fields keep time-driven Flutter features easy to read and cleanly disposed on unmount.
 
 ## Countdown and ValueListenable interoperability
 
@@ -116,7 +112,7 @@ The adapter never takes ownership of its source, and this example uses no storag
 ## Local widget state
 
 Run `flutter run -t lib/local_state.dart` from this directory. `HoverCard`
-keeps hover and tap state inline with `LStateBuilder`: no scope, no controller,
+keeps hover and tap state inline with `LLocalState`: no scope, no controller,
 and every reactive it creates closes when the card unmounts. `Spinner` is an
 ordinary `StatefulWidget` that keeps Flutter's ticker and lifecycle and adds
 Levit ownership with `LevitStateMixin`, so its `AnimationController` and

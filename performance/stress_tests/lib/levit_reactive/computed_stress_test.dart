@@ -35,8 +35,8 @@ void main() {
         'Propagated change through $depth nodes in ${sw.elapsedMilliseconds}ms',
       );
 
-      source.close();
-      current.close();
+      source.dispose();
+      current.dispose();
     });
 
     test('Diamond Graph - Glitch Freedom', () {
@@ -93,9 +93,9 @@ void main() {
       expect(result, (BigInt.one << (layers + 1)).toDouble());
       expect(recomputeCount, 1);
       for (final node in nodes.reversed) {
-        node.close();
+        node.dispose();
       }
-      source.close();
+      source.dispose();
     });
 
     test('Fan-In - One LxComputed observing 5k sources', () {
@@ -127,9 +127,9 @@ void main() {
       );
 
       for (final s in sources) {
-        s.close();
+        s.dispose();
       }
-      sum.close();
+      sum.dispose();
     });
   });
 }

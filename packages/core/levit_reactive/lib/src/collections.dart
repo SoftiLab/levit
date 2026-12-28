@@ -12,6 +12,9 @@ part of 'reactive_library.dart';
 /// - Whole-list reads: `iterator`, `contains`, `forEach`, `map`, `where`,
 ///   `indexOf`, and other full-collection traversals.
 ///
+/// After close, void mutations do nothing and [remove] returns false.
+/// [removeAt] and [removeLast] throw [StateError].
+///
 /// **Ownership:** [LxList] borrows its elements—removing an element does not
 /// close or dispose it. Passing `initial` to [LxList.new] wraps that list by
 /// reference; use [LxList.from] or `.lx` to copy into a fresh backing list.
@@ -89,6 +92,7 @@ class LxList<E> extends LxVar<List<E>>
 
   @override
   void operator []=(int index, E element) {
+    if (isDisposed) return;
     _value[index] = element;
     _changed(address: index, single: true);
   }
@@ -100,6 +104,7 @@ class LxList<E> extends LxVar<List<E>>
     int Function(int before, int after) end,
     V Function(List<E>) edit,
   ) {
+    if (isDisposed) throw StateError('Collection is closed.');
     final before = _count;
     final V result;
     try {
@@ -121,6 +126,7 @@ class LxList<E> extends LxVar<List<E>>
 
   @override
   void add(E element) {
+    if (isDisposed) return;
     final index = _count;
     _value.add(element);
     _changed(address: index, single: true);
@@ -133,6 +139,7 @@ class LxList<E> extends LxVar<List<E>>
 
   @override
   bool remove(Object? element) {
+    if (isDisposed) return false;
     final count = _count;
     final index = !_hasChannels ? -1 : _value.indexWhere((v) => v == element);
     final removed = _value.remove(element);
@@ -159,16 +166,19 @@ class LxList<E> extends LxVar<List<E>>
 
   @override
   void clear() {
+    if (isDisposed) return;
     mutate((list) => list.clear());
   }
 
   @override
   void insert(int index, E element) {
+    if (isDisposed) return;
     _rangeEdit(index, max, (list) => list.insert(index, element));
   }
 
   @override
   void insertAll(int index, Iterable<E> iterable) {
+    if (isDisposed) return;
     _rangeEdit(
       index,
       (a, b) => a == b ? index : b,
@@ -188,6 +198,7 @@ class LxList<E> extends LxVar<List<E>>
 
   @override
   E removeLast() {
+    if (isDisposed) throw StateError('Collection is closed.');
     final index = _count - 1;
     final result = _value.removeLast();
     _changed(address: index, single: true);
@@ -196,6 +207,7 @@ class LxList<E> extends LxVar<List<E>>
 
   @override
   void setAll(int index, Iterable<E> iterable) {
+    if (isDisposed) return;
     if (iterable is List<E>) {
       final end = index + iterable.length;
       _rangeEdit(index, (_, __) => end, (list) => list.setAll(index, iterable));
@@ -217,6 +229,7 @@ class LxList<E> extends LxVar<List<E>>
 
   @override
   void setRange(int start, int end, Iterable<E> iterable, [int skipCount = 0]) {
+    if (isDisposed) return;
     _rangeEdit(
       start,
       (_, __) => end,
@@ -226,6 +239,7 @@ class LxList<E> extends LxVar<List<E>>
 
   @override
   void removeRange(int start, int end) {
+    if (isDisposed) return;
     _rangeEdit(
       start,
       (a, b) => a == b ? start : a,
@@ -235,6 +249,7 @@ class LxList<E> extends LxVar<List<E>>
 
   @override
   void fillRange(int start, int end, [E? fill]) {
+    if (isDisposed) return;
     _rangeEdit(
       start,
       (_, __) => end,
@@ -244,6 +259,7 @@ class LxList<E> extends LxVar<List<E>>
 
   @override
   void replaceRange(int start, int end, Iterable<E> newContents) {
+    if (isDisposed) return;
     _rangeEdit(
       start,
       (a, b) => a == b ? end : max(a, b),
@@ -259,6 +275,7 @@ class LxList<E> extends LxVar<List<E>>
 
   @override
   set first(E element) {
+    if (isDisposed) return;
     _value.first = element;
     _changed(address: 0, single: true);
   }
@@ -272,6 +289,7 @@ class LxList<E> extends LxVar<List<E>>
 
   @override
   set last(E element) {
+    if (isDisposed) return;
     _value.last = element;
     _changed(address: _count - 1, single: true);
   }
@@ -409,6 +427,7 @@ class LxList<E> extends LxVar<List<E>>
   ///
   /// No-ops if [elements] is identical to `this` or the current backing list.
   void assign(Iterable<E> elements) {
+    if (isDisposed) return;
     if (identical(elements, this) || identical(elements, _value)) return;
     final copy = List<E>.of(elements);
     mutate(
@@ -453,6 +472,9 @@ class _ListIndexMap<E> extends UnmodifiableMapBase<int, E> {
 ///   `isNotEmpty`, `keys`, and [entry].
 /// - Whole-map reads: `values`, `entries`, `containsValue`, `forEach`, and
 ///   `map`.
+///
+/// After close, void mutations do nothing and [remove] returns null.
+/// [update] and [putIfAbsent] throw [StateError] before invoking user code.
 ///
 /// **Ownership:** [LxMap] borrows its values—removing an entry does not close
 /// or dispose it. Passing `initial` to [LxMap.new] wraps that map by reference
@@ -520,14 +542,19 @@ class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
 
   @override
   void operator []=(K key, V val) {
+    if (isDisposed) return;
     _value[key] = val;
     _changed(address: key, single: true);
   }
 
   @override
-  void addAll(Map<K, V> other) => addEntries(other.entries);
+  void addAll(Map<K, V> other) {
+    if (!isDisposed) addEntries(other.entries);
+  }
+
   @override
   void addEntries(Iterable<MapEntry<K, V>> entries) {
+    if (isDisposed) return;
     final touched = !_hasChannels
         ? null
         : (_standardAddresses ? <Object?>{} : Set<Object?>.identity());
@@ -543,6 +570,7 @@ class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
 
   @override
   V? remove(Object? key) {
+    if (isDisposed) return null;
     if (!_value.containsKey(key)) return null;
     final old = _value.remove(key);
     _changed(address: key, single: true);
@@ -554,6 +582,7 @@ class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
       mutate((m) => m.removeWhere(test));
   @override
   void clear() {
+    if (isDisposed) return;
     if (_value.isEmpty) return;
     _value.clear();
     _changed();
@@ -561,6 +590,7 @@ class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
 
   @override
   V update(K key, V Function(V) update, {V Function()? ifAbsent}) {
+    if (isDisposed) throw StateError('Collection is closed.');
     final result = _value.update(key, update, ifAbsent: ifAbsent);
     _changed(address: key, single: true);
     return result;
@@ -568,6 +598,7 @@ class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
 
   @override
   void updateAll(V Function(K, V) update) {
+    if (isDisposed) return;
     final touched = !_hasChannels
         ? null
         : (_standardAddresses ? <Object?>{} : Set<Object?>.identity());
@@ -584,6 +615,7 @@ class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
 
   @override
   V putIfAbsent(K key, V Function() ifAbsent) {
+    if (isDisposed) throw StateError('Collection is closed.');
     final hadKey = _value.containsKey(key);
     final result = _value.putIfAbsent(key, ifAbsent);
     if (!hadKey) _changed(address: key, single: true);
@@ -641,15 +673,20 @@ class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
   @override
   Map<RK, RV> cast<RK, RV>() => Map.castFrom<K, V, RK, RV>(this);
 
-  /// Replaces all entries as one mutation.
+  /// Replaces all entries as one mutation, using the destination's key
+  /// equality even when [other] is a view of the current backing map.
   ///
   /// No-ops if [other] is identical to `this` or the current backing map.
   void assign(Map<K, V> other) {
+    if (isDisposed) return;
     if (identical(other, this) || identical(other, _value)) return;
+    // [other] can be a view of this map, which clearing would empty.
+    // Preserve distinct keys until the destination applies its own equality.
+    final copy = other.entries.toList(growable: false);
     mutate(
       (m) => m
         ..clear()
-        ..addAll(other),
+        ..addEntries(copy),
     );
   }
 }
@@ -661,6 +698,8 @@ class LxMap<K, V> extends _KeyedCollection<Map<K, V>>
 /// `length`, `isEmpty`, `isNotEmpty`, `first`, `last`, `lookup`, or iterating
 /// the set observes the whole set. Lazy iterables and [cast] views follow the
 /// current backing set when [value] is replaced.
+///
+/// After close, void mutations do nothing and boolean mutations return false.
 ///
 /// **Ownership:** [LxSet] borrows its elements—removing an element does not
 /// close or dispose it. Passing `initial` to [LxSet.new] wraps that set by
@@ -706,6 +745,7 @@ class LxSet<E> extends _KeyedCollection<Set<E>> implements Set<E> {
 
   @override
   bool add(E value) {
+    if (isDisposed) return false;
     final result = _value.add(value);
     if (result) _changed(address: value, single: true);
     return result;
@@ -716,6 +756,7 @@ class LxSet<E> extends _KeyedCollection<Set<E>> implements Set<E> {
 
   @override
   bool remove(Object? value) {
+    if (isDisposed) return false;
     final result = _value.remove(value);
     if (result) _changed(address: value, single: true);
     return result;
@@ -739,6 +780,7 @@ class LxSet<E> extends _KeyedCollection<Set<E>> implements Set<E> {
 
   @override
   void clear() {
+    if (isDisposed) return;
     _value.clear();
     _changed();
   }
@@ -870,6 +912,7 @@ class LxSet<E> extends _KeyedCollection<Set<E>> implements Set<E> {
   ///
   /// No-ops if [elements] is identical to `this` or the current backing set.
   void assign(Iterable<E> elements) {
+    if (isDisposed) return;
     if (identical(elements, this) || identical(elements, _value)) return;
     final copy = List<E>.of(elements);
     mutate(

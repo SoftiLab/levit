@@ -41,7 +41,7 @@ class ExtendedLAsyncScopeView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LAsyncScope(
+    return LScope.async(
       configure: (scope) async {
         await Future.delayed(const Duration(milliseconds: 10));
         scope.put(() => TestController());
@@ -115,10 +115,10 @@ void main() {
       expect(find.text('ExtendedScoped: 1'), findsOneWidget);
     });
 
-    testWidgets('LAsyncScope + LView supports Composition', (tester) async {
+    testWidgets('LScope.async + LView supports Composition', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: LAsyncScope(
+          home: LScope.async(
             configure: (scope) async {
               await Future.delayed(const Duration(milliseconds: 10));
               scope.put(() => TestController());
@@ -137,7 +137,7 @@ void main() {
       expect(find.text('AsyncScopeComposition: 1'), findsOneWidget);
     });
 
-    testWidgets('LAsyncScope + LView supports Extension', (tester) async {
+    testWidgets('LScope.async + LView supports Extension', (tester) async {
       await tester.pumpWidget(
         MaterialApp(home: const ExtendedLAsyncScopeView()),
       );

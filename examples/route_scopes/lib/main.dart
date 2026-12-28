@@ -177,7 +177,7 @@ class AsyncProfileRoute extends StatelessWidget {
   Widget build(BuildContext context) {
     final journal = context.levit.find<RouteJournalController>();
 
-    return LAsyncRouteScope(
+    return LRouteScope.async(
       name: 'async-profile-route',
       configure: (scope) async {
         journal.log('Async profile loading started');
@@ -186,7 +186,7 @@ class AsyncProfileRoute extends StatelessWidget {
           () => RouteCounterController(
             title: 'Async Profile Route',
             summary:
-                'Use LAsyncRouteScope when the route owns an async setup step before exposing local dependencies.',
+                'Use LRouteScope.async when the route owns an async setup step before exposing local dependencies.',
             onClosed: () => journal.log('Async profile route disposed'),
           ),
         );
@@ -279,7 +279,7 @@ class _AsyncRouteLoading extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              LBuilder<LRouteVisibility>(
+              LWatch.value<LRouteVisibility>(
                 visibility,
                 (value) => Chip(
                   avatar: const Icon(Icons.route, size: 18),
@@ -290,7 +290,7 @@ class _AsyncRouteLoading extends StatelessWidget {
               const CircularProgressIndicator(),
               const SizedBox(height: 16),
               const Text(
-                'LAsyncRouteScope is preparing route-local dependencies before the page content is exposed.',
+                'LRouteScope.async is preparing route-local dependencies before the page content is exposed.',
               ),
               const SizedBox(height: 24),
               const Expanded(child: _JournalPanel()),
@@ -353,7 +353,7 @@ class _RouteScreen extends StatelessWidget {
                     const SizedBox(height: 12),
                     const _VisibilityChip(),
                     const SizedBox(height: 12),
-                    LBuilder<int>(
+                    LWatch.value<int>(
                       counter,
                       (value) => Text(
                         'Route-local counter: $value',
@@ -399,7 +399,7 @@ class _VisibilityChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final visibility = LRouteScope.visibilityOf(context)!;
 
-    return LBuilder<LRouteVisibility>(
+    return LWatch.value<LRouteVisibility>(
       visibility,
       (value) => Chip(
         avatar: Icon(
@@ -430,7 +430,7 @@ class _JournalPanel extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: LBuilder<List<String>>(journal.entries, (entries) {
+        child: LWatch.value<List<String>>(journal.entries, (entries) {
           final snapshot = List<String>.of(entries, growable: false);
           if (snapshot.isEmpty) {
             return const Center(child: Text('No route events yet.'));
@@ -468,7 +468,7 @@ class _RouteLifecycleReporterState extends State<_RouteLifecycleReporter> {
     final nextSource = LRouteScope.visibilityOf(context);
     if (identical(_source, nextSource)) return;
 
-    _worker?.close();
+    _worker?.dispose();
     _source = nextSource;
     _lastLogged = null;
 
@@ -485,7 +485,7 @@ class _RouteLifecycleReporterState extends State<_RouteLifecycleReporter> {
 
   @override
   void dispose() {
-    _worker?.close();
+    _worker?.dispose();
     super.dispose();
   }
 

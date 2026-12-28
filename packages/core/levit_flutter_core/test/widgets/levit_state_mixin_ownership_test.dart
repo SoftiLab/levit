@@ -77,12 +77,38 @@ void main() {
   tearDown(() => Levit.reset(force: true));
 
   group('LevitStateMixin ownership', () {
+    testWidgets('owned computations retain the last value while recomputing',
+        (tester) async {
+      await tester.pumpWidget(const _Owner());
+      final state = tester.state<_OwnerState>(find.byType(_Owner));
+      Future<int> read() async => state.count();
+      final current = state.lxAsyncComputed(read, emitWaitingOnRecompute: true);
+      final quiet = state.lxAsyncComputed(read, emitWaitingOnRecompute: false);
+      final values = [current, quiet];
+      for (final value in values) {
+        value.addListener(() {});
+      }
+      await tester.pump();
+      state.count.value = 1;
+      expect(current.isWaiting, isTrue);
+      expect(current.lastValue, 0);
+      expect(quiet.isSuccess, isTrue);
+      await tester.pump();
+      for (final value in values) {
+        expect(value.requireValue, 1);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      for (final value in values) {
+        expect(value.isDisposed, isTrue);
+      }
+    });
+
     testWidgets(
         'async helpers close and listenable adapters release borrowed sources',
         (tester) async {
       late _OwnerState state;
       final source = 2.lx;
-      addTearDown(source.close);
+      addTearDown(source.dispose);
       await tester.pumpWidget(_Owner(onInit: (s) => state = s));
       final computed = state.lxAsyncComputed(() async => source() * 2);
       final stream = state.lxStream(() => const Stream<int>.empty());

@@ -7,18 +7,24 @@ import 'package:analyzer/source/line_info.dart';
 import 'package:path/path.dart' as p;
 
 void main(List<String> args) {
+  exitCode = runCheckTestNames(args);
+}
+
+int runCheckTestNames(List<String> args, {StringSink? out, StringSink? err}) {
+  final output = out ?? stdout;
+  final errorOut = err ?? stderr;
   final root = args.isEmpty ? Directory.current : Directory(args.single);
   final violations = checkTestNames(root);
   if (violations.isEmpty) {
-    print('Semantic test naming check passed.');
-    return;
+    output.writeln('Semantic test naming check passed.');
+    return 0;
   }
 
-  stderr.writeln(violations.join('\n'));
-  stderr.writeln(
+  errorOut.writeln(violations.join('\n'));
+  errorOut.writeln(
     'Name tests after the behavior and expected outcome they verify.',
   );
-  exitCode = 1;
+  return 1;
 }
 
 List<String> checkTestNames(Directory root) {

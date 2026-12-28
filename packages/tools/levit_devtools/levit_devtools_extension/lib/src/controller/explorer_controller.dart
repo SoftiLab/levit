@@ -155,6 +155,17 @@ class ExplorerController extends LevitController {
   /// Currently selected object, defaulting to the first root scope.
   ExplorerObject? get selectedObject => _selectedObject();
 
+  /// Whether the current producer allows a watch on this non-sensitive scalar.
+  /// Older producers can support watches without sending structured previews.
+  bool canWatch(LevitReactiveModel reactive) {
+    final snapshot = session.snapshot;
+    if (reactive.isSensitive || !snapshot.supportsInspection) return false;
+    final preview = reactive.structuredValue;
+    return preview == null
+        ? !snapshot.supportsReactiveDetails
+        : isLevitScalar(preview['value']);
+  }
+
   /// Flattened visible tree rows matching the active search and filter.
   List<(ExplorerObject, int)> get visibleObjects => _visibleObjects();
 

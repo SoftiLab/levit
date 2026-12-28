@@ -39,7 +39,7 @@ enum LevitTaskCancellationKind {
   deadlineExceeded,
 
   /// A replacement submission superseded this execution under
-  /// [LevitTaskConflictPolicy.restart].
+  /// [LevitTaskPolicy.restart].
   superseded,
 }
 
@@ -151,7 +151,7 @@ final class LevitTaskQueueFullException implements Exception {
 }
 
 /// Completed asynchronously on a task handle when a submission is ignored under
-/// [LevitTaskConflictPolicy.drop].
+/// [LevitTaskPolicy.drop].
 ///
 /// {@category Tasks & Concurrency}
 final class LevitTaskDroppedException implements Exception {
@@ -163,7 +163,7 @@ final class LevitTaskDroppedException implements Exception {
 }
 
 /// Subtype of [LevitTaskCancelledException] thrown when an execution is
-/// replaced under [LevitTaskConflictPolicy.restart].
+/// replaced under [LevitTaskPolicy.restart].
 ///
 /// {@category Tasks & Concurrency}
 final class LevitTaskSupersededException extends LevitTaskCancelledException {
@@ -223,7 +223,7 @@ final class LevitTaskCancelled<T> extends LevitTaskResult<T> {
 }
 
 /// Terminal [LevitTaskResult] indicating a submission was ignored under
-/// [LevitTaskConflictPolicy.drop].
+/// [LevitTaskPolicy.drop].
 ///
 /// {@category Tasks & Concurrency}
 final class LevitTaskDropped<T> extends LevitTaskResult<T> {
@@ -232,7 +232,7 @@ final class LevitTaskDropped<T> extends LevitTaskResult<T> {
 }
 
 /// Terminal [LevitTaskResult] indicating an execution was replaced under
-/// [LevitTaskConflictPolicy.restart].
+/// [LevitTaskPolicy.restart].
 ///
 /// {@category Tasks & Concurrency}
 final class LevitTaskSuperseded<T> extends LevitTaskResult<T> {
@@ -306,10 +306,13 @@ final class LevitTaskGroup
   /// Effective absolute deadline, clamped to the earliest ancestor deadline.
   final DateTime? deadline;
   final Set<LevitTaskGroup> _children = {};
-  final Set<_TaskExecution> _tasks = {};
+  final _tasks = LsIndex<String, _TaskExecution>();
   final List<AsyncError> _failures = [];
   final _LevitTaskCancellation _cancellation = _LevitTaskCancellation();
-  final Completer<void> _done = Completer<void>();
+  // A future keeps the zone it was created in. Leaving out Levit's own zones
+  // keeps a chain of groups from retaining its predecessors.
+  final Completer<void> _done =
+      LxSpi.applicationZone.run<Completer<void>>(Completer<void>.new);
   final bool _root;
   Timer? _deadlineTimer;
   bool _bodyStarted = false;
@@ -411,11 +414,11 @@ final class LevitTaskGroup
 
   void _admitTask(_TaskExecution task) {
     _ensureAdmission();
-    _tasks.add(task);
+    _tasks[task.executionId] = task;
   }
 
   void _taskFinished(_TaskExecution task, [Object? error, StackTrace? stack]) {
-    _tasks.remove(task);
+    _tasks.remove(task.executionId);
     if (error != null &&
         error is! LevitTaskCancelledException &&
         error is! LevitTaskDroppedException) {
@@ -466,12 +469,9 @@ final class LevitTaskGroup
     _bodyRunning = true;
     late T result;
     try {
-      result = await runZoned(
-        () => body(this),
-        zoneValues: {
-          _taskZoneKey: (group: this, execution: _currentTaskZone?.execution),
-        },
-      );
+      result = await LxSpi.forkZone(Zone.current, {
+        _taskZoneKey: _TaskZone(this, _currentTaskZone?.leaf),
+      }).run(() => body(this));
     } catch (error, stack) {
       if (error is LevitTaskCancelledException) {
         cancel(error.reason);
@@ -519,11 +519,11 @@ final class LevitTaskGroup
     FutureOr<T> Function(LevitTaskContext) body, {
     String? id,
     LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitTaskConflictPolicy conflictPolicy = LevitTaskConflictPolicy.reject,
+    LevitTaskPolicy conflictPolicy = LevitTaskPolicy.reject,
     LevitRetryPolicy? retryPolicy,
     DateTime? deadline,
     LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
   }) =>
       engine.submit(
         body,
@@ -538,16 +538,20 @@ final class LevitTaskGroup
       );
 
   /// Schedules a leaf task in this group and returns its eventual result
-  /// [Future] (shorthand for `submit(...).result`).
+  /// [Future].
+  ///
+  /// A failure in a child group is also part of [run]'s result. On
+  /// [LevitTaskEngine.rootGroup], a failure that nobody observes is reported as
+  /// described on [LevitTaskEngine.schedule].
   Future<T> schedule<T>(
     FutureOr<T> Function(LevitTaskContext) body, {
     String? id,
     LevitTaskPriority priority = LevitTaskPriority.normal,
-    LevitTaskConflictPolicy conflictPolicy = LevitTaskConflictPolicy.reject,
+    LevitTaskPolicy conflictPolicy = LevitTaskPolicy.reject,
     LevitRetryPolicy? retryPolicy,
     DateTime? deadline,
     LevitTaskCachePolicy<T>? cachePolicy,
-    LevitTaskMetadata? metadata,
+    LevitTaskMeta? metadata,
   }) =>
       submit(
         body,
@@ -558,7 +562,7 @@ final class LevitTaskGroup
         deadline: deadline,
         cachePolicy: cachePolicy,
         metadata: metadata,
-      ).result;
+      )._scheduledResult;
 
   /// Cooperatively cancels this group, every child group, and every admitted
   /// task using [reason].
@@ -572,7 +576,7 @@ final class LevitTaskGroup
     for (final child in _children.toList()) {
       child.cancel(reason);
     }
-    for (final task in _tasks.toList()) {
+    for (final task in _tasks.snapshot()) {
       engine._cancelExecution(
         task,
         LevitTaskSkipReason.cancelledWhileQueued,
@@ -659,7 +663,25 @@ final class LevitTaskGroup
 }
 
 final Object _taskZoneKey = Object();
-typedef _TaskZone = ({LevitTaskGroup group, _TaskExecution? execution});
+
+// Identifies the running group and leaf to code in their zone.
+final class _TaskZone {
+  _TaskZone(this.group, this.leaf);
+
+  final LevitTaskGroup group;
+  final _Leaf? leaf;
+
+  _TaskExecution? get execution => leaf?.execution;
+}
+
+// Stands for a leaf in zones that can outlive it. Releasing the execution once
+// it has finished keeps a chain of tasks from retaining its predecessors.
+final class _Leaf {
+  _Leaf(this.execution);
+
+  _TaskExecution? execution;
+}
+
 _TaskZone? get _currentTaskZone => Zone.current[_taskZoneKey] as _TaskZone?;
 
 /// Immutable, value-free snapshot of a live [LevitTaskGroup] tree.
@@ -720,7 +742,7 @@ final class LevitTaskTreeSnapshot {
     var pending = 0;
     var running = 0;
     final ids = <String>[];
-    for (final task in group._tasks) {
+    for (final task in group._tasks.values) {
       if (task.state == _TaskExecutionState.queued) {
         pending++;
       } else if (task.state == _TaskExecutionState.running) {

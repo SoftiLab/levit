@@ -13,7 +13,7 @@ import 'package:field_desk/photos/native_images.dart' as native;
 import 'package:field_desk/photos/queue.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 import 'package:levit_flutter/tasks.dart';
 import 'package:sembast/sembast_memory.dart';
 

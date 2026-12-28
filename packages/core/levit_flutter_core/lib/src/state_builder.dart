@@ -11,7 +11,7 @@ part of '../levit_flutter_core.dart';
 /// bridge the nearest [LScope], so [create] can resolve dependencies with
 /// `Levit.find`.
 ///
-/// **Ownership:** this widget closes the reactives [create] allocates,
+/// **Ownership:** this widget disposes the reactives [create] allocates,
 /// including those in records or plain objects. This works without an
 /// [LScope]. Existing reactives and fields explicitly owned by a controller,
 /// store or [LevitStateMixin] are borrowed, even on their first lazy read.
@@ -19,29 +19,29 @@ part of '../levit_flutter_core.dart';
 /// tracked: release them in [dispose].
 ///
 /// **Unmount order:** [dispose] starts first, then the captured reactives
-/// start closing in reverse creation order. Flutter does not wait for
+/// start disposing in reverse creation order. Flutter does not wait for
 /// asynchronous cleanup. Sync and async failures are reported through
 /// [FlutterError.reportError] and do not stop the remaining cleanup.
 ///
 /// **Auto-linking disabled:** after [Levit.disableAutoLinking] nothing is
-/// captured, so ownership is fully manual: close what [create] made in
+/// captured, so ownership is fully manual: dispose what [create] made in
 /// [dispose].
 ///
-/// If [create] throws, the reactives it already created are closed, the
+/// If [create] throws, the reactives it already created are disposed, the
 /// error surfaces as a build error, and the next build calls [create] again.
 ///
-/// **When to use which builder:**
-/// - [LStateBuilder]: ephemeral UI state that belongs to this subtree only
+/// **When to use which widget:**
+/// - [LLocalState]: ephemeral UI state that belongs to this subtree only
 ///   (hover, expanded, a local draft).
-/// - [LBuilder] / [LWatch]: observe reactives that something else owns.
-/// - [LSelectorBuilder]: a local derived value over state owned elsewhere.
+/// - [LWatch] / [LWatch.value]: observe reactives that something else owns.
+/// - [LWatch.select]: a local derived value over state owned elsewhere.
 /// - [LevitStateMixin]: a full [StatefulWidget] that also needs vsync,
 ///   keep-alive, restoration, or lifecycle hooks.
 /// - A controller in a scope: state shared across widgets or that holds
 ///   business logic.
 ///
 /// ```dart
-/// LStateBuilder(
+/// LLocalState(
 ///   create: () => (hovered: false.lx, taps: 0.lx),
 ///   builder: (context, s) => MouseRegion(
 ///     onEnter: (_) => s.hovered.value = true,
@@ -55,7 +55,7 @@ part of '../levit_flutter_core.dart';
 /// ```
 ///
 /// {@category Flutter Widgets & Interop}
-class LStateBuilder<S> extends Widget {
+class LLocalState<S> extends Widget {
   /// Creates the local state. Called once per mounted element, on its first
   /// build, inside an auto-link capture zone.
   final S Function() create;
@@ -63,12 +63,12 @@ class LStateBuilder<S> extends Widget {
   /// Builds the subtree from the local state. Reactive reads are tracked.
   final Widget Function(BuildContext context, S state) builder;
 
-  /// Optional cleanup invoked on unmount before captured reactives close.
+  /// Optional cleanup invoked on unmount before captured reactives dispose.
   /// A returned future is observed for errors without delaying unmount.
   final FutureOr<void> Function(S state)? dispose;
 
   /// Creates a widget that owns the state returned by [create].
-  const LStateBuilder({
+  const LLocalState({
     super.key,
     required this.create,
     required this.builder,
@@ -76,12 +76,11 @@ class LStateBuilder<S> extends Widget {
   });
 
   @override
-  Element createElement() => _LStateBuilderElement<S>(this);
+  Element createElement() => _LLocalStateElement<S>(this);
 }
 
-class _LStateBuilderElement<S> extends ComponentElement
-    with _LReactiveElementMixin<LStateBuilder<S>> {
-  _LStateBuilderElement(super.widget);
+class _LLocalStateElement<S> extends ComponentElement with _ScopedElement {
+  _LLocalStateElement(super.widget);
 
   bool _hasState = false;
   late S _state;
@@ -90,8 +89,8 @@ class _LStateBuilderElement<S> extends ComponentElement
   void _ensureState() {
     if (_hasState) return;
     LevitFlutter.ensureInitialized();
-    final create = (widget as LStateBuilder<S>).create;
-    final ownerId = 'LStateBuilder#$_monitorViewId';
+    final create = (widget as LLocalState<S>).create;
+    final ownerId = 'LLocalState#$_monitorViewId';
     (S, List<LxReactive>) run() =>
         LevitAutoLinkSpi.runCapturing(create, ownerId: ownerId);
 
@@ -113,7 +112,7 @@ class _LStateBuilderElement<S> extends ComponentElement
   }
 
   @override
-  void update(LStateBuilder<S> newWidget) {
+  void update(LLocalState<S> newWidget) {
     super.update(newWidget);
     rebuild(force: true);
   }
@@ -121,7 +120,7 @@ class _LStateBuilderElement<S> extends ComponentElement
   @override
   Widget build() {
     _ensureState();
-    final builder = (widget as LStateBuilder<S>).builder;
+    final builder = (widget as LLocalState<S>).builder;
     final state = _state;
     return LWatch(() => builder(this, state));
   }
@@ -133,10 +132,10 @@ class _LStateBuilderElement<S> extends ComponentElement
       final captured = _captured;
       _hasState = false;
       _captured = const [];
-      final dispose = (widget as LStateBuilder<S>).dispose;
+      final dispose = (widget as LLocalState<S>).dispose;
       if (dispose != null) _runCleanup(() => dispose(state));
       for (final reactive in captured.reversed) {
-        _runCleanup(reactive.close);
+        _runCleanup(reactive.dispose);
       }
     }
     super.unmount();
@@ -159,6 +158,6 @@ void _reportBuilderCleanupError(Object error, StackTrace stackTrace) {
   _reportWidgetCleanupError(
     error,
     stackTrace,
-    'while releasing LStateBuilder-owned state',
+    'while releasing LLocalState-owned state',
   );
 }

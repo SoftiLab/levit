@@ -24,4 +24,4 @@ jobs:
         run: dart test
 
       - name: Test private Dart packages and examples
-        run: dart run melos exec --private --dir-exists=test --no-depends-on=flutter --ignore=levit_stress_tests -c 1 -- dart test
+        run: dart run melos exec --private --dir-exists=test --no-depends-on=flutter --ignore=levit_stress_tests -c 4 -- dart test

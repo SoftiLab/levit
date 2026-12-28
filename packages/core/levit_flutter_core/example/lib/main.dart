@@ -146,7 +146,7 @@ class TaskBoardPage extends StatelessWidget {
           children: [
             const _AddTaskBar(),
             const SizedBox(height: 8),
-            LBuilder<TaskFilter>(
+            LWatch.value<TaskFilter>(
               controller.filter,
               (selected) => Wrap(
                 spacing: 8,
@@ -161,13 +161,13 @@ class TaskBoardPage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            LSelectorBuilder(
+            LWatch.select(
               () =>
                   '${controller.completedCount.value}/${controller.tasks.length} completed',
               (summary) => Text(summary),
             ),
             const SizedBox(height: 8),
-            LBuilder<bool>(
+            LWatch.value<bool>(
               controller.isBulkUpdating,
               (isBusy) => Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -215,7 +215,7 @@ class TaskBoardPage extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.all(12),
-              child: LStatusBuilder<String>(
+              child: LWatch.status<String>(
                 controller.saveStatus,
                 onIdle: (status) => const Text('No save operation yet.'),
                 onWaiting: (status) => const Row(

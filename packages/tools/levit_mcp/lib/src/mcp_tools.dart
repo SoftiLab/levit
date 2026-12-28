@@ -1,7 +1,10 @@
 /// @docImport 'package:stream_channel/stream_channel.dart';
 library;
 
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:dart_mcp/server.dart';
 import 'package:levit_monitor/spi.dart';
@@ -22,6 +25,8 @@ part 'task_investigation.dart';
 /// text. Session-scoped results include `sessionId`, `connected` and `lastSeq`.
 /// A disconnected session describes retained observations only.
 ///
+/// Unknown arguments are rejected. Whole numbers may be written as `7.0`.
+///
 /// Exposes these runtime queries and inspector-local operations:
 /// - `capture_baseline`: Freeze one connected session's lifecycle metadata.
 ///   Fails if already captured. Session eviction or a cursor rewind clears it.
@@ -35,7 +40,9 @@ part 'task_investigation.dart';
 /// - `list_sessions`: Active and recently disconnected sessions.
 /// - `inspect_scope_tree`: Live DI scope hierarchy, registrations, and cleanup
 ///   state (disconnected or cyclic parent chains are surfaced as fallback roots
-///   without infinite recursion).
+///   without infinite recursion). Returns at most `limit` scopes plus
+///   registrations (default 200, 1–2000), outer scopes first, and reports the
+///   rest through `truncated`, `omittedChildren` and `omittedRegistrations`.
 /// - `inspect_reactive_graph`: Redacted variables, dependency edges and listener
 ///   counts. Use `reactiveId` to inspect a single instance.
 /// - `query_timeline`: Bounded history after `sinceSeq` through `untilSeq`
@@ -79,12 +86,12 @@ final class LevitMcpProtocolServer extends MCPServer
   /// - [maxTaskTreeDepth]: Maximum recursion depth returned by
   ///   `inspect_task_tree` (defaults to `16`; throws [RangeError] if `< 1`).
   /// - [version]: Server implementation version advertised during the MCP
-  ///   handshake (defaults to `'0.3.0'`).
+  ///   handshake (defaults to `'0.5.0'`).
   LevitMcpProtocolServer(
     super.channel, {
     required this.store,
     this.maxTaskTreeDepth = 16,
-    String version = '0.3.0',
+    String version = '0.5.0',
   }) : super.fromStreamChannel(
          implementation: Implementation(name: 'levit_mcp', version: version),
          instructions:
@@ -104,8 +111,44 @@ final class LevitMcpProtocolServer extends MCPServer
     _registerResources();
   }
 
+  /// Registers [tool], converting whole numbers sent as `7.0` to the [int] its
+  /// schema declares. Validation accepts both spellings.
+  @override
+  void registerTool(
+    Tool tool,
+    FutureOr<CallToolResult> Function(CallToolRequest) impl, {
+    bool validateArguments = true,
+  }) {
+    final integers = {
+      for (final entry
+          in (tool.inputSchema.properties ?? const <String, Schema>{}).entries)
+        if (entry.value.type == JsonType.int) entry.key,
+    };
+    super.registerTool(tool, (request) {
+      final args = request.arguments;
+      if (args == null || !integers.any((name) => args[name] is double)) {
+        return impl(request);
+      }
+      return impl(
+        CallToolRequest(
+          name: request.name,
+          arguments: {
+            for (final MapEntry(:key, :value) in args.entries)
+              key:
+                  value is double && integers.contains(key)
+                      ? value.toInt()
+                      : value,
+          },
+        ),
+      );
+    }, validateArguments: validateArguments);
+  }
+
   void _registerTools() {
     final annotations = ToolAnnotations.fromMap(_readOnlyAnnotations);
+    final sessionId = Schema.string(
+      description: 'Target session ID (optional when only one session exists).',
+    );
 
     registerTool(
       Tool(
@@ -113,7 +156,7 @@ final class LevitMcpProtocolServer extends MCPServer
         description:
             'List connected and recently disconnected Levit runtime sessions '
             'with counts of scopes, dependencies, reactives, tasks, and errors.',
-        inputSchema: Schema.object(),
+        inputSchema: Schema.object(additionalProperties: false),
         annotations: annotations,
       ),
       _handleListSessions,
@@ -126,17 +169,23 @@ final class LevitMcpProtocolServer extends MCPServer
             'Inspect the live Levit DI scope hierarchy, registrations, '
             'lifecycle flags, and pending initializations.',
         inputSchema: Schema.object(
+          additionalProperties: false,
           properties: {
-            'sessionId': Schema.string(
-              description:
-                  'Target session ID (optional when only one session exists).',
-            ),
+            'sessionId': sessionId,
             'rootScopeId': Schema.int(
               description: 'Optional scope ID to use as the subtree root.',
             ),
             'includeRegistrations': Schema.bool(
               description:
                   'Include registered dependencies per scope (default: true).',
+            ),
+            'limit': Schema.int(
+              description:
+                  'Maximum scopes plus registrations returned (default: 200). '
+                  'Outer scopes come first. When truncated, pass a returned '
+                  'scope ID as rootScopeId to see more of it.',
+              minimum: 1,
+              maximum: 2000,
             ),
           },
         ),
@@ -152,11 +201,9 @@ final class LevitMcpProtocolServer extends MCPServer
             'Inspect redacted reactive variables, LxComputed dependency edges, '
             'ownership metadata, and active listener counts.',
         inputSchema: Schema.object(
+          additionalProperties: false,
           properties: {
-            'sessionId': Schema.string(
-              description:
-                  'Target session ID (optional when only one session exists).',
-            ),
+            'sessionId': sessionId,
             'ownerId': Schema.string(
               description: 'Filter to reactives matching exact ownerId.',
             ),
@@ -194,11 +241,9 @@ final class LevitMcpProtocolServer extends MCPServer
             'Query bounded historical LevitMonitor events for a session with '
             'optional category, type, scope, reactive, and sequence filters.',
         inputSchema: Schema.object(
+          additionalProperties: false,
           properties: {
-            'sessionId': Schema.string(
-              description:
-                  'Target session ID (optional when only one session exists).',
-            ),
+            'sessionId': sessionId,
             'category': Schema.string(
               description:
                   'Event category filter (e.g. di, state, log, custom).',
@@ -229,11 +274,9 @@ final class LevitMcpProtocolServer extends MCPServer
             'Find recent execution IDs, group trees and active isolate steps. '
             'Pass an executionId to inspect_task_execution for attempts and outcomes.',
         inputSchema: Schema.object(
+          additionalProperties: false,
           properties: {
-            'sessionId': Schema.string(
-              description:
-                  'Target session ID (optional when only one session exists).',
-            ),
+            'sessionId': sessionId,
             'ownerPath': Schema.string(
               description: 'Optional exact ownerPath filter.',
             ),
@@ -274,11 +317,9 @@ final class LevitMcpProtocolServer extends MCPServer
             'Follow a finding with its session-scoped nextQueries entry. '
             'A disconnected session cannot confirm live health.',
         inputSchema: Schema.object(
+          additionalProperties: false,
           properties: {
-            'sessionId': Schema.string(
-              description:
-                  'Target session ID (optional when only one session exists).',
-            ),
+            'sessionId': sessionId,
             'highListenerThreshold': Schema.int(
               description:
                   'Listener count threshold for warnings (default: 50).',
@@ -311,6 +352,7 @@ final class LevitMcpProtocolServer extends MCPServer
           name: name,
           description: description,
           inputSchema: Schema.object(
+            additionalProperties: false,
             properties: {'sessionId': sessionId, ...properties},
             required: required,
           ),
@@ -520,6 +562,8 @@ final class LevitMcpProtocolServer extends MCPServer
           sessionId = Uri.decodeComponent(encodedId);
         } on ArgumentError {
           return null;
+        } on FormatException {
+          return null; // Valid escapes that are not UTF-8.
         }
         final session = store[sessionId];
         if (session == null) return null;
@@ -544,178 +588,236 @@ final class LevitMcpProtocolServer extends MCPServer
     return _jsonResult({'sessions': sessions, 'total': sessions.length});
   }
 
-  CallToolResult _runValidated(
+  CallToolResult _withSession(
     CallToolRequest request,
-    CallToolResult Function(Map<String, Object?> args) run,
-  ) => run(request.arguments ?? const <String, Object?>{});
-
-  CallToolResult _handleInspectScopeTree(
-    CallToolRequest request,
-  ) => _runValidated(request, (args) {
+    CallToolResult Function(LevitMcpSession session, Map<String, Object?> args)
+    run,
+  ) {
+    final args = request.arguments ?? const <String, Object?>{};
     final resolved = store.resolveSession(_optionalString(args, 'sessionId'));
-    if (resolved.session == null) {
-      return _errorResult(resolved.error!);
-    }
-    final session = resolved.session!;
-    final snapshot = session.snapshot;
-    final includeRegistrations =
-        _optionalBool(args, 'includeRegistrations') ?? true;
-    final rootScopeId = _optionalInt(args, 'rootScopeId');
+    final session = resolved.session;
+    if (session == null) return _errorResult(resolved.error!);
+    return run(session, args);
+  }
 
-    final depsByScope = <int, List<Map<String, dynamic>>>{};
-    if (includeRegistrations) {
-      for (final dep in snapshot.dependencies.values) {
-        depsByScope.putIfAbsent(dep.scopeId, () => []).add(dep.toJson());
-      }
-    }
+  CallToolResult _handleInspectScopeTree(CallToolRequest request) =>
+      _withSession(request, (session, args) {
+        final snapshot = session.snapshot;
+        final includeRegistrations =
+            _optionalBool(args, 'includeRegistrations') ?? true;
+        final rootScopeId = _optionalInt(args, 'rootScopeId');
 
-    final childrenByParent = <int?, List<LevitScopeModel>>{};
-    for (final scope in snapshot.scopes.values) {
-      final parentKey =
-          (scope.parentScopeId != null &&
-                  snapshot.scopes.containsKey(scope.parentScopeId))
-              ? scope.parentScopeId
-              : null;
-      childrenByParent.putIfAbsent(parentKey, () => []).add(scope);
-    }
-
-    Map<String, dynamic> buildNode(LevitScopeModel scope, Set<int> visited) {
-      visited.add(scope.id);
-      final children = <Map<String, dynamic>>[];
-      for (final child in childrenByParent[scope.id] ?? const []) {
-        if (!visited.contains(child.id)) {
-          children.add(buildNode(child, visited));
+        final depsByScope = <int, List<Map<String, dynamic>>>{};
+        if (includeRegistrations) {
+          for (final dep in snapshot.dependencies.values) {
+            depsByScope.putIfAbsent(dep.scopeId, () => []).add(dep.toJson());
+          }
         }
-      }
-      return {
-        'id': scope.id,
-        'name': scope.name,
-        'parentScopeId': scope.parentScopeId,
-        if (scope.progress.isNotEmpty) 'progress': scope.progress,
-        if (includeRegistrations)
-          'dependencies': depsByScope[scope.id] ?? const [],
-        'children': children,
-      };
-    }
 
-    if (rootScopeId != null) {
-      final root = snapshot.scopes[rootScopeId];
-      if (root == null) {
-        return _errorResult(
-          'Scope $rootScopeId not found in session "${session.sessionId}".',
-        );
-      }
-      return _sessionResult(session, {
-        'roots': [buildNode(root, <int>{})],
+        final childrenByParent = <int?, List<LevitScopeModel>>{};
+        for (final scope in snapshot.scopes.values) {
+          final parentKey =
+              (scope.parentScopeId != null &&
+                      snapshot.scopes.containsKey(scope.parentScopeId))
+                  ? scope.parentScopeId
+                  : null;
+          childrenByParent.putIfAbsent(parentKey, () => []).add(scope);
+        }
+
+        final List<LevitScopeModel> roots;
+        if (rootScopeId != null) {
+          final root = snapshot.scopes[rootScopeId];
+          if (root == null) {
+            return _errorResult(
+              'Scope $rootScopeId not found in session "${session.sessionId}".',
+            );
+          }
+          roots = [root];
+        } else {
+          roots = [...?childrenByParent[null]];
+        }
+
+        // Outline the tree breadth first, so that a limit keeps outer scopes.
+        // Scopes in a parent cycle are unreachable and become extra roots.
+        final children = <int, List<LevitScopeModel>>{};
+        final outline = <int, LevitScopeModel>{};
+        void visit(Iterable<LevitScopeModel> starts) {
+          final queue = ListQueue.of(starts);
+          while (queue.isNotEmpty) {
+            final scope = queue.removeFirst();
+            final next = [
+              for (final child
+                  in childrenByParent[scope.id] ?? const <LevitScopeModel>[])
+                if (!outline.containsKey(child.id)) child,
+            ];
+            children[scope.id] = next;
+            for (final child in next) {
+              outline[child.id] = child;
+            }
+            queue.addAll(next);
+          }
+        }
+
+        for (final root in roots) {
+          outline[root.id] = root;
+        }
+        visit(roots);
+        if (rootScopeId == null) {
+          for (final scope in snapshot.scopes.values) {
+            if (outline.containsKey(scope.id)) continue;
+            roots.add(scope);
+            outline[scope.id] = scope;
+            visit([scope]);
+          }
+        }
+
+        final limit = _optionalInt(args, 'limit') ?? 200;
+        final returned = outline.values.take(limit).toList();
+        final nodes = <int, Map<String, dynamic>>{};
+        var remaining = limit - returned.length;
+        var registrationCount = 0;
+        var returnedRegistrations = 0;
+        for (final scope in returned) {
+          final dependencies = depsByScope[scope.id] ?? const [];
+          final progress = scope.progress;
+          final registrations = switch (progress['registrations']) {
+            final List all => all,
+            _ => const [],
+          };
+          final rows = [
+            // Unfinished work is the likely reason to inspect a scope.
+            ...registrations.where(_isPending),
+            if (includeRegistrations)
+              ...registrations.where((row) => !_isPending(row)),
+          ];
+          final total = max(dependencies.length, rows.length);
+          final shown = min(total, remaining);
+          remaining -= shown;
+          registrationCount += total;
+          returnedRegistrations += shown;
+          final ownedChildren = progress['ownedChildren'];
+          nodes[scope.id] = {
+            'id': scope.id,
+            'name': scope.name,
+            'parentScopeId': scope.parentScopeId,
+            if (progress.isNotEmpty)
+              'progress': {
+                ...progress,
+                if (registrations.length > shown)
+                  'registrations': rows.take(shown).toList(),
+                if (ownedChildren is List && ownedChildren.length > limit)
+                  'ownedChildren': ownedChildren.take(limit).toList(),
+              },
+            if (includeRegistrations)
+              'dependencies': dependencies.take(shown).toList(),
+            if (total > shown) 'omittedRegistrations': total - shown,
+          };
+        }
+        // Children always follow their parent in the outline.
+        for (final scope in returned.reversed) {
+          final all = children[scope.id]!;
+          final shown = [
+            for (final child in all)
+              if (nodes[child.id] case final node?) node,
+          ];
+          nodes[scope.id]!.addAll({
+            'children': shown,
+            if (all.length > shown.length)
+              'omittedChildren': all.length - shown.length,
+          });
+        }
+
+        return _sessionResult(session, {
+          if (rootScopeId == null) 'scopeCount': snapshot.scopes.length,
+          'returnedScopes': returned.length,
+          'returnedRegistrations': returnedRegistrations,
+          'truncated':
+              outline.length > returned.length ||
+              registrationCount > returnedRegistrations,
+          'roots': [
+            for (final root in roots)
+              if (nodes[root.id] case final node?) node,
+          ],
+        });
       });
-    }
 
-    final roots = <Map<String, dynamic>>[];
-    final visited = <int>{};
-    for (final scope in childrenByParent[null] ?? const []) {
-      roots.add(buildNode(scope, visited));
-    }
-    for (final scope in snapshot.scopes.values) {
-      if (!visited.contains(scope.id)) {
-        roots.add(buildNode(scope, visited));
-      }
-    }
+  static bool _isPending(Object? registration) =>
+      registration is Map &&
+      registration['pendingInitializations'] is int &&
+      registration['pendingInitializations'] > 0;
 
-    return _sessionResult(session, {
-      'scopeCount': snapshot.scopes.length,
-      'roots': roots,
-    });
-  });
+  CallToolResult _handleInspectReactiveGraph(CallToolRequest request) =>
+      _withSession(request, (session, args) {
+        final snapshot = session.snapshot;
+        final reactiveId = _optionalInt(args, 'reactiveId');
+        final ownerId = _optionalString(args, 'ownerId');
+        final scopeId = _optionalInt(args, 'scopeId');
+        final nameContains =
+            _optionalString(args, 'nameContains')?.toLowerCase();
+        final orphansOnly = _optionalBool(args, 'orphansOnly') ?? false;
+        final limit = (_optionalInt(args, 'limit') ?? 100).clamp(1, 500);
 
-  CallToolResult _handleInspectReactiveGraph(
-    CallToolRequest request,
-  ) => _runValidated(request, (args) {
-    final resolved = store.resolveSession(_optionalString(args, 'sessionId'));
-    if (resolved.session == null) {
-      return _errorResult(resolved.error!);
-    }
-    final session = resolved.session!;
-    final snapshot = session.snapshot;
-    final reactiveId = _optionalInt(args, 'reactiveId');
-    final ownerId = _optionalString(args, 'ownerId');
-    final scopeId = _optionalInt(args, 'scopeId');
-    final nameContains = _optionalString(args, 'nameContains')?.toLowerCase();
-    final orphansOnly = _optionalBool(args, 'orphansOnly') ?? false;
-    final limit = (_optionalInt(args, 'limit') ?? 100).clamp(1, 500);
+        final matched = <LevitReactiveModel>[];
+        for (final variable in snapshot.variables.values) {
+          if (reactiveId != null && variable.id != reactiveId) continue;
+          if (ownerId != null && variable.ownerId != ownerId) continue;
+          if (scopeId != null && variable.scopeId != scopeId) continue;
+          if (nameContains != null &&
+              !variable.name.toLowerCase().contains(nameContains)) {
+            continue;
+          }
+          if (orphansOnly &&
+              variable.ownerId != null &&
+              variable.ownerId!.isNotEmpty &&
+              variable.ownerId != '?') {
+            continue;
+          }
+          matched.add(variable);
+        }
 
-    final matched = <LevitReactiveModel>[];
-    for (final variable in snapshot.variables.values) {
-      if (reactiveId != null && variable.id != reactiveId) continue;
-      if (ownerId != null && variable.ownerId != ownerId) continue;
-      if (scopeId != null && variable.scopeId != scopeId) continue;
-      if (nameContains != null &&
-          !variable.name.toLowerCase().contains(nameContains)) {
-        continue;
-      }
-      if (orphansOnly &&
-          variable.ownerId != null &&
-          variable.ownerId!.isNotEmpty &&
-          variable.ownerId != '?') {
-        continue;
-      }
-      matched.add(variable);
-    }
+        final sliced = matched.take(limit).toList();
+        final edges = <Map<String, int>>[];
+        for (final v in sliced) {
+          for (final depId in v.dependencies) {
+            edges.add({'from': depId, 'to': v.id});
+          }
+        }
 
-    final sliced = matched.take(limit).toList();
-    final edges = <Map<String, int>>[];
-    for (final v in sliced) {
-      for (final depId in v.dependencies) {
-        edges.add({'from': depId, 'to': v.id});
-      }
-    }
-
-    return _sessionResult(session, {
-      'totalMatched': matched.length,
-      'truncated': matched.length > sliced.length,
-      'droppedVariables': snapshot.droppedVariables,
-      'reactiveDetailsAvailable': snapshot.supportsReactiveDetails,
-      'variables': sliced.map((v) => v.toJson()).toList(),
-      'edges': edges,
-    });
-  });
-
-  CallToolResult _handleQueryTimeline(CallToolRequest request) => _runValidated(
-    request,
-    (args) {
-      final resolved = store.resolveSession(_optionalString(args, 'sessionId'));
-      if (resolved.session == null) {
-        return _errorResult(resolved.error!);
-      }
-      final session = resolved.session!;
-      final snapshot = session.snapshot;
-      final category = _optionalString(args, 'category');
-      final type = _optionalString(args, 'type');
-      final scopeId = _optionalInt(args, 'scopeId');
-      final reactiveId = _optionalInt(args, 'reactiveId');
-      return _sessionResult(session, {
-        'historyComplete': false,
-        'droppedHistoryEvents': snapshot.droppedHistoryEvents,
-        ...LevitStateSnapshot.timelinePage(
-          _through(snapshot.events, args),
-          limit: (_optionalInt(args, 'limit') ?? 50).clamp(1, 200),
-          sinceSeq: _optionalInt(args, 'sinceSeq'),
-          category: category,
-          type: type,
-          scopeId: scopeId,
-          reactiveId: reactiveId,
-        ),
+        return _sessionResult(session, {
+          'totalMatched': matched.length,
+          'truncated': matched.length > sliced.length,
+          'droppedVariables': snapshot.droppedVariables,
+          'reactiveDetailsAvailable': snapshot.supportsReactiveDetails,
+          'variables': sliced.map((v) => v.toJson()).toList(),
+          'edges': edges,
+        });
       });
-    },
-  );
+
+  CallToolResult _handleQueryTimeline(CallToolRequest request) =>
+      _withSession(request, (session, args) {
+        final snapshot = session.snapshot;
+        final category = _optionalString(args, 'category');
+        final type = _optionalString(args, 'type');
+        final scopeId = _optionalInt(args, 'scopeId');
+        final reactiveId = _optionalInt(args, 'reactiveId');
+        return _sessionResult(session, {
+          'historyComplete': false,
+          'droppedHistoryEvents': snapshot.droppedHistoryEvents,
+          ...LevitStateSnapshot.timelinePage(
+            _through(snapshot.events, args),
+            limit: (_optionalInt(args, 'limit') ?? 50).clamp(1, 200),
+            sinceSeq: _optionalInt(args, 'sinceSeq'),
+            category: category,
+            type: type,
+            scopeId: scopeId,
+            reactiveId: reactiveId,
+          ),
+        });
+      });
 
   CallToolResult _handleInspectTaskTree(
     CallToolRequest request,
-  ) => _runValidated(request, (args) {
-    final resolved = store.resolveSession(_optionalString(args, 'sessionId'));
-    if (resolved.session == null) {
-      return _errorResult(resolved.error!);
-    }
-    final session = resolved.session!;
+  ) => _withSession(request, (session, args) {
     final ownerPath = _optionalString(args, 'ownerPath');
     final depthLimit = (_optionalInt(args, 'maxDepth') ?? 8).clamp(
       1,
@@ -751,33 +853,28 @@ final class LevitMcpProtocolServer extends MCPServer
     });
   });
 
-  CallToolResult _handleDiagnoseRuntime(
-    CallToolRequest request,
-  ) => _runValidated(request, (args) {
-    final resolved = store.resolveSession(_optionalString(args, 'sessionId'));
-    if (resolved.session == null) {
-      return _errorResult(resolved.error!);
-    }
-    final session = resolved.session!;
-    final rawThreshold =
-        _optionalInt(args, 'highListenerThreshold') ??
-        LevitRuntimeDiagnostics.defaultHighListenerThreshold;
-    final threshold = rawThreshold < 1 ? 1 : rawThreshold;
-    final findings = LevitRuntimeDiagnostics.analyze(
-      session,
-      highListenerThreshold: threshold,
-    );
+  CallToolResult _handleDiagnoseRuntime(CallToolRequest request) =>
+      _withSession(request, (session, args) {
+        final rawThreshold =
+            _optionalInt(args, 'highListenerThreshold') ??
+            LevitRuntimeDiagnostics.defaultHighListenerThreshold;
+        final threshold = rawThreshold < 1 ? 1 : rawThreshold;
+        final findings = LevitRuntimeDiagnostics.analyze(
+          session,
+          highListenerThreshold: threshold,
+        );
 
-    return _sessionResult(session, {
-      'healthy': session.connected && findings.isEmpty,
-      'findingCount': findings.length,
-      'findings': findings.map((f) => f.toJson()).toList(),
-      'nextQueries': [
-        for (final finding in findings)
-          if (_nextQuery(session.sessionId, finding) case final query?) query,
-      ],
-    });
-  });
+        return _sessionResult(session, {
+          'healthy': session.connected && findings.isEmpty,
+          'findingCount': findings.length,
+          'findings': findings.map((f) => f.toJson()).toList(),
+          'nextQueries': [
+            for (final finding in findings)
+              if (_nextQuery(session.sessionId, finding) case final query?)
+                query,
+          ],
+        });
+      });
 
   static Map<String, Object?>? _nextQuery(
     String sessionId,

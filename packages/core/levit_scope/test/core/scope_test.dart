@@ -70,7 +70,7 @@ void main() {
         final scope = levit.createScope('test');
         var count = 0;
 
-        scope.lazyPut(() => TestService('factory-${++count}'), isFactory: true);
+        scope.putFactory(() => TestService('factory-${++count}'));
 
         final a = scope.find<TestService>();
         final b = scope.find<TestService>();

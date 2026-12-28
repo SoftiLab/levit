@@ -1,10 +1,11 @@
-import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:get/get.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 import 'package:material_ui/material_ui.dart';
+
 import '../../harness/benchmark.dart';
+import 'rendered_value.dart';
 
 /// Benchmark for one state-driven progress-bar rebuild per iteration.
 class AnimatedStateBenchmark extends Benchmark {
@@ -19,287 +20,124 @@ class AnimatedStateBenchmark extends Benchmark {
   bool get isUI => true;
 
   @override
-  BenchmarkImplementation createImplementation(Framework framework) {
-    switch (framework) {
-      case Framework.levit:
-        return LevitAnimatedBenchmark();
-      case Framework.vanilla:
-        return VanillaAnimatedBenchmark();
-      case Framework.getx:
-        return GetXAnimatedBenchmark();
-      case Framework.bloc:
-        return BlocAnimatedBenchmark();
-      case Framework.riverpod:
-        return RiverpodAnimatedBenchmark();
-    }
-  }
+  BenchmarkImplementation createImplementation(Framework framework) =>
+      switch (framework) {
+        Framework.levit => LevitAnimatedBenchmark(),
+        Framework.vanilla => VanillaAnimatedBenchmark(),
+        Framework.getx => GetXAnimatedBenchmark(),
+        Framework.bloc => BlocAnimatedBenchmark(),
+        Framework.riverpod => RiverpodAnimatedBenchmark(),
+      };
 }
 
-// --- Levit ---
-class LevitAnimatedBenchmark extends BenchmarkImplementation {
-  late LxVar<double> progress;
-  int frameCount = 0;
+abstract class _ProgressBar extends RenderedValueWork<double> {
+  @override
+  double get expected => (updates % 120) / 120;
 
   @override
-  Future<void> setup() async {
-    progress = LxVar(0.0);
-    frameCount = 0;
-  }
+  Widget buildValue(double value) => Container(
+    width: 200,
+    height: 20,
+    decoration: BoxDecoration(border: Border.all(color: Colors.blue)),
+    child: FractionallySizedBox(
+      widthFactor: value,
+      alignment: Alignment.centerLeft,
+      child: Container(color: Colors.blue),
+    ),
+  );
 
   @override
-  Future<void> run() async {
-    frameCount++;
-    progress.value = (frameCount % 120) / 120.0;
-  }
-
-  @override
-  Future<void> verify() async {
-    final expected = (frameCount % 120) / 120.0;
-    if (progress.value != expected) {
-      throw StateError(
-        'Levit animation mismatch: expected $expected, got ${progress.value}',
-      );
-    }
-  }
-
-  @override
-  Future<void> teardown() async {
-    await progress.close();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return LBuilder(progress, (progress) {
-      return Container(
-        width: 200,
-        height: 20,
-        decoration: BoxDecoration(border: Border.all(color: Colors.blue)),
-        child: FractionallySizedBox(
-          widthFactor: progress,
-          alignment: Alignment.centerLeft,
-          child: Container(color: Colors.blue),
-        ),
-      );
-    });
-  }
+  Future<void> setup() async {}
 }
 
-// --- Vanilla ---
-class VanillaAnimatedBenchmark extends BenchmarkImplementation {
-  late ValueNotifier<double> progress;
-  int frameCount = 0;
+class LevitAnimatedBenchmark extends _ProgressBar {
+  final progress = LxVar(0.0);
 
   @override
-  Future<void> setup() async {
-    progress = ValueNotifier(0.0);
-    frameCount = 0;
-  }
+  void publish(double value) => progress.value = value;
 
   @override
-  Future<void> run() async {
-    frameCount++;
-    progress.value = (frameCount % 120) / 120.0;
-  }
+  Widget build(BuildContext context) => LWatch.value(progress, render);
 
   @override
-  Future<void> verify() async {
-    final expected = (frameCount % 120) / 120.0;
-    if (progress.value != expected) {
-      throw StateError(
-        'Vanilla animation mismatch: expected $expected, got ${progress.value}',
-      );
-    }
-  }
-
-  @override
-  Future<void> teardown() async {
-    progress.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<double>(
-      valueListenable: progress,
-      builder: (context, value, _) {
-        return Container(
-          width: 200,
-          height: 20,
-          decoration: BoxDecoration(border: Border.all(color: Colors.grey)),
-          child: FractionallySizedBox(
-            widthFactor: value,
-            alignment: Alignment.centerLeft,
-            child: Container(color: Colors.grey),
-          ),
-        );
-      },
-    );
-  }
+  Future<void> teardown() async => progress.dispose();
 }
 
-// --- GetX ---
-class GetXAnimatedBenchmark extends BenchmarkImplementation {
-  late RxDouble progress;
-  int frameCount = 0;
+class VanillaAnimatedBenchmark extends _ProgressBar {
+  final progress = ValueNotifier(0.0);
 
   @override
-  Future<void> setup() async {
-    progress = 0.0.obs;
-    frameCount = 0;
-  }
+  void publish(double value) => progress.value = value;
 
   @override
-  Future<void> run() async {
-    frameCount++;
-    progress.value = (frameCount % 120) / 120.0;
-  }
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: progress,
+    builder: (context, value, _) => render(value),
+  );
 
   @override
-  Future<void> verify() async {
-    final expected = (frameCount % 120) / 120.0;
-    if (progress.value != expected) {
-      throw StateError(
-        'GetX animation mismatch: expected $expected, got ${progress.value}',
-      );
-    }
-  }
-
-  @override
-  Future<void> teardown() async {
-    progress.close();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Obx(() {
-      return Container(
-        width: 200,
-        height: 20,
-        decoration: BoxDecoration(border: Border.all(color: Colors.purple)),
-        child: FractionallySizedBox(
-          widthFactor: progress.value,
-          alignment: Alignment.centerLeft,
-          child: Container(color: Colors.purple),
-        ),
-      );
-    });
-  }
+  Future<void> teardown() async => progress.dispose();
 }
 
-// --- Riverpod ---
-final _animProgressProvider = StateProvider<double>((ref) => 0.0);
-
-class RiverpodAnimatedBenchmark extends BenchmarkImplementation {
-  late ProviderContainer container;
-  int frameCount = 0;
+class GetXAnimatedBenchmark extends _ProgressBar {
+  final progress = 0.0.obs;
 
   @override
-  Future<void> setup() async {
-    container = ProviderContainer();
-    frameCount = 0;
-  }
+  void publish(double value) => progress.value = value;
 
   @override
-  Future<void> run() async {
-    frameCount++;
-    container.read(_animProgressProvider.notifier).state =
-        (frameCount % 120) / 120.0;
-  }
+  Widget build(BuildContext context) => Obx(() => render(progress.value));
 
   @override
-  Future<void> verify() async {
-    final expected = (frameCount % 120) / 120.0;
-    final value = container.read(_animProgressProvider);
-    if (value != expected) {
-      throw StateError(
-        'Riverpod animation mismatch: expected $expected, got $value',
-      );
-    }
-  }
-
-  @override
-  Future<void> teardown() async {
-    container.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return UncontrolledProviderScope(
-      container: container,
-      child: Consumer(
-        builder: (context, ref, _) {
-          final value = ref.watch(_animProgressProvider);
-          return Container(
-            width: 200,
-            height: 20,
-            decoration: BoxDecoration(border: Border.all(color: Colors.teal)),
-            child: FractionallySizedBox(
-              widthFactor: value,
-              alignment: Alignment.centerLeft,
-              child: Container(color: Colors.teal),
-            ),
-          );
-        },
-      ),
-    );
-  }
+  Future<void> teardown() async => progress.close();
 }
 
-// --- BLoC (proper Cubit implementation) ---
-class AnimationProgressCubit extends Cubit<double> {
-  AnimationProgressCubit() : super(0.0);
+class _ProgressNotifier extends Notifier<double> {
+  @override
+  double build() => 0;
 
-  void updateProgress(double value) => emit(value);
+  void update(double value) => state = value;
 }
 
-class BlocAnimatedBenchmark extends BenchmarkImplementation {
-  late AnimationProgressCubit cubit;
-  int frameCount = 0;
+class RiverpodAnimatedBenchmark extends _ProgressBar {
+  final container = ProviderContainer();
+  final provider = NotifierProvider<_ProgressNotifier, double>(
+    _ProgressNotifier.new,
+  );
 
   @override
-  Future<void> setup() async {
-    cubit = AnimationProgressCubit();
-    frameCount = 0;
-  }
+  void publish(double value) => container.read(provider.notifier).update(value);
 
   @override
-  Future<void> run() async {
-    frameCount++;
-    cubit.updateProgress((frameCount % 120) / 120.0);
-  }
+  Widget build(BuildContext context) => UncontrolledProviderScope(
+    container: container,
+    child: Consumer(builder: (context, ref, _) => render(ref.watch(provider))),
+  );
 
   @override
-  Future<void> verify() async {
-    final expected = (frameCount % 120) / 120.0;
-    if (cubit.state != expected) {
-      throw StateError(
-        'BLoC animation mismatch: expected $expected, got ${cubit.state}',
-      );
-    }
-  }
+  Future<void> teardown() async => container.dispose();
+}
+
+class _ProgressCubit extends Cubit<double> {
+  _ProgressCubit() : super(0);
+
+  void update(double value) => emit(value);
+}
+
+class BlocAnimatedBenchmark extends _ProgressBar {
+  final cubit = _ProgressCubit();
 
   @override
-  Future<void> teardown() async {
-    await cubit.close();
-  }
+  void publish(double value) => cubit.update(value);
 
   @override
-  Widget build(BuildContext context) {
-    return BlocProvider.value(
-      value: cubit,
-      child: BlocBuilder<AnimationProgressCubit, double>(
-        builder: (context, value) {
-          return Container(
-            width: 200,
-            height: 20,
-            decoration: BoxDecoration(border: Border.all(color: Colors.red)),
-            child: FractionallySizedBox(
-              widthFactor: value,
-              alignment: Alignment.centerLeft,
-              child: Container(color: Colors.red),
-            ),
-          );
-        },
-      ),
-    );
-  }
+  Widget build(BuildContext context) => BlocProvider.value(
+    value: cubit,
+    child: BlocBuilder<_ProgressCubit, double>(
+      builder: (context, value) => render(value),
+    ),
+  );
+
+  @override
+  Future<void> teardown() async => cubit.close();
 }

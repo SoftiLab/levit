@@ -13,6 +13,7 @@ void main() {
       io.InternetAddress.loopbackIPv4,
       0,
     );
+    expect(server.port, greaterThan(0));
 
     await server.close(force: true);
   });

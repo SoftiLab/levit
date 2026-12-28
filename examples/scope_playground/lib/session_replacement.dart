@@ -32,7 +32,7 @@ class SessionReplacementPage extends StatefulWidget {
     this.events,
     this.cleanupDelay = const Duration(seconds: 1),
   });
-  final LevitScopeLifecycleController? lifecycle;
+  final LScopeController? lifecycle;
   final List<String>? events;
   final Duration cleanupDelay;
   @override
@@ -40,7 +40,7 @@ class SessionReplacementPage extends StatefulWidget {
 }
 
 class _SessionReplacementPageState extends State<SessionReplacementPage> {
-  late final lifecycle = widget.lifecycle ?? LevitScopeLifecycleController();
+  late final lifecycle = widget.lifecycle ?? LScopeController();
   late final events = widget.events ?? <String>[];
   var session = 1;
   @override
@@ -53,7 +53,7 @@ class _SessionReplacementPageState extends State<SessionReplacementPage> {
               child: const Text('Next session'),
             ),
             Expanded(
-              child: LAsyncScope(
+              child: LScope.async(
                 lifecycle: lifecycle,
                 args: [session],
                 configure: (scope) async {

@@ -181,7 +181,7 @@ void main() {
         MaterialApp(
           home: ValueListenableBuilder<bool>(
             valueListenable: useFirst,
-            builder: (_, first, __) => LBuilder<String>(
+            builder: (_, first, __) => LWatch.value<String>(
               first ? value1 : value2,
               (value) => Text('Value: ${value}'),
             ),

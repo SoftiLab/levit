@@ -38,7 +38,7 @@ Future<void> runReleasePerformance() async {
     await _nextFrame();
     await Future<void>.delayed(const Duration(milliseconds: 300));
     for (var round = 0; round < 3; round++) {
-      Levit.enableWatchMonitoring = enabled;
+      Levit.enableWorkerStats = enabled;
       final monitor = enabled ? (PerformanceMonitor()..enable()) : null;
       try {
         Future<void> sample(
@@ -127,9 +127,9 @@ Future<void> runReleasePerformance() async {
           );
         });
         for (final value in computed.reversed) {
-          await Future<void>.sync(value.close);
+          await Future<void>.sync(value.dispose);
         }
-        await Future<void>.sync(source.close);
+        await Future<void>.sync(source.dispose);
 
         var closed = 0;
         await sample('scope_lifetime_100', () async {
@@ -198,7 +198,7 @@ Future<void> runReleasePerformance() async {
         } finally {
           SchedulerBinding.instance.removeTimingsCallback(frames.receive);
           await host.currentState!.mount(const SizedBox.shrink());
-          await Future<void>.sync(version.close);
+          await Future<void>.sync(version.dispose);
         }
         await monitor?.flush();
         _check(monitor == null || monitor.dropped == 0, 'Diagnostic drops');

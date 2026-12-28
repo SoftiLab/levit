@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'websocket_close.dart';
 import 'websocket_connection.dart';
 
 /// Opens a WebSocket connection using `dart:io`, passing [token] via
@@ -36,7 +37,10 @@ final class _IoWebSocketConnection implements LevitBinaryWebSocketConnection {
         _incoming.add,
         onError: _incoming.addError,
         onDone: () {
-          if (!_incoming.isClosed) unawaited(_incoming.close());
+          if (_incoming.isClosed) return;
+          final error = webSocketRejection(socket.closeCode);
+          if (error != null) _incoming.addError(error);
+          unawaited(_incoming.close());
         },
         cancelOnError: false,
       );

@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:levit_flutter/levit_flutter.dart';
 import '../../harness/benchmark_config.dart';
 import '../../harness/benchmark.dart';
-import 'package:rxdart/rxdart.dart' as rxdart;
+import '../counter_state.dart';
 
 class ComplexGraphBenchmark extends Benchmark {
   @override
@@ -25,10 +25,6 @@ class ComplexGraphBenchmark extends Benchmark {
   @override
   String get comparisonNote =>
       'Consumes the final diamond result after every root write. Intermediate notification counts can differ.';
-
-  @override
-  String implementationLabel(Framework framework) =>
-      framework == Framework.bloc ? 'RxDart' : framework.label;
 
   @override
   BenchmarkImplementation createImplementation(Framework framework) {
@@ -102,10 +98,10 @@ class LevitGraphBenchmark extends BenchmarkImplementation {
   @override
   Future<void> teardown() async {
     d.removeListener(listener);
-    await a.close();
-    await b.close();
-    await c.close();
-    await d.close();
+    await a.dispose();
+    await b.dispose();
+    await c.dispose();
+    await d.dispose();
   }
 }
 
@@ -267,7 +263,7 @@ class GetXGraphBenchmark extends BenchmarkImplementation {
 class RiverpodGraphBenchmark extends BenchmarkImplementation {
   late ProviderContainer container;
 
-  final aProvider = StateProvider<int>((ref) => 0);
+  final aProvider = counterProvider();
   late Provider<int> bProvider;
   late Provider<int> cProvider;
   late Provider<int> dProvider;
@@ -288,8 +284,8 @@ class RiverpodGraphBenchmark extends BenchmarkImplementation {
   Future<void> run() async {
     final notifier = container.read(aProvider.notifier);
     for (int i = 0; i < BenchmarkConfig.complexGraphIterations; i++) {
-      notifier.state++;
-      if (container.read(dProvider) != _expectedOutput(notifier.state)) {
+      notifier.increment();
+      if (container.read(dProvider) != _expectedOutput(expectedA + i + 1)) {
         throw StateError('Stale diamond output');
       }
     }
@@ -321,62 +317,60 @@ class RiverpodGraphBenchmark extends BenchmarkImplementation {
 
 // --- BLoC ---
 class BlocGraphBenchmark extends BenchmarkImplementation {
-  late rxdart.BehaviorSubject<int> a;
-  late rxdart.BehaviorSubject<int> dSubject;
-  late StreamSubscription sub;
+  late CounterCubit a;
+  late CounterCubit b;
+  late CounterCubit c;
+  late CounterCubit d;
+  final subs = <StreamSubscription<int>>[];
   int expectedA = 0;
 
   @override
   Future<void> setup() async {
-    a = rxdart.BehaviorSubject.seeded(0, sync: true);
-    final b = a.map((val) => val + 1);
-    final c = a.map((val) => val * 2);
+    a = CounterCubit();
+    b = CounterCubit(1);
+    c = CounterCubit();
+    d = CounterCubit(1);
 
-    // Use BehaviorSubject for D to enable synchronous .value reads
-    dSubject = rxdart.BehaviorSubject.seeded(
-      a.value + 1 + a.value * 2,
-      sync: true,
-    ); // Initial: b + c = 1 + 0 = 1
-
-    final dStream = rxdart.Rx.combineLatest2(b, c, (valB, valC) => valB + valC);
-    sub = dStream.listen((val) {
-      dSubject.add(val);
-    });
+    void updateD(int _) => d.update(b.state + c.state);
+    subs
+      ..clear()
+      ..add(a.stream.listen((value) => b.update(value + 1)))
+      ..add(a.stream.listen((value) => c.update(value * 2)))
+      ..add(b.stream.listen(updateD))
+      ..add(c.stream.listen(updateD));
     expectedA = 0;
   }
 
   @override
   Future<void> run() async {
     for (int i = 0; i < BenchmarkConfig.complexGraphIterations; i++) {
-      a.add(a.value + 1);
+      a.increment();
       await _waitForValue(
-        current: () => dSubject.value,
-        expected: _expectedOutput(a.value),
-        label: 'RxDart graph',
+        current: () => d.state,
+        expected: _expectedOutput(a.state),
+        label: 'BLoC graph',
       );
     }
     expectedA += BenchmarkConfig.complexGraphIterations;
-    await _waitForValue(
-      current: () => dSubject.value,
-      expected: _expectedOutput(expectedA),
-      label: 'BLoC graph',
-    );
   }
 
   @override
   Future<void> verify() async {
-    if (a.value != expectedA || dSubject.value != _expectedOutput(expectedA)) {
+    if (a.state != expectedA || d.state != _expectedOutput(expectedA)) {
       throw StateError(
-        'BLoC graph verification failed: a=${a.value}, d=${dSubject.value}, expectedA=$expectedA',
+        'BLoC graph verification failed: a=${a.state}, d=${d.state}, expectedA=$expectedA',
       );
     }
   }
 
   @override
   Future<void> teardown() async {
-    await sub.cancel();
-    await dSubject.close();
-    await a.close();
+    for (final s in subs) {
+      await s.cancel();
+    }
+    for (final cubit in [a, b, c, d]) {
+      await cubit.close();
+    }
   }
 }
 
@@ -389,7 +383,7 @@ Future<void> _waitForValue({
 }) async {
   for (int attempts = 0; attempts < 20000; attempts++) {
     if (current() == expected) return;
-    await Future<void>.delayed(Duration.zero);
+    await Future<void>.microtask(() {});
   }
   throw StateError('$label did not settle to $expected (got ${current()})');
 }

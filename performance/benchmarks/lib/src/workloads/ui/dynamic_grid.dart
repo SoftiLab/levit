@@ -5,6 +5,7 @@ import 'package:levit_flutter/levit_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../harness/benchmark.dart';
+import '../counter_state.dart';
 
 class DynamicGridBenchmark extends Benchmark {
   @override
@@ -39,9 +40,15 @@ class _GridItem extends StatefulWidget {
   final Set<int> mountedItems;
   final VoidCallback onMount;
   final VoidCallback onUnmount;
+  final VoidCallback onBuild;
 
-  _GridItem(this.value, this.mountedItems, this.onMount, this.onUnmount)
-    : super(key: ValueKey(value));
+  _GridItem(
+    this.value,
+    this.mountedItems, {
+    required this.onMount,
+    required this.onUnmount,
+    required this.onBuild,
+  }) : super(key: ValueKey(value));
 
   @override
   State<_GridItem> createState() => _GridItemState();
@@ -63,12 +70,15 @@ class _GridItemState extends State<_GridItem> {
   }
 
   @override
-  Widget build(BuildContext context) => Container(
-    color: Colors.primaries[widget.value % Colors.primaries.length],
-    child: Center(
-      child: Text('${widget.value}', style: const TextStyle(fontSize: 10)),
-    ),
-  );
+  Widget build(BuildContext context) {
+    widget.onBuild();
+    return Container(
+      color: Colors.primaries[widget.value % Colors.primaries.length],
+      child: Center(
+        child: Text('${widget.value}', style: const TextStyle(fontSize: 10)),
+      ),
+    );
+  }
 }
 
 abstract class _DynamicGridBase extends BenchmarkImplementation {
@@ -81,6 +91,9 @@ abstract class _DynamicGridBase extends BenchmarkImplementation {
   int unmounts = 0;
   int mountsBefore = 0;
   int unmountsBefore = 0;
+
+  @override
+  int rebuilds = 0;
 
   @override
   Future<void> setup() async {
@@ -151,8 +164,13 @@ abstract class _DynamicGridBase extends BenchmarkImplementation {
         crossAxisCount: 10,
       ),
       itemCount: items.length,
-      itemBuilder: (ctx, i) =>
-          _GridItem(items[i], mountedItems, () => mounts++, () => unmounts++),
+      itemBuilder: (ctx, i) => _GridItem(
+        items[i],
+        mountedItems,
+        onMount: () => mounts++,
+        onUnmount: () => unmounts++,
+        onBuild: () => rebuilds++,
+      ),
     );
   }
 }
@@ -176,13 +194,13 @@ class LevitDynamicGrid extends _DynamicGridBase {
 
   @override
   Widget build(BuildContext context) {
-    return LBuilder(version, (_) => buildGrid());
+    return LWatch.value(version, (_) => buildGrid());
   }
 
   @override
   Future<void> teardown() async {
     await super.teardown();
-    await version.close();
+    await version.dispose();
   }
 }
 
@@ -288,7 +306,7 @@ class BlocDynamicGrid extends _DynamicGridBase {
   }
 }
 
-final gridVersionProvider = StateProvider<int>((ref) => 0);
+final gridVersionProvider = counterProvider();
 
 class RiverpodDynamicGrid extends _DynamicGridBase {
   late ProviderContainer container;
@@ -301,7 +319,7 @@ class RiverpodDynamicGrid extends _DynamicGridBase {
 
   @override
   void notifyUpdate() {
-    container.read(gridVersionProvider.notifier).state = updateVersion;
+    container.read(gridVersionProvider.notifier).update(updateVersion);
   }
 
   @override

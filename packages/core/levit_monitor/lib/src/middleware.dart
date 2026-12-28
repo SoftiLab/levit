@@ -23,6 +23,7 @@ class LevitMonitorMiddleware
         LevitScopeMiddleware,
         LevitDependencyInitObserver,
         LevitScopeProgressObserver,
+        LevitReactiveErrorObserver,
         LevitReactiveMetadataObserver {
   bool _enabled = false;
 
@@ -44,6 +45,7 @@ class LevitMonitorMiddleware
   // Batch summaries can repeat writes already streamed individually, including
   // in enclosing async batches. The weak keys expire with the runtime changes.
   final _batchWrites = Expando<LevitEventEnvelope>();
+  Expando<bool>? _failedBatchWrites;
   final _redactedThrough = Expando<int>();
   final _redactPrevious = Expando<bool>();
 
@@ -59,6 +61,7 @@ class LevitMonitorMiddleware
   bool _closed = false;
   bool _paused = false;
   int _droppedEvents = 0;
+  int _listenerErrors = 0;
 
   /// Total events dropped by this middleware buffer and [transport].
   int get droppedEvents => _droppedEvents + transport.droppedEvents;
@@ -285,7 +288,16 @@ class LevitMonitorMiddleware
   LevitEventEnvelope? _addToBuffer(LevitMonitorEvent event,
       {bool captureForBatch = false}) {
     if (_closed || !_enabled) return null;
-    final publish = LevitMonitor.shouldProcess(event);
+    var publish = false;
+    try {
+      publish = LevitMonitor.shouldProcess(event);
+    } catch (error, stack) {
+      // This runs inside application writes. A broken filter must not break
+      // them, and must not let through what it was meant to hold back.
+      _droppedEvents++;
+      _recordFailure(error, stack);
+      return null;
+    }
     if (!publish && !captureForBatch) return null;
     try {
       final frozen = event.freeze();
@@ -406,9 +418,7 @@ class LevitMonitorMiddleware
     LxReactive reactive,
     LevitReactiveChange change,
   ) {
-    return (value) {
-      final origin = includeStackTrace ? StackTrace.current : null;
-      next(value);
+    void record(StackTrace? origin) {
       final event = LevitReactiveChangeEvent(
         sessionId: sessionId,
         reactive: reactive,
@@ -420,7 +430,28 @@ class LevitMonitorMiddleware
       }
       final batching = Levit.isBatching;
       final write = _addToBuffer(event, captureForBatch: batching);
-      if (batching) _batchWrites[change] = write;
+      if (batching) {
+        if (write == null) {
+          // A failed capture must never fall back to the raw batch entry.
+          (_failedBatchWrites ??= Expando<bool>())[change] = true;
+        } else {
+          _batchWrites[change] = write;
+        }
+      }
+    }
+
+    return (value) {
+      final origin = includeStackTrace ? StackTrace.current : null;
+      final listenerErrors = _listenerErrors;
+      try {
+        next(value);
+      } catch (_) {
+        // A failing listener means that the write happened. Without one,
+        // another middleware rejected it.
+        if (_listenerErrors != listenerErrors) record(origin);
+        rethrow;
+      }
+      record(origin);
     };
   }
 
@@ -448,6 +479,18 @@ class LevitMonitorMiddleware
   }
 
   void _logBatch(LevitReactiveBatch change) {
+    final failed = _failedBatchWrites;
+    if (failed != null && change.entries.any((e) => failed[e.$2] == true)) {
+      // Keep the shared change intact for other middlewares.
+      change = LevitReactiveBatch(
+        [
+          for (final entry in change.entries)
+            if (failed[entry.$2] != true) entry
+        ],
+        batchId: change.batchId,
+        isAsync: change.isAsync,
+      );
+    }
     final event = LevitReactiveBatchEvent(sessionId: sessionId, change: change)
       .._writes = _batchWrites
       .._redactedThrough = _redactedThrough;
@@ -523,6 +566,7 @@ class LevitMonitorMiddleware
       onReactiveError = _onReactiveError;
 
   void _onReactiveError(Object error, StackTrace? stack, LxReactive? reactive) {
+    _listenerErrors++;
     _addToBuffer(
       LevitReactiveErrorEvent(
         sessionId: sessionId,
@@ -548,12 +592,12 @@ class LevitMonitorMiddleware
         description.registrations.isEmpty) {
       return;
     }
-    final record = _ScopeProgressEvent.encode(description);
+    final record = _ScopeProgressV1.encode(description);
     // Several lifecycle hooks can describe the same state (for example a
     // synchronous initializer followed by registration). Preserve every changed
     // snapshot, without serializing identical derived progress repeatedly.
     final previous = _stateSnapshot.scopes[description.id]?._wireProgress;
-    if (_sameProgress(previous, record)) return;
+    if (_sameProgress(previous?._record, record)) return;
     _addToBuffer(_ScopeProgressEvent(sessionId: sessionId, scope: record));
   }
 

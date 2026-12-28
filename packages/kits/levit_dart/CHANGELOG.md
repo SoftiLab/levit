@@ -1,3 +1,81 @@
+## 0.5.0
+
+See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-050) for migration notes.
+
+### Breaking
+
+- Cancelled tasks retain their slots until exit by default. Set a finite
+  `LevitTaskEngine.cancellationGrace` to let waiting work overlap them.
+- Merge `LevitReactiveTasksMixin` into a single `LevitTasksMixin`; `tasks`,
+  `isBusy`, `totalProgress`, and `hasBlockingTasks` are allocated lazily on
+  first read.
+- Rename `LevitAsyncMap` and `LevitAsyncMapEntry` to `LxAsyncMap` and
+  `LxAsyncMapEntry`, standardizing cleanup on `dispose()` and `isDisposed`.
+- Rename `LevitTaskConflictPolicy` to `LevitTaskPolicy` and `LevitTaskMetadata`
+  to `LevitTaskMeta`.
+- Rename `package:levit_dart/levit_testing.dart` to
+  `package:levit_dart/testing.dart`.
+
+Requires `levit_dart_core` at `^0.5.0`.
+
+## 0.4.0
+
+Neither 0.3.1 nor 0.4.0 was published to pub.dev. Their changes ship in 0.5.0.
+
+### Breaking
+
+- **Breaking for custom implementations** of `lxAsyncComputed` on
+  `LevitController` and `LevitRef`. Accept the new named parameter
+  `bool? emitWaitingOnRecompute` and forward `emitWaitingOnRecompute ?? showWaiting`.
+- Submitting a task from the body of a running task on the same engine throws
+  `StateError`. Coordinate work from a group body. Task callbacks, listeners and
+  workers can still submit follow-up work.
+- A failed `runTask(...)` or `schedule(...)` goes to the current `Zone` if nobody
+  listens to its future and there is no `onError` or `onTaskError`. Cancelled,
+  superseded and dropped work stays quiet.
+- Queued tasks run in the zone, and so the scope, that submitted them. A
+  coalesced task uses the zone of the latest submission.
+- Cancelled or superseded work that does not stop gives up its slot after
+  1 second if other work waits for one, and can then overlap it. Set
+  `taskEngine.cancellationGrace = null` to rule that out.
+- The reactive `tasks` map is sensitive, because its keys can contain private
+  task identifiers.
+- Errors that used to stay hidden now reach the current `Zone`: failed
+  asynchronous `onInit` and `LxWorker` callbacks, and observer errors when an
+  async value completes.
+- Teardown closes a dependency after the registrations that used it, and
+  circular lookups throw `StateError`.
+- Teardown reports a step that has not finished after 30 seconds and closes the
+  rest. Change the limit with `scope.drainTimeout`.
+- Directly registered reactives close when their registration is removed.
+- A failed `LevitAsyncStore` builds again on the next lookup.
+- Values derived from sensitive sources are sensitive too.
+- A computed value keeps its result while nobody observes it, and observing it
+  again doesn't run it unless its inputs changed. Make everything that it reads
+  reactive, or call `refresh()`.
+
+### Added
+
+- Add `emitWaitingOnRecompute` to `lxAsyncComputed`. The default remains
+  `false`. The `showWaiting` alias is deprecated for removal in 0.5.0.
+- Add `LevitScope.drainTimeout`, `LevitScope.defaultDrainTimeout` and
+  `LevitTaskEngine.cancellationGrace`.
+
+### Fixed
+
+- Run a computed value without listeners once per change, however often other
+  computed values read it.
+- Stop tasks that keep scheduling their own next run from growing memory or
+  overflowing the stack.
+- End a task isolate when its worker returns, even if it left a timer or port
+  open.
+- Keep live work in sibling groups when history is evicted or `clearCompleted()`
+  is called, and include it in the busy checks and progress.
+- Keep the newest result when cache writes to the same key overlap.
+- Prevent task tree listener errors from blocking later tasks.
+
+Requires `levit_dart_core` at `^0.4.0`.
+
 ## 0.3.0
 
 - Add `metadata` to `LevitAsyncMap` and both `lxAsyncMap` helpers. Every

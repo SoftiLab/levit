@@ -10,12 +10,12 @@ Document **behavioral contracts**, not just restatements of symbol names.
 
 ### Library Directives (`library;`)
 - Summarize the library's purpose and primary exported symbols.
-- List sibling entry points when applicable (`utilities.dart`, `tasks.dart`, `levit_testing.dart`, `levit_monitor_io.dart`, `spi.dart`).
+- List sibling entry points when applicable (`utilities.dart`, `tasks.dart`, `testing.dart`, `levit_monitor_io.dart`, `spi.dart`).
 - Include a minimal, compilable usage snippet on primary package barrels.
 - Place `@docImport` directives directly on the `library;` doc block (never dangling above an `import`/`export`).
 
 ### Types (`class`, `mixin`, `extension`, `enum`, `typedef`)
-- State the type's role, ownership/lifetime boundary, and when to choose it over sibling types (include **"See also"** `[Symbol]` links across related primitives such as `LWatch` / `LBuilder` / `LSelectorBuilder` / `LStatusBuilder` / `LView` / `LScopedView` / `LScope`).
+- State the type's role, ownership/lifetime boundary, and when to choose it over sibling types (include **"See also"** `[Symbol]` links across related primitives such as `LWatch` / `LWatch.value` / `LWatch.select` / `LWatch.status` / `LView` / `LScopedView` / `LScope`).
 - Document platform, isolate, or concurrency constraints (e.g., top-level/static isolate entrypoints, web vs IO transport auth differences).
 - Add a concise, compilable code example on high-traffic classes, mixins, and extensions.
 
@@ -28,7 +28,7 @@ Explicitly document:
 - **Callback error isolation** (whether observer callbacks are caught and ignored vs rethrown or replacing task failures).
 
 ### Enum Values
-- Document the exact conditions that trigger or accept each value; never conflate sibling policies (for example, `superseded` applies to `LevitTaskConflictPolicy.restart`, not `coalesceLatest`).
+- Document the exact conditions that trigger or accept each value; never conflate sibling policies (for example, `superseded` applies to `LevitTaskPolicy.restart`, not `coalesceLatest`).
 
 ---
 
@@ -56,13 +56,24 @@ Explicitly document:
 
 ---
 
+## Positioning, Style & Anti-Accretion Rules
+
+- **Strength-led framing:** Describe Levit through its own contracts, readability, lifecycle safety, and developer/AI tooling. Do not frame documentation around comparisons to other state management frameworks.
+- **Anti-accretion rule:** Version-specific breaking changes, deprecation timelines, and release-by-release deltas belong **only** in [`docs/using/UPGRADING.md`](../using/UPGRADING.md), `CHANGELOG.md`, and DartDoc `@Deprecated` annotations. Never append release-note paragraphs to `README.md`, `docs/using/ONBOARDING.md`, `docs/using/ADVANCED.md`, package READMEs, or `skills/levit/` reference files.
+- **No SPI internals in user READMEs:** Keep `spi.dart` hooks in inline DartDoc and [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) rather than user-facing package READMEs.
+- **Canonical readable Dart idioms:**
+  - Prefer `count()` for concise reactive reads in expressions, widgets, and computeds; use `count.value = next` for writes (mention `.value` once as the write setter and optional explicit read).
+  - Use block bodies in `void` registration callbacks (`configure: (scope) { scope.put(MyController.new); }`) rather than arrow bodies that require explicit type arguments to avoid `put<void>`.
+  - Lead with `LevitController` as the primary logic owner; present `LevitStore` as the lightweight shared or overridable state recipe.
+  - Centralize full tables (the 12-rule `levit_lints` catalog, SDK minimum matrices, and version upgrade checklists) in their canonical pages and link to them instead of duplicating them across READMEs.
+
 ## SPI, Kit Entry Points & Terminology Standards
 
 - **SPI libraries (`spi.dart`):** Tag exported symbols with `{@category SPI}` and include an explicit stability notice stating that `spi.dart` is an internal cross-package hook that may change in any release and should not be imported by application code.
 - **Kit vs utility layer:** Present `levit` as the recommended single-import kit for pure-Dart apps and `levit_dart` as the underlying pure-Dart utility layer re-exported by both `levit` and `levit_flutter`.
-- **Sub-barrel imports:** Whenever a snippet uses a symbol from `utilities.dart`, `tasks.dart`, `levit_testing.dart`, or `levit_monitor_io.dart` (such as `LevitIsolateTaskContext`, `lxAsyncMap`, `LevitTestScope`, or `LevitFileTransport`), show the import explicitly.
+- **Sub-barrel imports:** Whenever a snippet uses a symbol from `utilities.dart`, `tasks.dart`, `testing.dart`, or `levit_monitor_io.dart` (such as `LevitIsolateTaskContext`, `lxAsyncMap`, `LevitTestScope`, or `LevitFileTransport`), show the import explicitly.
 - **Default auto-linking:** Auto-linking is enabled by default in both Flutter and pure Dart—never show redundant `Levit.enableAutoLinking()` calls in standard examples. Use `lx*` shorthands for `late final` Levit fields and `own(...)` for external disposables (noting that Flutter `ChangeNotifier` subclasses dispose automatically via `own(...)`).
-- **Sensitive state:** Recommend construction-time `LxVar(value, isSensitive: true)` over calling `.sensitive()` afterward so the initial value is never emitted unredacted.
+- **Sensitive state:** Construct sensitive reactives with `LxVar(value, isSensitive: true)` or `value.lxVar(isSensitive: true)` so the initial value is never emitted unredacted.
 - **MCP terminology:** Describe `levit_mcp` as **app-read-only** (never mutating monitored application state) while noting accurately that conditional watches (`create_watch` / `remove_watch`) mutate inspector-local state inside the MCP server process.
 
 ---
@@ -74,9 +85,9 @@ When making any change below, update **all** listed documentation surfaces in th
 | Change Made | Required Documentation Updates |
 | :--- | :--- |
 | Add or modify a public API or its behavior | Inline DartDoc (`{@category ...}`, contracts, links), package `README.md`, package `example/` if affected, [`docs/using/STABILITY.md`](../using/STABILITY.md) if stable/experimental surface changes |
-| Add or modify a kit barrel or sub-barrel (`utilities.dart`, `tasks.dart`, `levit_testing.dart`) | Barrel library DartDoc, kit `README.md`, [`docs/using/ONBOARDING.md`](../using/ONBOARDING.md), [`skills/levit/SKILL.md`](../../skills/levit/SKILL.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
-| Add or modify a `levit_lints` rule | Rule DartDoc (Bad/Good + Behavior & limits), [`packages/tools/levit_lints/README.md`](../../packages/tools/levit_lints/README.md), `packages/tools/levit_lints/example/example.dart`, [`skills/levit/references/testing_and_lints.md`](../../skills/levit/references/testing_and_lints.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
-| Add or modify a `levit_mcp` CLI flag, tool, or resource | Inline DartDoc (`config.dart` / `mcp_tools.dart`), [`packages/tools/levit_mcp/README.md`](../../packages/tools/levit_mcp/README.md), [`skills/levit/references/monitoring_and_mcp.md`](../../skills/levit/references/monitoring_and_mcp.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
+| Add or modify a kit barrel or sub-barrel (`utilities.dart`, `tasks.dart`, `testing.dart`) | Barrel library DartDoc, kit `README.md`, [`docs/using/ONBOARDING.md`](../using/ONBOARDING.md), [`skills/levit/SKILL.md`](../../skills/levit/SKILL.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
+| Add or modify a `levit_lints` rule | Rule DartDoc (Bad/Good + Behavior & limits), [`packages/tools/levit_lints/README.md`](../../packages/tools/levit_lints/README.md), `packages/tools/levit_lints/example/example.dart`, [`docs/using/AI_WORKFLOW.md`](../using/AI_WORKFLOW.md) if workflow changes, [`skills/levit/references/testing_and_lints.md`](../../skills/levit/references/testing_and_lints.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
+| Add or modify a `levit_mcp` CLI flag, tool, or resource | Inline DartDoc (`config.dart` / `mcp_tools.dart`), [`packages/tools/levit_mcp/README.md`](../../packages/tools/levit_mcp/README.md), [`docs/using/AI_WORKFLOW.md`](../using/AI_WORKFLOW.md) if workflow changes, [`skills/levit/references/monitoring_and_mcp.md`](../../skills/levit/references/monitoring_and_mcp.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
 | Add or modify a `levit_devtools` option or protocol constant | Inline DartDoc (`levit_devtools.dart` / `vm_service_transport.dart`), [`packages/tools/levit_devtools/README.md`](../../packages/tools/levit_devtools/README.md), [`skills/levit/references/monitoring_and_mcp.md`](../../skills/levit/references/monitoring_and_mcp.md) |
 | Change SDK / Flutter version minimums or `.fvmrc` | [`docs/using/SDK_COMPATIBILITY.md`](../using/SDK_COMPATIBILITY.md), [Development & Testing](DEVELOPMENT_AND_TESTING.md), affected package `README.md`, root [`README.md`](../../README.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
 | Add or rename a runnable example in `examples/` | Root [`README.md`](../../README.md), [Development & Testing](DEVELOPMENT_AND_TESTING.md), [`docs/using/ONBOARDING.md`](../using/ONBOARDING.md), [Quick Reference](QUICK_REFERENCE.md), [Architecture & Patterns](ARCHITECTURE_AND_PATTERNS.md) |
@@ -87,7 +98,7 @@ When making any change below, update **all** listed documentation surfaces in th
 ## Runnable Examples & Code Snippets
 
 - Every code snippet in DartDoc, READMEs, guides, and skills must compile against current signatures (e.g., `Levit.createScope('app')`, `LScope(configure: ...)`, `LevitRetryPolicy(shouldRetry: ...)`).
-- Always `await` cleanup and disposal in examples (`await scope.dispose()`, `await rx.close()`, `await loopEngine.stopService(...)`, `await LevitMonitor.detach()`).
+- Always `await` cleanup and disposal in examples (`await scope.dispose()`, `await rx.dispose()`, `await loopEngine.stopService(...)`, `await LevitMonitor.detach()`).
 - In Flutter examples using `LevitLoopLifecycleMixin`, keep user pause separate from lifecycle bulk pause by using per-service `pauseService`/`resumeService` for user controls.
 - Execute every modified pure-Dart package example with `dart run <example-path>` and verify exit code `0`.
 

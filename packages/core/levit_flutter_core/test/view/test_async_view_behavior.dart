@@ -67,7 +67,7 @@ void main() {
     testWidgets('shows loading then content', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: LAsyncView<AsyncTestController>(
+          home: LView<AsyncTestController>.async(
             resolver: (context) async {
               await Future.delayed(const Duration(milliseconds: 50));
               return AsyncTestController();
@@ -91,7 +91,7 @@ void main() {
     testWidgets('handles resolution error', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: LAsyncView<TestController>(
+          home: LView<TestController>.async(
             resolver: (context) async {
               await Future.delayed(const Duration(milliseconds: 50));
               throw Exception('Failed to resolve');
@@ -107,12 +107,13 @@ void main() {
         find.textContaining('Error: Exception: Failed to resolve'),
         findsOneWidget,
       );
+      expect(tester.takeException(), isException);
     });
 
     testWidgets('LView.async factory works', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: LAsyncView<AsyncTestController>(
+          home: LView<AsyncTestController>.async(
             resolver: (context) async {
               await Future.delayed(const Duration(milliseconds: 50));
               return AsyncTestController();

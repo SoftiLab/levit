@@ -22,11 +22,11 @@ void main() {
     await Levit.reset(force: true);
   });
 
-  group('LStateBuilder local state', () {
+  group('LLocalState local state', () {
     testWidgets('a standalone builder closes its first local allocation',
         (tester) async {
       late LxVar<int> local;
-      await tester.pumpWidget(LStateBuilder(
+      await tester.pumpWidget(LLocalState(
         create: () => local = 0.lx,
         builder: (_, __) => const SizedBox.shrink(),
       ));
@@ -37,7 +37,7 @@ void main() {
 
     testWidgets('first access to a lazy field leaves cleanup to its controller',
         (tester) async {
-      final lifecycle = LevitScopeLifecycleController();
+      final lifecycle = LScopeController();
       late _GreetingController owner;
       Widget page(Widget child) => LScope(
             lifecycle: lifecycle,
@@ -46,7 +46,7 @@ void main() {
             ),
             child: child,
           );
-      await tester.pumpWidget(page(LStateBuilder(
+      await tester.pumpWidget(page(LLocalState(
         create: () => (label: owner.label, local: 0.lx),
         builder: (_, state) => _app(Text(state.label())),
       )));
@@ -60,7 +60,7 @@ void main() {
       expect(owner.label(), 'welcome!');
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
-      await lifecycle.close();
+      await lifecycle.dispose();
       expect(owner.label.isDisposed, isTrue);
     });
 
@@ -73,7 +73,7 @@ void main() {
         _app(
           ValueListenableBuilder<int>(
             valueListenable: parentTick,
-            builder: (_, tick, __) => LStateBuilder(
+            builder: (_, tick, __) => LLocalState(
               create: () {
                 creates++;
                 return 0.lx;
@@ -99,7 +99,7 @@ void main() {
 
       await tester.pumpWidget(
         _app(
-          LStateBuilder(
+          LLocalState(
             create: () => 0.lx,
             builder: (_, c) {
               count = c;
@@ -125,7 +125,7 @@ void main() {
 
       await tester.pumpWidget(
         _app(
-          LStateBuilder(
+          LLocalState(
             create: () {
               final hovered = false.lx;
               final taps = 0.lx;
@@ -160,7 +160,7 @@ void main() {
 
       await tester.pumpWidget(
         _app(
-          LStateBuilder(
+          LLocalState(
             create: () => 0.lx,
             dispose: (c) {
               count = c;
@@ -182,7 +182,7 @@ void main() {
       final created = <LxVar<int>>[];
 
       Widget build(String key) => _app(
-            LStateBuilder(
+            LLocalState(
               key: ValueKey(key),
               create: () {
                 final count = 0.lx;
@@ -211,7 +211,7 @@ void main() {
             configure: (scope) => scope.put<_GreetingController>(
               _GreetingController.new,
             ),
-            child: LStateBuilder(
+            child: LLocalState(
               create: () => Levit.find<_GreetingController>().greeting,
               builder: (_, greeting) => Text(greeting()),
             ),
@@ -224,11 +224,11 @@ void main() {
 
     testWidgets('leaves borrowed reactives open on unmount', (tester) async {
       final borrowed = 'shared'.lx;
-      addTearDown(borrowed.close);
+      addTearDown(borrowed.dispose);
 
       await tester.pumpWidget(
         _app(
-          LStateBuilder(
+          LLocalState(
             create: () => borrowed,
             builder: (_, value) => Text(value()),
           ),
@@ -248,9 +248,9 @@ void main() {
 
       await tester.pumpWidget(
         _app(
-          LStateBuilder(
+          LLocalState(
             create: () => 0.lx,
-            dispose: (c) => c.close(),
+            dispose: (c) => c.dispose(),
             builder: (_, c) {
               count = c;
               return Text('${c()}');
@@ -271,7 +271,7 @@ void main() {
 
       await tester.pumpWidget(
         _app(
-          LStateBuilder(
+          LLocalState(
             create: () => 0.lx,
             dispose: (_) => throw StateError('dispose failed'),
             builder: (_, c) {
@@ -297,7 +297,7 @@ void main() {
       final handler = FlutterError.onError;
       FlutterError.onError = reported.add;
       try {
-        await tester.pumpWidget(LStateBuilder(
+        await tester.pumpWidget(LLocalState(
           create: () => local = 0.lx,
           builder: (_, __) => const SizedBox.shrink(),
           dispose: (_) async {

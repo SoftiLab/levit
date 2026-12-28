@@ -310,12 +310,12 @@ async function main() {
   const routeSignal = get(editor, "routeVisibility");
   const routeView = (await neighbors("reactive:" + routeSignal.id))
     .find(n => n.relation === "owns" && n.direction === "incoming");
-  assert.equal(routeView.name, "LAsyncRouteScope");
+  assert.equal(routeView.name, "LRouteScope");
   assert.ok((await neighbors(routeView.id)).some(n =>
     n.kind === "scope" && n.name === "Inspection FD-1042"));
   await select("routeVisibility");
-  await button("LAsyncRouteScope").click();
-  await frame.getByRole("heading", { name: "LAsyncRouteScope", exact: true }).waitFor();
+  await button("LRouteScope").click();
+  await frame.getByRole("heading", { name: "LRouteScope", exact: true }).waitFor();
   const orders = get(editor, "orders");
   assert.equal(orders.reactiveKind, "map");
   await select("orders");

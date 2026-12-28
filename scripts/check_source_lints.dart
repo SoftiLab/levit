@@ -64,23 +64,36 @@ Future<String> _presetConfig(ContextRoot context, String target) async {
 }
 
 Future<void> main(List<String> args) async {
+  exitCode = await runSourceLintCheck(args);
+}
+
+Future<int> runSourceLintCheck(
+  List<String> args, {
+  String? repoRoot,
+  File? baselineFile,
+  StringSink? out,
+  StringSink? err,
+}) async {
+  final output = out ?? stdout;
+  final errorOut = err ?? stderr;
   if (args.length > 1) {
-    stderr.writeln(
+    errorOut.writeln(
       'Usage: dart run scripts/check_source_lints.dart [file or directory]',
     );
-    exitCode = 64;
-    return;
+    return 64;
   }
   // The analyzer reports canonical paths, including for files opened through a symlink.
   final target = File(
     args.isEmpty ? '.' : args.single,
   ).resolveSymbolicLinksSync();
-  final repo = Directory.fromUri(
-    Platform.script.resolve('../'),
-  ).resolveSymbolicLinksSync();
-  final baseline = File.fromUri(
-    Platform.script.resolve('reviewed_source_lints.txt'),
-  );
+  final repo =
+      repoRoot ??
+      Directory.fromUri(
+        Platform.script.resolve('../'),
+      ).resolveSymbolicLinksSync();
+  final baseline =
+      baselineFile ??
+      File.fromUri(Platform.script.resolve('reviewed_source_lints.txt'));
   final reviewedLines = baseline.existsSync()
       ? baseline.readAsLinesSync()
       : <String>[];
@@ -91,6 +104,7 @@ Future<void> main(List<String> args) async {
   final temp = await Directory.systemTemp.createTemp('levit-source-lints-');
   var reviewed = 0;
   var findings = 0;
+  var code = 0;
   try {
     // Most packages share a preset. Analyze once per distinct configuration and
     // accept each diagnostic only from its file's own configuration.
@@ -127,33 +141,34 @@ Future<void> main(List<String> args) async {
         }
         final start = location['range']['start'];
         final line = start['line'] as int;
-        final code = issue['code'];
+        final lintCode = issue['code'];
         final lines = sourceLines.putIfAbsent(
           file,
           () => File(file).readAsStringSync().split(RegExp(r'\r\n?|\n')),
         );
         final relative = p.split(p.relative(file, from: repo)).join('/');
-        final key = '$relative|$code|${lines[line - 1].trim()}';
+        final key = '$relative|$lintCode|${lines[line - 1].trim()}';
         if (remaining.remove(key)) {
           reviewed++;
         } else {
-          stdout.writeln(
-            "$file:$line:${start['column']}: [$code] ${issue['problemMessage']}",
+          output.writeln(
+            "$file:$line:${start['column']}: [$lintCode] ${issue['problemMessage']}",
           );
           findings++;
         }
       }
     }
     if (p.equals(target, repo) && remaining.isNotEmpty) {
-      stderr.writeln(
+      errorOut.writeln(
         'Remove obsolete entries from ${baseline.path}:\n${remaining.join('\n')}',
       );
-      exitCode = 1;
+      code = 1;
     }
-    stdout.writeln(
+    output.writeln(
       'Source-only Dart lints: $findings new, $reviewed reviewed.',
     );
-    if (findings > 0) exitCode = 1;
+    if (findings > 0) code = 1;
+    return code;
   } finally {
     await collection.dispose();
     await temp.delete(recursive: true);

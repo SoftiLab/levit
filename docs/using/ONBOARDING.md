@@ -1,28 +1,23 @@
 # Getting Started with Levit
 
-Levit gives Dart and Flutter apps one simple mental model for **state,
-dependencies, and cleanup**.
+Levit gives Flutter and Dart apps one readable, lifecycle-safe model for **state, dependency lifetimes, and async work** — with zero code generation.
 
-For new apps, use **Dart 3.10.0+** or **Flutter 3.38.1+** to use all Levit tools from day one. The runtime kits also support Dart 3.2.0+ and Flutter 3.16.0+. [Minimum SDK by package](SDK_COMPATIBILITY.md)
-
-## The 30-Second Mental Model
-
-Four ideas cover 90% of day-to-day Levit code:
-
-1. **Reactive values (`.lx`)** — wrap state so only widgets reading it rebuild
-   (`LWatch`, `LStatusBuilder`).
-2. **Controllers & stores (`LevitController`, `LevitStore`)** — hold logic,
-   derived values (`lxComputed`), and external resources (`own(...)`).
-3. **Scopes (`LScope`, `LScopedView`)** — own app, feature, and screen
-   lifetimes; closing a scope drains work and disposes everything it created.
-4. **Zero-bootstrap auto-linking** — reactive fields on controllers and stores
-   are linked and disposed automatically by default in Flutter and pure Dart.
+For new apps using all Levit tools (including native analyzer lints), use **Flutter 3.38.1+ / Dart 3.10.0+**. Runtime kits also support **Flutter 3.16.0+ / Dart 3.2.0+**. See [SDK Compatibility](SDK_COMPATIBILITY.md).
 
 ---
 
-## Step 1: Install & App Setup
+## The 30-Second Mental Model
 
-Add the kit for your target:
+Four building blocks cover almost every feature you will write:
+
+1. **Reactive values (`.lx`)** — wrap mutable state (`0.lx`, `''.lx`, `<Item>[].lx`) so only widgets reading it rebuild inside `LWatch` or `LWatch.status`.
+2. **Controllers (`LevitController`)** — own feature state, derived values (`lxComputed`), async queries (`lxAsyncComputed`), tasks, and external resources (`own(...)`). Reactive fields created in a controller constructor or `onInit()` are tracked and closed automatically.
+3. **Scopes (`LScope`, `LScopedView`, `LRouteScope`)** — define how long controllers and services live. When a scope unmounts, Levit cancels active work and disposes owned resources in reverse dependency order.
+4. **Edit-time & runtime guardrails** — [`levit_lints`](../../packages/tools/levit_lints/README.md), `LevitTestScope`, [`levit_devtools`](../../packages/tools/levit_devtools/README.md), and [`levit_mcp`](../../packages/tools/levit_mcp/README.md) catch ownership mistakes early and make live state inspectable.
+
+---
+
+## Step 1: Install & Compose Your Root Scope
 
 ```bash
 # Flutter app
@@ -32,28 +27,20 @@ flutter pub add levit_flutter
 dart pub add levit
 ```
 
-> **Why `levit` instead of `levit_dart`?** `levit` is the recommended pure-Dart
-> single-import kit; `levit_dart` is the underlying pure-Dart utility layer
-> re-exported by both `levit` and `levit_flutter`.
-
 ### Kit Entry Points
 
-Both `levit_flutter` and `levit` expose the same four entry points (substitute
-`levit` for `levit_flutter` in pure Dart):
+Both `levit_flutter` and `levit` expose the same four entry points (substitute `levit` for `levit_flutter` in pure Dart):
 
 | Entry point | Provides |
 | :-- | :-- |
-| `package:levit_flutter/levit_flutter.dart` | Scopes, controllers, stores, reactive state, `lx*` shorthands, `LevitTasksMixin`, `LevitReactiveTasksMixin`, `LevitRetryPolicy`, task outcome/exception types, and Flutter widgets/overlays. |
-| `package:levit_flutter/utilities.dart` | Keyed queries (`lxAsyncMap`, `LevitAsyncMap`), managed loops (`LevitLoopMixin`, `LevitLoopEngine`, plus `LevitLoopLifecycleMixin` in Flutter), and timers (`LevitTimeMixin`, `LevitCountdown`). |
-| `package:levit_flutter/tasks.dart` | Standalone `LevitTaskEngine`, `LevitTaskGroup`, isolate worker types (`LevitIsolateTaskContext`), caching, `LevitTaskMiddleware`, `LevitTaskTelemetry`, and `LevitTaskTracker`. |
-| `package:levit_flutter/levit_testing.dart` | Default kit plus `LevitTestScope` (and `closeScopeLifecycleInTest` in Flutter) for isolated overrides and awaited teardown. |
+| `package:levit_flutter/levit_flutter.dart` | Scopes, controllers, stores, reactive state, `lx*` shorthands, `LevitTasksMixin`, `LevitRetryPolicy`, task outcome/exception types, and Flutter widgets/overlays. |
+| `package:levit_flutter/utilities.dart` | Keyed queries (`lxAsyncMap`, `LxAsyncMap`), managed loops (`LevitLoopMixin`, `LevitLoopEngine`, plus `LevitLoopLifecycleMixin` in Flutter), and timers (`LevitTimeMixin`, `LevitCountdown`). |
+| `package:levit_flutter/tasks.dart` | Standalone `LevitTaskEngine`, `LevitTaskGroup`, isolate workers (`LevitIsolateTaskContext`), caching, `LevitTaskMiddleware`, `LevitTaskTelemetry`, and `LevitTaskTracker`. |
+| `package:levit_flutter/testing.dart` | Default kit plus `LevitTestScope` (and `closeScopeLifecycleInTest` in Flutter) for isolated overrides and awaited teardown. |
 
-### Compose your root scope
+### Root Scope Setup
 
-Wrap your app in a root `LScope` so long-lived services and app-wide controllers
-are resolved via `context.levit.find<T>()`. Reactive fields created during a
-controller's constructor or `onInit()`—and inside `LevitStore` builders—are
-auto-linked and disposed automatically by default:
+Wrap your app in a root `LScope` so services and app-wide controllers resolve cleanly through `context.levit.find<T>()`:
 
 ```dart
 import 'package:flutter/material.dart';
@@ -76,21 +63,13 @@ void main() {
 }
 ```
 
-> **Need async startup** (like Firebase, crash reporting, migrations, or
-> restoring a session before showing the home screen)? Swap `LScope` for
-> `LAsyncScope` with an `async` `configure` callback and `loading`/`error`
-> builders—see [What a Real-World App Startup Looks Like](#what-a-real-world-app-startup-looks-like)
-> below. You can also register pre-boot services directly in `main()` via
-> `Levit.put` / `Levit.lazyPut`; widgets still resolve them through
-> `context.levit.find<T>()`.
+Use a block body `{ ... }` in `configure:` callbacks so Dart always infers the concrete type in `scope.put(...)` rather than `void`. Need async startup (such as migrations or restoring a session)? Swap `LScope` for `LScope.async` — see [Real-World App Startup](#real-world-app-startup) below.
 
 ---
 
 ## Step 2: Build Your First Screen
 
-For screen-local state, wrap your page in `LScopedView.put`. Levit creates the
-controller when the page mounts, links its reactive fields automatically, and
-disposes it when the page pops:
+For screen-local state, use `LScopedView.put`. Levit creates the controller on mount, links its reactive fields automatically, and disposes both when the screen leaves the tree:
 
 ```dart
 import 'package:flutter/material.dart';
@@ -98,6 +77,7 @@ import 'package:levit_flutter/levit_flutter.dart';
 
 class CounterController extends LevitController {
   final count = 0.lx;
+  late final doubled = lxComputed(() => count() * 2);
 
   void increment() => count.value++;
 }
@@ -109,11 +89,13 @@ class CounterPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return LScopedView.put(
       CounterController.new,
+      autoWatch: false,
       builder: (context, controller) => Scaffold(
         appBar: AppBar(title: const Text('Counter')),
         body: Center(
-          // Reading controller.count() subscribes this view automatically.
-          child: Text('Count: ${controller.count()}'),
+          child: LWatch(
+            () => Text('${controller.count()} × 2 = ${controller.doubled()}'),
+          ),
         ),
         floatingActionButton: FloatingActionButton(
           onPressed: controller.increment,
@@ -125,54 +107,21 @@ class CounterPage extends StatelessWidget {
 }
 ```
 
-**How reading and writing work:**
-- Read with `count()` or `count.value`.
-- Write with `count.value = next` (or `count.value++`).
+**Canonical read/write style:**
+- Read reactive values with `count()` (`.value` also reads explicitly).
+- Write reactive values with `count.value = next` (or `count.value++`).
 
-### Derived state & focused rebuilds on larger screens
+**How rebuilds stay fast and predictable:**
+- `LScopedView` defaults to `autoWatch: true` (convenient for compact widgets). On full pages, set `autoWatch: false` and wrap only the dynamic leaves in `LWatch`.
+- A computed value caches its result even while unobserved. A read of
+  `DateTime.now()` alone gives it no reactive input to follow. Drive a clock
+  from a reactive timer or call `refresh()` when the value needs updating.
+- `LWatch` skips rebuilding when a computed value re-evaluates to an equal result. For example, `isFull = lxComputed(() => count() >= 10)` only rebuilds its reader when the boolean flips.
+- Keep stream wrappers on their owner (`late final orders = lxStream(() => repo.watchOrders());`) rather than returning a fresh `LxStream` from a getter on every build.
 
-`LScopedView` has `autoWatch: true` by default, which is convenient for compact
-screens. On larger screens, set `autoWatch: false` and wrap only the widgets
-that should rebuild in `LWatch`. Use `lxComputed(...)` to declare owned derived
-fields without an `onInit()` override:
+### Reactions & external resources (`onInit` and `own`)
 
-```dart
-class CounterController extends LevitController {
-  final count = 0.lx;
-  late final doubled = lxComputed(() => count() * 2);
-
-  void increment() => count.value++;
-}
-
-// Inside build():
-LScopedView.put(
-  CounterController.new,
-  autoWatch: false,
-  builder: (context, controller) => Scaffold(
-    appBar: AppBar(title: const Text('Counter')), // Never rebuilds on count change
-    body: Center(
-      child: LWatch(
-        () => Text('${controller.count()} × 2 = ${controller.doubled()}'),
-      ),
-    ),
-    floatingActionButton: FloatingActionButton(
-      onPressed: controller.increment,
-      child: const Icon(Icons.add),
-    ),
-  ),
-);
-```
-
-Keep stream wrappers on their owner with a field such as
-`late final count = lxStream(() => repository.counts);`. Each new wrapper
-returned by a getter creates a new observation. Treat names as diagnostic
-labels and keep the same object when you want to preserve a subscription.
-
-### Reactions & external resources (`onInit()` and `own(...)`)
-
-When a controller needs a Flutter resource (like `TextEditingController`), a
-stream subscription, or a reactive side effect at startup, use `own(...)` for
-external disposables and override `onInit()` for reactions:
+Use `own(...)` for external disposables (Flutter `ChangeNotifier` controllers, stream subscriptions, timers, third-party clients) and create reactive side-effect workers (`LxWorker`) inside `onInit()`:
 
 ```dart
 class SearchController extends LevitController {
@@ -190,18 +139,13 @@ class SearchController extends LevitController {
 }
 ```
 
-> Always create `LxWorker` instances in `onInit()` rather than as `late final`
-> fields—a `late` field only runs when first read (`levit_lints/avoid_late_lx_worker`
-> catches this statically).
+> Always create `LxWorker` instances in `onInit()`, never as `late final` fields (a `late` field does not start observing until first read).
 
 ---
 
 ## Step 3: Share State Across Widgets and Features
 
-Always resolve dependencies from widgets with `context.levit.find<T>()`—even
-for app-scoped services registered in `main()`. It searches the nearest `LScope`,
-walks up parent scopes, and falls back to the root scope automatically, so
-widget tests and scoped overrides keep working without touching global state:
+Always resolve dependencies in Flutter widgets with `context.levit.find<T>()`. It checks the nearest `LScope`, walks up ancestor scopes, and falls back to the root scope — keeping scoped overrides and widget tests isolated:
 
 ```dart
 class ProfileBadge extends StatelessWidget {
@@ -215,37 +159,29 @@ class ProfileBadge extends StatelessWidget {
 }
 ```
 
-- **Feature subtrees:** Wrap a multi-screen flow (like checkout or onboarding)
-  in its own `LScope` so its dependencies are shared inside the flow and
-  automatically disposed when the flow exits.
-- **Dialogs & bottom sheets:** Use `showLevitDialog` or
-  `showLevitModalBottomSheet`—they automatically carry the caller's `LScope`
-  into the overlay. Pass `awaitRemoval: true` to resume only after the
-  overlay's exit animation, for example before switching workspaces.
+- **Feature flows:** Wrap a multi-screen flow (such as checkout or onboarding) in an `LScope` so its dependencies are shared inside the flow and disposed when it exits.
+- **Route lifetimes:** Use `LRouteScope` / `LRouteScope.async` when a `Navigator` route owns the scope and you want reactive `LRouteVisibility` (`current`, `covered`, `inactive`).
+- **Dialogs & bottom sheets:** Use `showLevitDialog` or `showLevitModalBottomSheet` so overlays inherit the caller's `LScope`. Pass `awaitRemoval: true` when you need to wait until the exit animation finishes before replacing a scope.
+- **Local widget-only state:** For ephemeral UI state (hover, expanded, animations), use `LLocalState` or `LevitStateMixin` on a regular `StatefulWidget` instead of creating a controller.
 
-### Lightweight state recipes with `LevitStore`
+### Lightweight shared or overridable recipes (`LevitStore`)
 
-When you want reusable state without writing a full controller class, define a
-top-level `LevitStore` and resolve it in any scope:
+When you want a small reusable piece of state (or an easily overridden test/subtree token) without writing a full `LevitController`, define a `LevitStore`:
 
 ```dart
 final themeModeStore = LevitStore((_) => ThemeMode.system.lx);
 
-// Read from any widget under an LScope:
+// Resolve from any widget under an LScope:
 final mode = context.levit.findStore(themeModeStore);
 ```
 
-Stores inherit from ancestor scopes by default. Pass `localOnly: true` when a
-child subtree needs its own isolated copy.
+Stores inherit ancestor instances by default; pass `localOnly: true` for an isolated copy in a child scope, or install typed overrides via `scope.applyOverrides([themeModeStore.overrideWith(...)])`.
 
 ---
 
 ## Step 4: Load Async Data Cleanly
 
-Use `lxAsyncComputed(...)` on your controller and `LStatusBuilder` (or
-`results.when(...)` inside `LWatch`) in the UI. Whenever an observed reactive
-input (like `query`) changes, `results` re-fetches automatically and publishes
-loading, error, and success states:
+Use `lxAsyncComputed(...)` on a controller and `LWatch.status` (or `.when(...)` inside `LWatch`) in the UI. When a reactive dependency like `query()` changes, `results` re-evaluates automatically and exposes `LxIdle`, `LxWaiting`, `LxSuccess`, and `LxError`:
 
 ```dart
 class CatalogController extends LevitController {
@@ -253,7 +189,10 @@ class CatalogController extends LevitController {
   final CatalogRepository repository;
 
   final query = ''.lx;
-  late final results = lxAsyncComputed(() => repository.search(query()));
+  late final results = lxAsyncComputed(
+    () => repository.search(query()),
+    emitWaitingOnRecompute: true,
+  );
 
   void setQuery(String value) => query.value = value;
 }
@@ -264,10 +203,10 @@ class CatalogResults extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.levit.find<CatalogController>();
-    return LStatusBuilder<List<Product>>(
+    return LWatch.status<List<Product>>(
       controller.results,
       onWaiting: (status) => status.hasLastValue
-          ? ProductList(items: status.lastValue!) // Keep old data while refreshing
+          ? ProductList(items: status.lastValue!) // Stale-while-revalidate
           : const CircularProgressIndicator(),
       onError: (status) => Text('Could not load: ${status.error}'),
       onSuccess: (items) => ProductList(items: items),
@@ -276,8 +215,9 @@ class CatalogResults extends StatelessWidget {
 }
 ```
 
-For quick inline status matching inside an `LWatch` (when you don't need
-stale-while-revalidate `status.lastValue`), you can also use `.when(...)`:
+First activation always enters `LxWaiting`. Setting `emitWaitingOnRecompute: true` enters `LxWaiting` on later runs while keeping the previous result in `status.lastValue`; omit it to keep showing the previous status until the next result arrives.
+
+For inline matching without stale-while-revalidate:
 
 ```dart
 LWatch(
@@ -289,19 +229,18 @@ LWatch(
 )
 ```
 
-Need keyed caching, pagination, or cooperative cancellation? See
-`LevitAsyncMap` from your kit’s `utilities.dart` in [Advanced Recipes](ADVANCED.md#2-caching-queries-refreshing-data-and-reconnecting-streams)
-and [examples/async_catalog](../../examples/async_catalog).
+For keyed caching, pagination, and cooperative transport cancellation, see [`LxAsyncMap`](ADVANCED.md#2-caching-queries-refreshing-data-and-reconnecting-streams).
 
 ---
 
-## Step 5: Test Your Feature
+## Step 5: Test & Guard Early (`LevitTestScope` + `levit_lints`)
 
-Both kits export `levit_testing.dart` with `LevitTestScope` so every test runs
-in an isolated scope and fails if teardown throws:
+### Isolated unit & widget tests
+
+Import `testing.dart` (`package:levit_flutter/testing.dart` or `package:levit/testing.dart`) for `LevitTestScope`. Every test gets its own isolated root scope, typed overrides, and awaited cleanup that fails the test on disposal errors:
 
 ```dart
-import 'package:levit/levit_testing.dart';
+import 'package:levit/testing.dart';
 import 'package:test/test.dart';
 
 final counterStore = LevitStore((_) => 0.lx);
@@ -311,74 +250,73 @@ void main() {
     final harness = LevitTestScope(
       overrides: [counterStore.overrideWith((_) => 10.lx)],
     );
-    addTearDown(harness.close);
+    addTearDown(harness.dispose);
 
     final count = harness.findStore(counterStore);
-    expect(count.value, 10);
+    expect(count(), 10);
     count.value++;
-    expect(count.value, 11);
+    expect(count(), 11);
   });
 }
 ```
 
-> In non-widget Flutter unit tests where a controller owns Flutter
-> `ChangeNotifier` resources (such as `TextEditingController` or `FocusNode`),
-> import `LevitTestScope` from `package:levit_flutter/levit_testing.dart` (it
-> calls `LevitFlutter.ensureInitialized()` automatically).
+> In non-widget Flutter tests where controllers own Flutter `ChangeNotifier`s (such as `TextEditingController`), import `LevitTestScope` from `package:levit_flutter/testing.dart` so Flutter disposal adapters initialize automatically.
 
-For Flutter widget tests where you want to verify async unmount cleanup, pass a
-`LevitScopeLifecycleController` to `LScope` and `await lifecycle.close()` after
-unmounting (if any controller owns a broadcast `StreamSubscription`, use
-`closeScopeLifecycleInTest(lifecycle, pump: tester.pump, runAsync: tester.runAsync)`
-so Dart's subscription cancellation flushes cleanly inside `FakeAsync`):
+To verify async unmount teardown in `testWidgets`, attach a `LScopeController` to `LScope` and close it after unmounting (use `closeScopeLifecycleInTest` when controllers own broadcast stream subscriptions inside `FakeAsync`):
 
 ```dart
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:levit_flutter/levit_testing.dart';
+import 'package:levit_flutter/testing.dart';
 
 testWidgets('unmounting disposes the session scope cleanly', (tester) async {
-  final lifecycle = LevitScopeLifecycleController();
+  final lifecycle = LScopeController();
 
   await tester.pumpWidget(
     MaterialApp(
       home: LScope(
         lifecycle: lifecycle,
-        // The explicit type stops Dart from inferring put<void> from the
-        // void callback, which would register under the wrong key.
-        configure: (scope) => scope.put<SessionController>(() => SessionController()),
+        configure: (scope) {
+          scope.put(SessionController.new);
+        },
         child: const SessionView(),
       ),
     ),
   );
 
   await tester.pumpWidget(const SizedBox());
-  await lifecycle.close();
+  await closeScopeLifecycleInTest(
+    lifecycle,
+    pump: tester.pump,
+    runAsync: tester.runAsync,
+  );
 });
 ```
 
+### Enable native edit-time lints (`levit_lints`)
+
+On Dart 3.10+ (Flutter 3.38.1+), enable [`levit_lints`](../../packages/tools/levit_lints/README.md) in your root `analysis_options.yaml` right from day one. It catches missing `super` lifecycle calls, unowned resources, discarded teardown futures, global widget lookups, and unscoped dialogs directly in your IDE and CI — with zero runtime dependency.
+
 ---
 
-## Using Levit in Pure Dart (CLI, Server, Shared Packages)
+## Pure Dart Usage (CLI, Server, Shared Domain)
 
-Outside Flutter, manage scope boundaries with `Levit.runInScope` (short-lived
-jobs/requests) or `Levit.createScope` (long-lived processes)—auto-linking is
-already enabled by default:
+Outside Flutter, define scope boundaries with `Levit.runInScope` (short-lived jobs/requests) or `Levit.createScope` (long-lived services):
 
 ```dart
 import 'package:levit/levit.dart';
 
 Future<void> main() async {
-  // Short-lived scope (automatically disposed when the callback finishes):
+  // Short-lived scope (automatically drained and disposed on exit):
   final greeting = await Levit.runInScope(() {
-    Levit.put(() => GreetingService());
+    Levit.put(GreetingService.new);
     return Levit.find<GreetingService>().hello('Levit');
   });
 
   // Long-lived scope (explicit awaited disposal):
   final appScope = Levit.createScope('server');
   try {
-    appScope.put(() => DatabasePool());
+    appScope.put(DatabasePool.new);
     await startServer(appScope);
   } finally {
     await appScope.dispose();
@@ -388,16 +326,11 @@ Future<void> main() async {
 
 ---
 
-## What a Real-World App Startup Looks Like
+## Real-World App Startup
 
-Production Flutter apps rarely stop at one `ApiClient`. They typically combine
-platform setup (flavors, Firebase, Crashlytics, screen orientation), multiple
-tagged services, lazy repositories, eager startup controllers, and async
-migrations.
+Production Flutter apps typically combine platform setup (flavors, crash reporting, orientation) with tagged services, lazy repositories, eager startup controllers, and async local migrations.
 
-Keep platform initialization in `main()` so Crashlytics is active before the
-first frame, and put your dependency graph and async bootstrap in a root
-`LAsyncScope`:
+Keep platform setup in `main()` so crash reporting is active before the first frame, and place your dependency graph and async bootstrap in a root `LScope.async`:
 
 ```dart
 import 'package:flutter/material.dart';
@@ -434,7 +367,7 @@ Future<void> main() async {
   final config = AppConfig(isDev: isDev);
 
   runApp(
-    LAsyncScope(
+    LScope.async(
       name: 'app',
       configure: (scope) async {
         configureAppScope(scope, config, packageInfo);
@@ -452,11 +385,10 @@ void configureAppScope(
   AppConfig config,
   PackageInfoService packageInfo,
 ) {
-  // Config and already-initialized platform services:
   scope.put<AppConfig>(() => config);
   scope.put<PackageInfoService>(() => packageInfo);
 
-  // Lazy services (created on first use; typed enum tags prevent string typos):
+  // Lazy infrastructure (typed enum tags prevent string typos):
   scope.lazyPut<ILocalStore>(LocalStore.new);
   scope.lazyPut<IAuthService>(
     () => FirebaseAuthService(FirebaseAuth.instance),
@@ -468,24 +400,22 @@ void configureAppScope(
   scope.lazyPut<IMediaStorage>(
     () => CloudMediaStorage(
       folder: config.isDev ? '/app_dev' : '/app',
-      signRequest: (payload) => signUploadPayload(payload),
+      signRequest: signUploadPayload,
     ),
     tag: ServiceTag.mediaStorage,
   );
-  // Uses the `AppScopeDeps` extension defined right below.
   scope.lazyPut<OrdersRepository>(
     () => OrdersRepository(scope.database, scope.find<ILocalStore>()),
   );
 
-  // Eager app-wide controllers (live as long as the root scope—no `permanent` flag needed):
+  // Eager app-wide controllers:
   scope.put(AppController.new);
   scope.put(() => AuthController(scope.find<IAuthService>()));
   scope.put(() => StartupController(scope.find<AuthController>()));
 }
 ```
 
-To get autocomplete for tagged services without creating a global singleton
-locator, add thin extensions on `LevitScope` and `LevitContext`:
+Add thin typed extensions on `LevitScope` and `LevitContext` for autocomplete without introducing global singletons:
 
 ```dart
 extension AppScopeDeps on LevitScope {
@@ -503,19 +433,7 @@ extension AppContextDeps on LevitContext {
 }
 ```
 
-**Why this scales cleanly:**
-- **Testable by default:** Because wiring lives in a plain `configureAppScope`
-  function and a root `LAsyncScope` rather than a global singleton, widget tests
-  can mount `App()` (or any screen) with mock overrides for `IAuthService` or
-  `IDataSource` without resetting process-wide state.
-- **Fast cold start with safe recovery:** Services registered with `lazyPut`
-  wait until first use, while `LAsyncScope` renders `loading` until async
-  migrations finish and surfaces startup failures cleanly in `error`.
-- **Natural session boundaries:** Keep truly app-wide infrastructure in the root
-  scope, and move signed-in caches or user repositories into a child
-  `LScope(name: 'session', args: [userId])` under your auth gate—signing out or
-  switching accounts automatically cancels in-flight tasks and disposes all
-  session state.
+Move signed-in caches and user repositories into a child `LScope(name: 'session', args: [userId])` under your auth gate — signing out or switching accounts automatically drains tasks and disposes all session state.
 
 ---
 
@@ -523,36 +441,24 @@ extension AppContextDeps on LevitContext {
 
 | What you want to do | Reach for |
 | :-- | :-- |
-| Register app-wide services at startup | Root `LScope` / `LAsyncScope(configure: ...)` |
-| Create a controller owned by one screen | `LScopedView.put` |
+| Register app-wide services at startup | Root `LScope` / `LScope.async(configure: ...)` |
+| Own a controller for one screen | `LScopedView.put` |
 | Share controllers/services across a feature | `LScope` + `context.levit.find<T>()` |
-| Lightweight reusable/overridable state atom | `LevitStore` + `context.levit.findStore(...)` |
-| Feature logic with methods, tasks, or external resources | `LevitController` (+ `lx*` shorthands & `own(...)`) |
-| Read an already-registered controller in a view | `LView` / `LAsyncView` |
-| Rebuild only a small region on state changes | `LWatch` (implicit) or `LBuilder` (single reactive) |
-| Render loading / error / success async state | `LStatusBuilder` |
-| Show a dialog/sheet that needs page state | `showLevitDialog` / `showLevitModalBottomSheet` |
-| Write isolated unit/widget tests | `LevitTestScope` (`levit_testing.dart`) |
+| Bind scope lifetime to a route + visibility | `LRouteScope` / `LRouteScope.async` |
+| Ephemeral UI state for one widget | `LLocalState` or `LevitStateMixin` |
+| Lightweight shared/overridable state recipe | `LevitStore` + `context.levit.findStore(...)` |
+| Feature logic with actions, tasks, or `own(...)` | `LevitController` |
+| Focused reactive rebuilds | `LWatch` (implicit) or `LWatch.value` (single source) |
+| Render loading / error / success async state | `LWatch.status` or `.when(...)` |
+| Scoped dialogs & bottom sheets | `showLevitDialog` / `showLevitModalBottomSheet` |
+| Isolated unit & widget tests | `LevitTestScope` (`testing.dart`) |
 
 ---
 
 ## Where to Go Next
 
-- **[Migrating from Riverpod, Bloc, or GetX](MIGRATING.md):** Side-by-side
-  concept mapping, code translations, gotchas, and incremental adoption.
-- **[Advanced Recipes](ADVANCED.md):** Explicit resource ownership with
-  `own(...)` (Flutter controllers, timers, stream subscriptions, and third-party
-  clients), multi-step cancellable workflows (`LevitTaskGroup`), isolate
-  offloading (`ctx.offload`), keyed caching (`lxAsyncMap`), session/route scope
-  switching, aliases, `lxValueListenable` interop, and diagnostics.
-- **[Runnable Examples](../../examples):** Complete reference apps
-  (`field_desk`, `nexus_studio`, `task_board`, `async_catalog`, `pocket_player`,
-  `route_scopes`, `scope_playground`). Try [GoRouter deep links](../../examples/route_scopes/lib/academic_deep_link.dart) and [A → B → A cancellation](../../examples/scope_playground/lib/session_requests.dart).
-- **Optional Diagnostics & Developer Tooling:**
-  - [levit_monitor](../../packages/core/levit_monitor) — opt-in runtime telemetry and redaction.
-  - [levit_devtools](../../packages/tools/levit_devtools) — read-only Flutter DevTools extension (Scopes, Reactives, Tasks, Timeline, Diagnostics) over Dart VM Service.
-  - [levit_lints](../../packages/tools/levit_lints) — native Dart analyzer plugin (Dart 3.10+, 12 rules) catching lifecycle, ownership, lazy `LxWorker`, `void` registration, redundant `LWatch`, unscoped overlay, and inline builder-source mistakes in your IDE and CI.
-  - [levit_mcp](../../packages/tools/levit_mcp) — app-read-only MCP server (plus inspector-local conditional watches) for live runtime inspection by AI coding agents (Dart 3.7+).
-- **Reference & Compatibility:**
-  - [Upgrading Levit](UPGRADING.md) · [API Stability](STABILITY.md) · [SDK Compatibility](SDK_COMPATIBILITY.md)
-  - API Reference on pub.dev: [`levit_flutter`](https://pub.dev/documentation/levit_flutter/latest/) · [`levit`](https://pub.dev/documentation/levit/latest/)
+- **[AI-Assisted Flutter Workflow](AI_WORKFLOW.md):** Connect `skills/levit`, `levit_lints`, `LevitTestScope`, `levit_mcp`, and `levit_devtools` into one loop.
+- **[Advanced Recipes](ADVANCED.md):** Structured task groups, isolate offloading, keyed query caches (`lxAsyncMap`), session switching, `own(...)`, local widget state, and observability.
+- **[Adopting Levit Incrementally](ADOPTING.md):** Introduce Levit in one new feature or route inside an existing Flutter app without rewriting the host.
+- **[Runnable Examples](../../examples/README.md):** `field_desk`, `nexus_studio`, `task_board`, `async_catalog`, `pocket_player`, `route_scopes`, and `scope_playground`.
+- **Reference:** [Upgrading Levit](UPGRADING.md) · [API Stability](STABILITY.md) · [SDK Compatibility](SDK_COMPATIBILITY.md) · API Docs ([`levit_flutter`](https://pub.dev/documentation/levit_flutter/latest/) · [`levit`](https://pub.dev/documentation/levit/latest/))

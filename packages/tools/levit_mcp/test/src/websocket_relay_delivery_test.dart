@@ -77,6 +77,19 @@ void main() {
       },
     );
 
+    test('answers invalid query encodings and keeps serving', () async {
+      for (final query in ['token=%FF', 'token=test-secret&appId=%FF']) {
+        final malformed = await _sendRawHttp(
+          port: relay.port,
+          path: '/ws?$query',
+        );
+        expect(malformed.statusCode, HttpStatus.badRequest, reason: query);
+      }
+      final next = await _sendRawHttp(port: relay.port, path: '/ws');
+      expect(next.statusCode, HttpStatus.unauthorized);
+      expect(relay.activeConnections, 0);
+    });
+
     test(
       'accepts authenticated producer, acknowledges envelopes, enforces capacity, and marks disconnect',
       () async {

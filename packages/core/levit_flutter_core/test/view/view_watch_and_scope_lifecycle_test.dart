@@ -11,8 +11,8 @@ class _ItemController extends LevitController {
   _ItemController(this.label);
 }
 
-class _CustomAsyncView extends LAsyncView<String> {
-  const _CustomAsyncView({super.resolver});
+class _CustomAsyncView extends LView<String> {
+  const _CustomAsyncView({super.resolver}) : super.async();
 
   @override
   Widget buildLoading(BuildContext context) =>
@@ -75,7 +75,7 @@ void main() {
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: LAsyncView<String?>(
+          child: LView<String?>.async(
             args: const [1],
             resolver: (_) => currentFuture,
             loading: (_) => const Text('loading'),
@@ -93,7 +93,7 @@ void main() {
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: LAsyncView<String?>(
+          child: LView<String?>.async(
             args: const [2],
             resolver: (_) => currentFuture,
             loading: (_) => const Text('loading'),
@@ -167,62 +167,68 @@ void main() {
     },
   );
 
-  testWidgets('LWatch keeps rebuilding after deactivation and reparenting', (
+  testWidgets('LWatch rebuilds in its new scope after reparenting', (
     tester,
   ) async {
     final watchKey = GlobalKey();
     final counter = 0.lx;
-    final leftSlot = true.lx;
+    final parent = Levit.currentScope;
 
-    Widget buildTree(bool left) {
-      final watched = LWatch(key: watchKey, () => Text('val:${counter()}'));
+    Widget buildTree(bool scoped) {
+      final watched = LWatch(
+          key: watchKey, () => Text('${Levit.currentScope.name}:${counter()}'));
       return Directionality(
         textDirection: TextDirection.ltr,
-        child: left ? Row(children: [watched]) : Column(children: [watched]),
+        child: scoped ? LScope(name: 'child', child: watched) : watched,
       );
     }
 
-    await tester.pumpWidget(buildTree(true));
-    expect(find.text('val:0'), findsOneWidget);
-
     await tester.pumpWidget(buildTree(false));
+    final element = watchKey.currentContext;
+    expect(find.text('${parent.name}:0'), findsOneWidget);
+
+    await tester.pumpWidget(buildTree(true));
+    expect(watchKey.currentContext, same(element));
+    expect(find.text('child:0'), findsOneWidget);
     counter.value = 1;
     await tester.pump();
-    expect(find.text('val:1'), findsOneWidget);
+    expect(find.text('child:1'), findsOneWidget);
 
+    await tester.pumpWidget(buildTree(false));
+    expect(watchKey.currentContext, same(element));
     counter.value = 2;
     await tester.pump();
-    expect(find.text('val:2'), findsOneWidget);
+    expect(find.text('${parent.name}:2'), findsOneWidget);
 
-    await counter.close();
-    await leftSlot.close();
+    await counter.dispose();
   });
 
   test(
-    'LevitScopeLifecycleController preserves cleanup error on replace and retry while closing',
+    'replacement reports a failed cleanup and close preserves its own',
     () async {
+      final reported = <Object>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = (details) => reported.add(details.exception);
+      addTearDown(() => FlutterError.onError = previous);
       final parent = LevitScope.root('lifecycle_parent');
-      final lifecycle = LevitScopeLifecycleController();
+      final lifecycle = LScopeController();
+
+      void initialize(LevitScope scope) =>
+          scope.put<_FailingDisposable>(_FailingDisposable.new);
 
       await lifecycle.replace(
-        parent: parent,
-        name: 's1',
-        initialize: (s) {
-          s.put<_FailingDisposable>(_FailingDisposable.new);
-        },
-      );
+          parent: parent, name: 's1', initialize: initialize);
+      await lifecycle.replace(
+          parent: parent, name: 's2', initialize: initialize);
+      expect(lifecycle.error, isNull);
+      expect(lifecycle.isReady, isTrue);
+      expect(reported.single, isA<LevitDisposalException>());
 
-      await lifecycle.replace(parent: parent, name: 's2', initialize: (_) {});
-      expect(lifecycle.error, isA<LevitDisposalException>());
-
-      // Subsequent replace must not hide the cleanup error.
-      await lifecycle.replace(parent: parent, name: 's3', initialize: (_) {});
-      expect(lifecycle.error, isA<LevitDisposalException>());
-
-      // Closing preserves the error even if retry() is called while closing.
-      final closing = lifecycle.close();
+      final closing = lifecycle.dispose();
       expect(() => lifecycle.retry(), throwsStateError);
       await expectLater(closing, throwsA(isA<LevitDisposalException>()));
+      expect(lifecycle.error, isA<LevitDisposalException>());
+      expect(reported, hasLength(1));
       await parent.dispose();
     },
   );

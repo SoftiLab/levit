@@ -2,7 +2,7 @@
 ///
 /// Import alongside `package:levit_dart/levit_dart.dart` when a controller or
 /// store uses:
-/// * Keyed async caches: [LevitAsyncMap], [LevitAsyncMapEntry], and
+/// * Keyed async caches: [LxAsyncMap], [LxAsyncMapEntry], and
 ///   `lxAsyncMap` ([LevitControllerAsyncMapExtension],
 ///   [LevitRefAsyncMapExtension]).
 /// * Managed periodic loops: [LevitLoopEngine], [LevitLoopService], and
@@ -27,12 +27,12 @@ library;
 
 export 'src/kit_library.dart'
     show
-        LevitAsyncMap,
-        LevitAsyncMapEntry,
         LevitControllerAsyncMapExtension,
         LevitCountdown,
         LevitLoopEngine,
         LevitLoopMixin,
         LevitLoopService,
         LevitRefAsyncMapExtension,
-        LevitTimeMixin;
+        LevitTimeMixin,
+        LxAsyncMap,
+        LxAsyncMapEntry;

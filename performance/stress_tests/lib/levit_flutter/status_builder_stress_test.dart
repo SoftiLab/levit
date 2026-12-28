@@ -3,15 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:levit_flutter_core/levit_flutter_core.dart';
 
 void main() {
-  group('Stress Test: LStatusBuilder', () {
+  group('Stress Test: LWatch.status', () {
     testWidgets('State Switch - 1000 status transitions', (tester) async {
-      print('[Description] Tests LStatusBuilder state switching performance.');
+      print('[Description] Tests LWatch.status state switching performance.');
       final status = LxFuture(Future.value(0));
 
       await tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: LStatusBuilder(
+          child: LWatch.status(
             status,
             onSuccess: (data) => Text('Success: $data'),
             onWaiting: (status) => const Text('Waiting'),
@@ -36,15 +36,15 @@ void main() {
       sw.stop();
 
       print(
-        'LStatusBuilder State Switch: $transitions transitions in ${sw.elapsedMilliseconds}ms',
+        'LWatch.status State Switch: $transitions transitions in ${sw.elapsedMilliseconds}ms',
       );
 
-      status.close();
+      status.dispose();
     });
 
-    testWidgets('Flood - 500 LStatusBuilder widgets', (tester) async {
+    testWidgets('Flood - 500 LWatch.status widgets', (tester) async {
       print(
-        '[Description] Tests many LStatusBuilder widgets in a single frame.',
+        '[Description] Tests many LWatch.status widgets in a single frame.',
       );
       const widgetCount = 500;
       final statuses = List.generate(
@@ -58,7 +58,7 @@ void main() {
           child: ListView.builder(
             itemCount: widgetCount,
             itemBuilder: (context, index) {
-              return LStatusBuilder(
+              return LWatch.status(
                 statuses[index],
                 onSuccess: (data) => Text('S$index'),
                 onWaiting: (status) => const Text('Waiting'),
@@ -80,11 +80,11 @@ void main() {
       sw.stop();
 
       print(
-        'LStatusBuilder Flood: $widgetCount widgets updated in ${sw.elapsedMilliseconds}ms',
+        'LWatch.status Flood: $widgetCount widgets updated in ${sw.elapsedMilliseconds}ms',
       );
 
       for (final s in statuses) {
-        s.close();
+        s.dispose();
       }
     });
   });
