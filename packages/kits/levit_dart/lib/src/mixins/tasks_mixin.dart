@@ -586,7 +586,8 @@ mixin LevitTasksMixin on LevitController {
           pendingStatus =
               (prev) => LxError<dynamic>.fromPrevious(error, stackTrace, prev);
           // Recording the status does not mean that anybody looks at it.
-          taskEngine._executions[executionId]?.failureHandled = false;
+          taskEngine._executions[executionId]?.resultState.failureHandled =
+              false;
         }
       },
       onCancel: () {

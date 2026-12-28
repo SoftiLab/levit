@@ -216,74 +216,6 @@ class GenericDisposable extends LevitScopeDisposable {
   }
 }
 
-class MyMiddleware implements LevitReactiveMiddleware, LevitScopeMiddleware {
-  @override
-  LevitReactiveOnSet? get onSet => null;
-  @override
-  LevitReactiveOnBatch? get onBatch => null;
-  @override
-  LevitReactiveOnDispose? get onDispose => null;
-  @override
-  void Function(LxReactive)? get onInit => null;
-  @override
-  void Function(LxReactive, List<LxReactive>)? get onGraphChange => null;
-  @override
-  void Function(LxReactive, LxListenerContext?)? get startedListening => null;
-  @override
-  void Function(LxReactive, LxListenerContext?)? get stoppedListening => null;
-  @override
-  void Function(Object, StackTrace?, LxReactive?)? get onReactiveError => null;
-
-  @override
-  void onScopeCreate(int scopeId, String scopeName, int? parentScopeId) {}
-  @override
-  void onScopeDispose(int scopeId, String scopeName) {}
-  @override
-  void onDependencyRegister(
-    int scopeId,
-    String scopeName,
-    String key,
-    LevitDependency info, {
-    required String source,
-    int? parentScopeId,
-  }) {}
-  @override
-  void onDependencyResolve(
-    int scopeId,
-    String scopeName,
-    String key,
-    LevitDependency info, {
-    required String source,
-    int? parentScopeId,
-  }) {}
-  @override
-  void onDependencyDelete(
-    int scopeId,
-    String scopeName,
-    String key,
-    LevitDependency info, {
-    required String source,
-    int? parentScopeId,
-  }) {}
-  @override
-  S Function() onDependencyCreate<S>(
-    S Function() builder,
-    LevitScope scope,
-    String key,
-    LevitDependency info,
-  ) =>
-      builder;
-  @override
-  void Function() onDependencyInit<S>(
-    void Function() onInit,
-    S instance,
-    LevitScope scope,
-    String key,
-    LevitDependency info,
-  ) =>
-      onInit;
-}
-
 class MyController extends LevitController {
   final count = 0.lx;
 }
@@ -293,16 +225,6 @@ class NonControllerDisposable extends LevitScopeDisposable {
   @override
   void onInit() {
     count.value = 1;
-  }
-}
-
-class AsyncInitController extends LevitController {
-  LxVar<int>? rx;
-  @override
-  Future<void> onInit() async {
-    super.onInit();
-    await Future.delayed(Duration(milliseconds: 10));
-    rx = 1.lx;
   }
 }
 
@@ -1020,7 +942,7 @@ void main() {
     });
   });
 
-  group('capture hook oninit error', () {
+  group('capture hook onInit error', () {
     setUp(() {
       Levit.enableAutoLinking();
     });
@@ -1035,7 +957,7 @@ void main() {
     });
   });
 
-  group('non controller oninit capture', () {
+  group('onInit capture without a controller', () {
     test('Non-controller onInit capture', () {
       final instance = NonControllerDisposable();
       Levit.put(() => instance);

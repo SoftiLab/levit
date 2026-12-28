@@ -15,6 +15,7 @@ Future<void> main() async {
     await _computed(width, passes: 2);
   }
   await _listEdit();
+  await _taskResults();
   await _tasks(128);
   await _tasks(4096);
   await _countdowns();
@@ -219,6 +220,40 @@ Future<void> _listEdit() async {
     }, () => hits == n && list[10] == n - 1);
   } finally {
     await list.dispose();
+  }
+}
+
+Future<void> _taskResults() async {
+  const n = 3000;
+  for (final join in [false, true]) {
+    final engine = LevitTaskEngine(maxConcurrent: 4);
+    var total = 0;
+    try {
+      await _measure(
+        join ? 'Schedule and join via submit.result' : 'Await submit.result',
+        n,
+        () async {
+          total = 0;
+          for (var i = 0; i < n; i++) {
+            if (join) {
+              final first = engine.schedule<int>((_) => 1, id: 'shared');
+              final joined = engine.submit<int>(
+                (_) => throw StateError('Expected a joined task'),
+                id: 'shared',
+                conflictPolicy: LevitTaskPolicy.join,
+              );
+              total += await first;
+              total += await joined.result;
+            } else {
+              total += await engine.submit<int>((_) => 1).result;
+            }
+          }
+        },
+        () => total == (join ? 2 * n : n) && engine.runningCount == 0,
+      );
+    } finally {
+      await engine.dispose();
+    }
   }
 }
 

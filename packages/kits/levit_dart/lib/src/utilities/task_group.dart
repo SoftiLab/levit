@@ -306,7 +306,7 @@ final class LevitTaskGroup
   /// Effective absolute deadline, clamped to the earliest ancestor deadline.
   final DateTime? deadline;
   final Set<LevitTaskGroup> _children = {};
-  final Set<_TaskExecution> _tasks = {};
+  final _tasks = LsIndex<String, _TaskExecution>();
   final List<AsyncError> _failures = [];
   final _LevitTaskCancellation _cancellation = _LevitTaskCancellation();
   // A future keeps the zone it was created in. Leaving out Levit's own zones
@@ -414,11 +414,11 @@ final class LevitTaskGroup
 
   void _admitTask(_TaskExecution task) {
     _ensureAdmission();
-    _tasks.add(task);
+    _tasks[task.executionId] = task;
   }
 
   void _taskFinished(_TaskExecution task, [Object? error, StackTrace? stack]) {
-    _tasks.remove(task);
+    _tasks.remove(task.executionId);
     if (error != null &&
         error is! LevitTaskCancelledException &&
         error is! LevitTaskDroppedException) {
@@ -576,7 +576,7 @@ final class LevitTaskGroup
     for (final child in _children.toList()) {
       child.cancel(reason);
     }
-    for (final task in _tasks.toList()) {
+    for (final task in _tasks.snapshot()) {
       engine._cancelExecution(
         task,
         LevitTaskSkipReason.cancelledWhileQueued,
@@ -742,7 +742,7 @@ final class LevitTaskTreeSnapshot {
     var pending = 0;
     var running = 0;
     final ids = <String>[];
-    for (final task in group._tasks) {
+    for (final task in group._tasks.values) {
       if (task.state == _TaskExecutionState.queued) {
         pending++;
       } else if (task.state == _TaskExecutionState.running) {

@@ -6,23 +6,6 @@ import 'package:test/test.dart';
 
 import '../helpers.dart';
 
-class TestRejectMiddleware extends LevitReactiveMiddleware {
-  @override
-  LevitReactiveOnSet? get onSet => (next, reactive, change) => (value) {};
-  @override
-  LevitReactiveOnBatch? get onBatch =>
-      (next, change) => () => throw StateError('Batch rejected');
-}
-
-class TestSimpleMiddleware extends LevitReactiveMiddleware {
-  final List<LevitReactiveChange> changes = [];
-  @override
-  LevitReactiveOnSet? get onSet => (next, reactive, change) => (value) {
-        next(value);
-        changes.add(change);
-      };
-}
-
 class RefreshMiddleware extends LevitReactiveMiddleware {
   final bool Function(LevitReactiveChange)? onBefore;
   final void Function(LevitReactiveChange)? onAfter;

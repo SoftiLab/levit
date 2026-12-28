@@ -201,7 +201,7 @@ void main() {
     });
   });
 
-  group('monitor onconnect cleanup', () {
+  group('monitor onConnect cleanup', () {
     test('onConnect does not emit after disable', () async {
       final transport = _TestTransport();
       final middleware = LevitMonitorMiddleware(transport: transport);

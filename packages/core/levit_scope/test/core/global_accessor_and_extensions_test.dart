@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:levit_scope/levit_scope.dart';
 import 'package:levit_scope/spi.dart';
 import 'package:test/test.dart';
@@ -5,6 +7,34 @@ import 'package:test/test.dart';
 class Service {}
 
 void main() {
+  test(
+      'fork handlers can extend and replace bindings without changing earlier zones',
+      () {
+    final first = Object(), second = Object(), extra = Object();
+    final values = LsSpi.zoneValues(first, 1, second, 2);
+    expect(values[first], 1);
+    expect(values[second], 2);
+    expect(values[extra], isNull);
+    final original = Zone.current.fork(zoneValues: values);
+    values[extra] = 3;
+    expect(values[extra], 3);
+    final extended = original.fork(zoneValues: values);
+    values[first] = 4;
+    values[null] = 5;
+    expect(values.keys, [first, second, extra, null]);
+    expect(values.remove(second), 2);
+    expect(values[first], 4);
+    final replaced = extended.fork(zoneValues: values);
+    values.clear();
+    expect(values, isEmpty);
+    expect(original[extra], isNull);
+    expect(extended[extra], 3);
+    expect(extended[first], 1);
+    expect(replaced[first], 4);
+    expect(replaced[second], 2);
+    expect(replaced[null], 5);
+  });
+
   group('sync scope spi', () {
     group('LsSpi.enterSyncScope and exitSyncScope', () {
       test('binds and restores nested synchronous scopes cleanly', () async {

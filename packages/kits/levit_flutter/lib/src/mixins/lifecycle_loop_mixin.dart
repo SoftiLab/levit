@@ -37,34 +37,28 @@ part of '../lifecycle_mixins.dart';
 ///
 /// {@category Flutter Widgets & Interop}
 mixin LevitLoopLifecycleMixin on LevitController, LevitLoopMixin {
-  _LifecycleLoopObserver? _lifecycleObserver;
-
-  void _detachLifecycleObserver() {
-    final observer = _lifecycleObserver;
-    if (observer != null) {
-      WidgetsBinding.instance.removeObserver(observer);
-      _lifecycleObserver = null;
-    }
-  }
+  _LifecycleObserver? _loopObserver;
 
   @override
   void onInit() {
     super.onInit();
-    if (_lifecycleObserver != null) return;
-    final observer = _LifecycleLoopObserver(this);
-    _lifecycleObserver = observer;
-    WidgetsBinding.instance.addObserver(observer);
+    _loopObserver ??= _LifecycleObserver(this, _handleLoopState);
+  }
+
+  void _detachLoopObserver() {
+    _loopObserver?.detach();
+    _loopObserver = null;
   }
 
   @override
   void requestCancel() {
-    _detachLifecycleObserver();
+    _detachLoopObserver();
     super.requestCancel();
   }
 
   @override
   FutureOr<void> onClose() =>
-      _closeAfterDetaching(_detachLifecycleObserver, super.onClose);
+      _closeAfterDetaching(_detachLoopObserver, super.onClose);
 
   /// Whether to also pause and resume services marked `permanent: true` when
   /// the app leaves and returns to the foreground.
@@ -73,30 +67,20 @@ mixin LevitLoopLifecycleMixin on LevitController, LevitLoopMixin {
   /// [LevitLoopEngine.resumeAllServices]. Defaults to `false` (permanent
   /// services continue running).
   bool get pausePermanentServicesOnBackground => false;
-}
 
-class _LifecycleLoopObserver with WidgetsBindingObserver {
-  final LevitLoopLifecycleMixin _mixin;
-
-  _LifecycleLoopObserver(this._mixin);
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_mixin.isClosing || _mixin.isDisposed) return;
+  void _handleLoopState(AppLifecycleState state) {
     switch (state) {
       case AppLifecycleState.resumed:
-        _mixin.loopEngine.resumeAllServices(
-          force: _mixin.pausePermanentServicesOnBackground,
+        loopEngine.resumeAllServices(
+          force: pausePermanentServicesOnBackground,
         );
-        break;
       case AppLifecycleState.paused:
       case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
       case AppLifecycleState.detached:
-        _mixin.loopEngine.pauseAllServices(
-          force: _mixin.pausePermanentServicesOnBackground,
+        loopEngine.pauseAllServices(
+          force: pausePermanentServicesOnBackground,
         );
-        break;
     }
   }
 }

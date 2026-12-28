@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:levit_scope/levit_scope.dart';
 import 'package:levit_scope/spi.dart';
 import 'package:test/test.dart';
@@ -129,7 +130,7 @@ class _FactoryItem implements LevitDisposable, LevitDrainable {
 }
 
 class _CapturingMiddleware extends LevitScopeMiddleware {
-  LevitDependency? lastInfo;
+  late LevitDependency lastInfo;
 
   @override
   void onDependencyRegister(
@@ -235,6 +236,38 @@ class _Resource {
 }
 
 void main() {
+  test('teardown still waits for cleanup adopted after the initial snapshot',
+      () {
+    final middleware = _CapturingMiddleware();
+    LevitScope.addMiddleware(middleware);
+    addTearDown(() => LevitScope.removeMiddleware(middleware));
+    fakeAsync((clock) {
+      const limit = Duration(milliseconds: 30);
+      final scope = LevitScope.root()..drainTimeout = limit;
+      final service = scope.put(() => _Service());
+      final info = middleware.lastInfo;
+      final initial = Completer<void>(), extra = Completer<void>();
+      info.trackInitialization(initial.future);
+      Object? failure;
+      scope.dispose().catchError((Object error) {
+        failure = error;
+      });
+      info.trackInitialization(extra.future);
+      clock.elapse(limit);
+      expect(service.closes, 0);
+      clock.elapse(limit);
+      expect(service.closes, 1);
+      final failures = (failure as LevitDisposalException).failures;
+      expect(failures.map((f) => f.resource), [scope, info]);
+      expect(
+          failures.map((f) => f.error), everyElement(isA<TimeoutException>()));
+      initial.complete();
+      extra.complete();
+      clock.flushMicrotasks();
+      expect(service.closes, 1);
+    });
+  });
+
   group('factory initialization rollback', () {
     for (final asyncBuilder in [false, true]) {
       test(
@@ -824,7 +857,7 @@ void main() {
 
       final item = scope.find<_FactoryItem>();
       final stalled = Completer<void>();
-      middleware.lastInfo!.trackInitialization(stalled.future);
+      middleware.lastInfo.trackInitialization(stalled.future);
 
       await expectLater(
         scope.releaseFactoryInstance(item).timeout(const Duration(seconds: 1)),

@@ -154,6 +154,10 @@ void main() {
       await tester.pumpWidget(buildWith(null));
       await tester.pumpAndSettle();
       expect(find.text('Value: 5'), findsOneWidget);
+
+      await tester.pumpWidget(buildWith(const []));
+      await tester.pumpAndSettle();
+      expect(find.text('Value: 6'), findsOneWidget);
     });
 
     testWidgets('LAsyncView updates resolver on didUpdateWidget with new args',

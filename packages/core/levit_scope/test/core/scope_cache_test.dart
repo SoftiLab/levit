@@ -24,6 +24,32 @@ class _Consumer implements LevitDisposable {
 }
 
 void main() {
+  test('the runtime index preserves order and snapshots as bindings overlap',
+      () {
+    final index = LsIndex<String, int>();
+    expect(index.snapshot(), isEmpty);
+    index['a'] = 1;
+    final first = index.snapshot();
+    index['a'] = 2;
+    index['b'] = 3;
+    index['a'] = 4;
+    expect(first, [1]);
+    expect(index.entries.map((entry) => entry.key), ['a', 'b']);
+    expect(index.length, 2);
+    expect(index.values, [4, 3]);
+    final both = index.snapshot();
+    expect(index.remove('a'), 4);
+    index['a'] = 5;
+    expect(index.entries.map((entry) => entry.key), ['b', 'a']);
+    expect(both, [4, 3]);
+    index.clear();
+    expect(index.isEmpty, isTrue);
+    index['c'] = 6;
+    expect(index.remove('missing'), isNull);
+    expect(index.remove('c'), 6);
+    expect(index.isEmpty, isTrue);
+  });
+
   group('scope cache', () {
     group('Resolution caching across nested scopes', () {
       test('Correctly caches resolutions across deep nested scopes', () async {

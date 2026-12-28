@@ -12,6 +12,13 @@ void main() {
   group('LevitMcpProtocolServer tools and resources', () {
     late LevitSessionStore store;
     late ServerConnection connection;
+    const readTools = [
+      'inspect_scope_tree',
+      'inspect_reactive_graph',
+      'query_timeline',
+      'inspect_task_tree',
+      'diagnose_runtime',
+    ];
 
     setUp(() async {
       store = LevitSessionStore(historyCapacity: 50);
@@ -156,11 +163,7 @@ void main() {
         for (final toolName in const [
           'inspect_dependencies',
           'list_watches',
-          'inspect_scope_tree',
-          'inspect_reactive_graph',
-          'query_timeline',
-          'inspect_task_tree',
-          'diagnose_runtime',
+          ...readTools,
         ]) {
           final res = await connection.callTool(
             CallToolRequest(name: toolName),
@@ -169,6 +172,30 @@ void main() {
         }
       },
     );
+
+    test('read tools select a session independently on each request', () async {
+      store.openSession('first');
+      store.openSession('second');
+      for (final name in readTools) {
+        final ambiguous = await connection.callTool(
+          CallToolRequest(name: name),
+        );
+        expect(ambiguous.isError, isTrue, reason: name);
+        expect(
+          (ambiguous.content.first as TextContent).text,
+          contains('Specify a sessionId'),
+          reason: name,
+        );
+      }
+
+      store.markDisconnected('first');
+      for (final name in readTools) {
+        final retained = await query(name, {'sessionId': 'first'});
+        expect(retained['sessionId'], 'first', reason: name);
+        expect(retained['connected'], isFalse, reason: name);
+        expect((await query(name))['sessionId'], 'second', reason: name);
+      }
+    });
 
     test(
       'invalid or disconnected watches return a reason and stay unarmed',

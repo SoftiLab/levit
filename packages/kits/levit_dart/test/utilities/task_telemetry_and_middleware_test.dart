@@ -461,12 +461,47 @@ void main() {
       const blocking = LevitTaskMeta(blocksUserInteraction: true);
       progress(0.1, blocking);
       final first = tracker.executions['upload'];
+      final observed = <(bool, double)>[];
+      final busy = tracker.hasBlockingTasks;
+      busy.addListener(() {
+        observed.add((busy.value, tracker.executions['upload']!.progress));
+      });
       progress(0.5, blocking);
       expect(first?.progress, 0.1);
       expect(tracker.executions['upload']?.progress, 0.5);
       expect(tracker.hasBlockingTasks.value, isTrue);
       progress(0.9, LevitTaskMeta.none);
       expect(tracker.hasBlockingTasks.value, isFalse);
+      expect(observed, [(true, 0.5), (false, 0.9)]);
+    });
+
+    test('summary updates retain identity and timing but clear stale failures',
+        () {
+      final started = DateTime.utc(2026);
+      final summary = LevitTaskExecutionSummary.fromEvent(LevitTaskEvent(
+        type: LevitTaskEventType.retryScheduled,
+        taskId: 'upload',
+        executionId: 'run-1',
+        startedAt: started,
+        queueDuration: const Duration(seconds: 1),
+        progress: 0.4,
+        error: StateError('retry'),
+        stackTrace: StackTrace.current,
+      ));
+      expect(summary.error, isA<StateError>());
+      final update = summary.apply(LevitTaskEvent(
+        type: LevitTaskEventType.started,
+        taskId: 'other',
+        attempt: 2,
+        ownerPath: 'editor',
+      ));
+      expect([update.taskId, update.executionId], ['upload', 'run-1']);
+      expect([update.attempt, update.ownerPath], [2, 'editor']);
+      expect(update.startedAt, started);
+      expect(update.queueDuration, const Duration(seconds: 1));
+      expect(update.progress, 0.4);
+      expect(update.error, isNull);
+      expect(update.stackTrace, isNull);
     });
 
     test('reused IDs start fresh after removal, eviction and clearing', () {

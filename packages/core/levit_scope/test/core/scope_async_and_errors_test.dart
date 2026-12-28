@@ -462,7 +462,7 @@ void main() {
     });
   });
 
-  group('wait for initialization reentrancy', () {
+  group('initializers cannot wait for their own scope to finish', () {
     const limit = Duration(seconds: 1);
 
     test('waitForInitialization rejects calls from inside runInitialization',

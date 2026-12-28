@@ -15,6 +15,8 @@ part 'base_types.dart';
 part 'collection_entries.dart';
 part 'collections.dart';
 part 'computed.dart';
+part 'computed_base.dart';
+part 'async_computed.dart';
 part 'core.dart';
 part 'global_accessor.dart';
 part 'middlewares.dart';

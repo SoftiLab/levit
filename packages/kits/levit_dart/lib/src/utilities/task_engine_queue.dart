@@ -2,14 +2,6 @@ part of '../kit_library.dart';
 
 enum _TaskExecutionState { queued, running, completed }
 
-enum _IsolateTaskMessage {
-  cancellationPort,
-  cancelled,
-  progress,
-  success,
-  error,
-}
-
 class _TaskExecutionConfig {
   // Coalescing replaces the configuration, including the submitter context.
   final Zone zone = Zone.current;
@@ -48,6 +40,7 @@ class _TaskExecution {
   final String taskId;
   final Object schedulingKey;
   Timer? deadlineTimer;
+  Timer? graceTimer;
   final String executionId;
   final String ownerPath;
   final DateTime queuedAt;
@@ -62,16 +55,12 @@ class _TaskExecution {
   bool detachedByRestart = false;
   bool inPriorityQueue = false;
   LevitTaskSkipReason? cancellationReason;
-  LevitDisposalFailure? cleanupFailure;
+  final _TaskResultState resultState;
 
   LxExecutionContext? reactiveContext;
 
   // Also stands for this execution as the owner of what it triggers.
   late final _Leaf leaf = _Leaf(this);
-
-  // Whether a failure still needs a destination other than its future.
-  bool failureHandled = false;
-  bool resultObserved = false;
 
   // Callbacks run beside the task body, which never waits for them.
   void callback(void Function() run) => LxSpi.runTriggered(leaf, run);
@@ -83,33 +72,44 @@ class _TaskExecution {
     required this.ownerPath,
     required this.queuedAt,
     required this.config,
-  });
+  }) : resultState = _TaskResultState(config.group);
 }
 
-// The future returned by schedule-style calls. Unlike a [LevitTaskExecution]
-// handle, it is the only place a failure can surface, so a failure that nobody
-// observes or handles reaches the zone. Cancellation is not a failure.
-final class _ScheduledResult<T> implements Future<T> {
-  _ScheduledResult(this._result, this._execution) {
-    _result.then<void>((_) {}, onError: (Object error, StackTrace stackTrace) {
-      if (_execution.resultObserved ||
-          _execution.failureHandled ||
-          // Child groups report the failures of their tasks themselves.
-          !_execution.config.group._root ||
-          error is LevitTaskCancelledException) {
-        return;
-      }
-      // Joined callers share one failure.
-      _execution.resultObserved = true;
-      Zone.current.handleUncaughtError(error, stackTrace);
-    });
+// Shared by every result for one execution. Detach the engine on completion
+// so cached handles and futures cannot retain the runner or its callbacks.
+final class _TaskResultState {
+  _TaskResultState(LevitTaskGroup group)
+      : engine = group.engine,
+        reportToZone = group._root;
+
+  LevitTaskEngine? engine;
+  final bool reportToZone;
+  bool failureHandled = false;
+  bool observed = false;
+  LevitDisposalFailure? cleanupFailure;
+
+  void reportUnobserved(Object error, StackTrace stack) {
+    if (observed ||
+        failureHandled ||
+        !reportToZone ||
+        error is LevitTaskCancelledException) {
+      return;
+    }
+    observed = true;
+    Zone.current.handleUncaughtError(error, stack);
   }
+}
+
+// Only schedule requests zone reporting. Both schedule and submit observe
+// the same failure when a listener attaches, including through outcome.
+final class _TaskResultFuture<T> implements Future<T> {
+  _TaskResultFuture(this._result, this._state);
 
   final Future<T> _result;
-  final _TaskExecution _execution;
+  final _TaskResultState _state;
 
   Future<T> get _observed {
-    _execution.resultObserved = true;
+    _state.observed = true;
     return _result;
   }
 

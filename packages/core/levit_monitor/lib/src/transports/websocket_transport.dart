@@ -503,7 +503,7 @@ final class _SocketDelivery {
 abstract final class LevitMonitorTransportSpi {
   /// Base reconnect backoff delay used by [LevitWebSocketTransport].
   ///
-  /// Defaults to `1s`. Restoring the default after customising it avoids
+  /// Defaults to `1s`. Restoring the default after changing it avoids
   /// affecting unrelated transports in the same isolate.
   static Duration get webSocketReconnectBaseDelay =>
       LevitWebSocketTransport._reconnectBaseDelay;

@@ -10,6 +10,8 @@ import 'dart:collection';
 import 'dart:math' show min;
 import 'dart:typed_data';
 
+import 'src/utf16.dart';
+
 part 'src/binary_frame.dart';
 
 /// A deeply immutable JSON-only envelope. No live reactive, dependency, or
@@ -79,7 +81,7 @@ final class LevitEventEnvelope {
           typedValue is String && typedValue.length > maxPreviewStringLength
               ? Map<String, Object?>.unmodifiable({
                   'value':
-                      '${_truncateUtf16(typedValue, maxPreviewStringLength)}<truncated>',
+                      '${truncateUtf16(typedValue, maxPreviewStringLength)}<truncated>',
                   'truncated': true
                 })
               : _ScalarPreview(typedValue),
@@ -510,16 +512,4 @@ final class _EnvelopeFields extends MapBase<String, dynamic> {
     _checkMutable();
     _mutable.clear();
   }
-}
-
-String _truncateUtf16(String text, int maxLength) {
-  var end = maxLength;
-  if (end > 0 && end < text.length) {
-    final prev = text.codeUnitAt(end - 1);
-    final next = text.codeUnitAt(end);
-    if (prev >= 0xD800 && prev <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF) {
-      end--;
-    }
-  }
-  return text.substring(0, end);
 }

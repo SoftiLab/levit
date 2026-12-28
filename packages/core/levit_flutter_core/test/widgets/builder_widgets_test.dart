@@ -46,7 +46,7 @@ void main() {
                 buildCount++;
                 return Text('V: $r');
               },
-              key: const ValueKey('lbuilder'),
+              key: const ValueKey('watch'),
             ),
           );
 
@@ -77,43 +77,37 @@ void main() {
       await rx2.dispose();
     });
 
-    testWidgets(
-        'replacing equal-comparing sources switches subscriptions by identity',
-        (
-      tester,
-    ) async {
-      final a = _Equivalent(1);
-      final b = _Equivalent(2);
-      Widget view(_Equivalent<int> source) => LWatch.value(
-          source, (x) => Text('$x', textDirection: TextDirection.ltr));
-      await tester.pumpWidget(view(a));
-      await tester.pumpWidget(view(b));
-      b.value = 3;
-      await tester.pump();
-      expect(find.text('3'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-      expect(a.hasListener, isFalse);
-      expect(b.hasListener, isFalse);
-      await a.dispose();
-      await b.dispose();
+    for (final status in [false, true]) {
+      testWidgets(
+          'LWatch.${status ? 'status' : 'value'} switches equal sources by identity and releases them on unmount',
+          (tester) async {
+        final first = _Equivalent<LxStatus<int>>(const LxSuccess(1));
+        final next = _Equivalent<LxStatus<int>>(const LxSuccess(1));
+        addTearDown(first.dispose);
+        addTearDown(next.dispose);
+        Widget watch(LxVar<LxStatus<int>> source, String label) {
+          Widget render(int? value) =>
+              Text('$label:$value', textDirection: TextDirection.ltr);
+          return status
+              ? LWatch.status<int>(source, onSuccess: render)
+              : LWatch.value(source, (v) => render(v.valueOrNull));
+        }
 
-      final sa = _Equivalent<LxStatus<int>>(const LxSuccess(1));
-      final sb = _Equivalent<LxStatus<int>>(const LxSuccess(2));
-      Widget statusView(_Equivalent<LxStatus<int>> input) => LWatch.status<int>(
-            input,
-            onSuccess: (v) => Text('$v', textDirection: TextDirection.ltr),
-          );
-      await tester.pumpWidget(statusView(sa));
-      await tester.pumpWidget(statusView(sb));
-      sb.value = const LxSuccess(3);
-      await tester.pump();
-      expect(find.text('3'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-      expect(sa.hasListener, isFalse);
-      expect(sb.hasListener, isFalse);
-      await sa.dispose();
-      await sb.dispose();
-    });
+        await tester.pumpWidget(watch(first, 'first'));
+        expect(first.hasListener, isTrue);
+        await tester.pumpWidget(watch(next, 'next'));
+        expect(first.hasListener, isFalse);
+        expect(next.hasListener, isTrue);
+        expect(find.text('next:1'), findsOneWidget);
+        next.value = const LxSuccess(2);
+        await tester.pump();
+        expect(find.text('next:2'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(first.hasListener, isFalse);
+        expect(next.hasListener, isFalse);
+        expect(next.isDisposed, isFalse);
+      });
+    }
 
     testWidgets(
         'LWatch.select computes, updates, switches builder, and disposes', (

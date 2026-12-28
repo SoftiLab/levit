@@ -16,23 +16,6 @@ class TestReactive<T> extends LxVar<T> {
   TestReactive(super.initial);
 }
 
-class TestRejectMiddleware extends LevitReactiveMiddleware {
-  @override
-  LevitReactiveOnSet? get onSet => (next, reactive, change) => (value) {};
-  @override
-  LevitReactiveOnBatch? get onBatch =>
-      (next, change) => () => throw StateError('Batch rejected');
-}
-
-class TestSimpleMiddleware extends LevitReactiveMiddleware {
-  final List<LevitReactiveChange> changes = [];
-  @override
-  LevitReactiveOnSet? get onSet => (next, reactive, change) => (value) {
-        next(value);
-        changes.add(change);
-      };
-}
-
 void main() {
   group('processing error', () {
     group('Watcher onProcessingError', () {

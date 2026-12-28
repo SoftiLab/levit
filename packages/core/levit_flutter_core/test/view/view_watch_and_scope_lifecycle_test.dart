@@ -167,35 +167,40 @@ void main() {
     },
   );
 
-  testWidgets('LWatch keeps rebuilding after deactivation and reparenting', (
+  testWidgets('LWatch rebuilds in its new scope after reparenting', (
     tester,
   ) async {
     final watchKey = GlobalKey();
     final counter = 0.lx;
-    final leftSlot = true.lx;
+    final parent = Levit.currentScope;
 
-    Widget buildTree(bool left) {
-      final watched = LWatch(key: watchKey, () => Text('val:${counter()}'));
+    Widget buildTree(bool scoped) {
+      final watched = LWatch(
+          key: watchKey, () => Text('${Levit.currentScope.name}:${counter()}'));
       return Directionality(
         textDirection: TextDirection.ltr,
-        child: left ? Row(children: [watched]) : Column(children: [watched]),
+        child: scoped ? LScope(name: 'child', child: watched) : watched,
       );
     }
 
-    await tester.pumpWidget(buildTree(true));
-    expect(find.text('val:0'), findsOneWidget);
-
     await tester.pumpWidget(buildTree(false));
+    final element = watchKey.currentContext;
+    expect(find.text('${parent.name}:0'), findsOneWidget);
+
+    await tester.pumpWidget(buildTree(true));
+    expect(watchKey.currentContext, same(element));
+    expect(find.text('child:0'), findsOneWidget);
     counter.value = 1;
     await tester.pump();
-    expect(find.text('val:1'), findsOneWidget);
+    expect(find.text('child:1'), findsOneWidget);
 
+    await tester.pumpWidget(buildTree(false));
+    expect(watchKey.currentContext, same(element));
     counter.value = 2;
     await tester.pump();
-    expect(find.text('val:2'), findsOneWidget);
+    expect(find.text('${parent.name}:2'), findsOneWidget);
 
     await counter.dispose();
-    await leftSlot.dispose();
   });
 
   test(

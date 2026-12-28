@@ -764,39 +764,10 @@ final class _ScopeProgressEvent extends LevitMonitorEvent {
   final List<Object?> scope;
   _ScopeProgressEvent({required super.sessionId, required this.scope});
 
-  static List<Object?> encode(LevitScopeDescription description) => [
-        description.id,
-        description.name,
-        (description.isClosing ? 1 : 0) | (description.isDisposed ? 2 : 0),
-        description.pendingInitializations,
-        [
-          for (final parent in description.ancestry) [parent.id, parent.name],
-        ],
-        [
-          for (final child in description.ownedChildren) [child.id, child.name],
-        ],
-        [
-          for (final entry in description.registrations)
-            [
-              entry.key,
-              entry.type,
-              entry.aliasOf,
-              (entry.isFactory ? 1 : 0) |
-                  (entry.isAsync ? 2 : 0) |
-                  (entry.isLazy ? 4 : 0) |
-                  (entry.permanent ? 8 : 0) |
-                  (entry.isInstantiated ? 16 : 0) |
-                  (entry.isClosing ? 32 : 0),
-              entry.pendingInitializations,
-              entry.ownedInstances,
-            ],
-        ],
-      ];
-
   @override
   Map<String, dynamic> toJson() => super.toJson()
     ..['type'] = 'scope_progress'
-    ..['version'] = 1
+    ..['version'] = _ScopeProgressV1.version
     ..['scope'] = scope;
 }
 

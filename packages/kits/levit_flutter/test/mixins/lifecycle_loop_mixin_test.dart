@@ -7,8 +7,13 @@ import 'package:levit_flutter/utilities.dart';
 class LifecycleLoopController extends LevitController
     with LevitLoopMixin, LevitLoopLifecycleMixin {}
 
-class _LifecycleLoopController extends LevitController
-    with LevitLoopMixin, LevitLoopLifecycleMixin {}
+class _CombinedController extends LifecycleLoopController
+    with LevitAppLifecycleMixin {
+  int pauses = 0;
+
+  @override
+  void onAppPaused() => pauses++;
+}
 
 class _CountingService implements LevitLoopService {
   final _status = LxVar<LxStatus<dynamic>>(LxIdle());
@@ -43,6 +48,25 @@ class _CountingService implements LevitLoopService {
 
 void main() {
   group('levit loop lifecycle mixin behavior', () {
+    testWidgets(
+        'stacked lifecycle observers attach once and detach on cancellation',
+        (tester) async {
+      final controller = _CombinedController()
+        ..onInit()
+        ..onInit();
+      final service = _CountingService()..start();
+      controller.loopEngine.registerService('service', service);
+      void pause() => tester.binding
+          .handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      pause();
+      expect([controller.pauses, service.pauseCount], [1, 1]);
+      controller.requestCancel();
+      expect(service.pauseCount, 2);
+      pause();
+      expect([controller.pauses, service.pauseCount], [1, 2]);
+      await controller.onClose();
+    });
+
     testWidgets('LevitLoopLifecycleMixin state transitions', (tester) async {
       final controller = LifecycleLoopController();
       controller.onInit();
@@ -63,7 +87,7 @@ void main() {
     testWidgets('LevitLoopLifecycleMixin pauses on inactive/hidden/detached', (
       tester,
     ) async {
-      final controller = _LifecycleLoopController();
+      final controller = LifecycleLoopController();
       controller.onInit();
 
       final service = _CountingService();

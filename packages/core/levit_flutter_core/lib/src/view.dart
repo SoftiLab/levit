@@ -281,11 +281,7 @@ class _LViewState<T> extends State<LView<T>> {
       return;
     }
 
-    final shouldUpdate = (widget.args != null || oldWidget.args != null)
-        ? !_argsMatch(widget.args, oldWidget.args)
-        : false;
-
-    if (shouldUpdate) {
+    if (!_scopeArgsMatch(widget.args, oldWidget.args)) {
       _needsResolve = true;
     }
   }
@@ -297,15 +293,6 @@ class _LViewState<T> extends State<LView<T>> {
 
   Future<T> _resolveFuture() {
     return widget.asyncResolver?.call(context) ?? context.levit.findAsync<T>();
-  }
-
-  bool _argsMatch(List<Object?>? a, List<Object?>? b) {
-    if (a == null || b == null) return identical(a, b);
-    if (a.length != b.length) return false;
-    for (int i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
   }
 
   @override

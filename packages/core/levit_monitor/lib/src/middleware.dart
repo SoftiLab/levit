@@ -592,12 +592,12 @@ class LevitMonitorMiddleware
         description.registrations.isEmpty) {
       return;
     }
-    final record = _ScopeProgressEvent.encode(description);
+    final record = _ScopeProgressV1.encode(description);
     // Several lifecycle hooks can describe the same state (for example a
     // synchronous initializer followed by registration). Preserve every changed
     // snapshot, without serializing identical derived progress repeatedly.
     final previous = _stateSnapshot.scopes[description.id]?._wireProgress;
-    if (_sameProgress(previous, record)) return;
+    if (_sameProgress(previous?._record, record)) return;
     _addToBuffer(_ScopeProgressEvent(sessionId: sessionId, scope: record));
   }
 

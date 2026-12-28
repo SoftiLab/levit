@@ -192,7 +192,10 @@ void main() {
                 'ext.levit.getSnapshot', const {});
         final snapPayload =
             jsonDecode(snapResponse.result!) as Map<String, dynamic>;
-        expect(snapPayload['attached'], isFalse);
+        expect(snapPayload, {
+          'attached': false,
+          'protocolVersion': LevitDevToolsProtocol.protocolVersion,
+        });
 
         // Re-attaching via facade succeeds without duplicate extension errors.
         await LevitDevTools.attach();
@@ -276,14 +279,27 @@ void main() {
         );
         await LevitMonitor.attach(transport: transport, historyCapacity: 50);
 
-        // Attached transport with null snapshot reports attached: false for diagnostics.
+        final snapshot =
+            await handlers[LevitDevToolsProtocol.getSnapshotExtension]!(
+                'ext.levit.getSnapshot', const {});
+        expect(jsonDecode(snapshot.result!), {
+          'attached': false,
+          'protocolVersion': LevitDevToolsProtocol.protocolVersion,
+          'snapshot': null,
+          'droppedEvents': 0,
+          'recentErrors': isEmpty,
+        });
+
         final nullSnapDiag =
             await handlers[LevitDevToolsProtocol.getDiagnosticsExtension]!(
                 'ext.levit.getDiagnostics', const {});
         final nullSnapPayload =
             jsonDecode(nullSnapDiag.result!) as Map<String, dynamic>;
-        expect(nullSnapPayload['attached'], isFalse);
-        expect(nullSnapPayload['findings'], isEmpty);
+        expect(nullSnapPayload, {
+          'attached': false,
+          'protocolVersion': LevitDevToolsProtocol.protocolVersion,
+          'findings': isEmpty,
+        });
 
         LevitMonitor.logInfo('msg-1');
         LevitMonitor.logInfo('msg-2');
@@ -318,16 +334,18 @@ void main() {
                 'ext.levit.getHistory', const {});
         final detachedHistoryPayload =
             jsonDecode(detachedHistory.result!) as Map<String, dynamic>;
-        expect(detachedHistoryPayload['attached'], isFalse);
-        expect(detachedHistoryPayload['events'], isEmpty);
+        expect(detachedHistoryPayload, {
+          'attached': false,
+          'protocolVersion': LevitDevToolsProtocol.protocolVersion,
+          'events': isEmpty,
+        });
 
         final detachedDiag =
             await handlers[LevitDevToolsProtocol.getDiagnosticsExtension]!(
                 'ext.levit.getDiagnostics', const {});
         final detachedDiagPayload =
             jsonDecode(detachedDiag.result!) as Map<String, dynamic>;
-        expect(detachedDiagPayload['attached'], isFalse);
-        expect(detachedDiagPayload['findings'], isEmpty);
+        expect(detachedDiagPayload, nullSnapPayload);
       },
     );
   });

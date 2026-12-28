@@ -232,7 +232,7 @@ percentiles. Machine load can dominate the slowest samples.
 
 Run the focused Dart workloads from `performance/benchmarks` after bootstrapping
 the workspace. They exercise scope depth, unrelated async work, repeated
-computed reads, observed list edits, task history, countdown disposal and
+computed reads, observed list edits, task results and history, countdown disposal and
 monitor batch replay.
 
 The write workloads compare zero, one and two listeners with and without a
@@ -243,6 +243,9 @@ that none acquired an owner ID. Both comparisons keep setup, verification
 and cleanup outside the timer.
 
 The computed workloads read 1, 4, 32 and 1,024 inputs once or twice per update.
+The task result workloads await 3,000 submissions per block, either directly
+or by joining a scheduled task with the same ID. They check the returned
+values and that the engine has no running tasks after each block.
 The tracker workloads use 128 and 4,096 retained summaries and separately
 measure progress for one task and 16 alternating tasks, completion with
 eviction and progress with an observer reading `hasBlockingTasks`.

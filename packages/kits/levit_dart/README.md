@@ -98,8 +98,8 @@ await taskGroup.runGroup((group) async {
 
 **Core scheduling & safety guarantees:**
 - **Deadlines & retries:** Deadlines are absolute `DateTime` values (including queue wait) inherited by descendants. `LevitRetryPolicy` requires an explicit `shouldRetry(error, stack)` predicate with capped exponential backoff and jitter; cancellation and deadline errors are never retried.
-- **Cancelled work** keeps its slot until it exits by default. Set `maxConcurrentTasks` to one for serialized runners. For independent searches, opt into overlap with `taskEngine.cancellationGrace = const Duration(seconds: 1)`. A cancelled runner still counts in `runningCount` and must drain at shutdown.
-- **Unhandled failures:** Unobserved `runTask` / `schedule` failures without `onError` or `onTaskError` reach the current `Zone` (cancelled, superseded, and dropped outcomes stay quiet). `submit(...)` hands errors to its execution handle's `result` / `outcome`.
+- **Cancelled work** keeps its slot until it exits by default. Set `maxConcurrentTasks` to one for serialized runners. For independent searches, opt into overlap with `taskEngine.cancellationGrace = const Duration(seconds: 1)`. Each cancelled runner gets its own grace period while work waits for a slot. It still counts in `runningCount` and must drain at shutdown.
+- **Unhandled failures:** Unobserved `runTask` / `schedule` failures without `onError` or `onTaskError` reach the current `Zone` (cancelled, superseded, and dropped outcomes stay quiet). `submit(...)` hands errors to its execution handle. Listening to a joined handle's `result` or `outcome` observes the shared failure for every caller.
 - **Awaited teardown:** `await taskEngine.dispose()` stops admission, signals cancellation, and drains running bodies and `finally` blocks (an owning scope caps each teardown step at `scope.drainTimeout`, 30 seconds by default).
 
 ### Native Isolate Offloading (`ctx.offload`)

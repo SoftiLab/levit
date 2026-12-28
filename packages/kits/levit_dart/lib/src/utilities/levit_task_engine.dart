@@ -41,7 +41,8 @@ class LevitTaskEngine
         LevitDrainable,
         LevitDrainAbandonable,
         LevitExecutionBoundary {
-  final Set<Future<void>> _runners = {};
+  int _runnerCount = 0;
+  Completer<void>? _runnersDrained;
   Future<void>? _disposeFuture;
   bool _drainAbandoned = false;
   Completer<void>? _abandonDrain;
@@ -140,8 +141,9 @@ class LevitTaskEngine
   /// runner exits. With [maxConcurrent] set to one, this serializes runners.
   ///
   /// Cancellation is cooperative, so an operation that ignores it, such as a
-  /// plain HTTP request, keeps running. A finite grace period starts when a task has to wait
-  /// because every slot is taken. Afterwards, cancelled executions no longer
+  /// plain HTTP request, keeps running. Each cancelled runner's finite grace
+  /// period starts when work is waiting and every slot is taken. If the queue
+  /// empties before expiry, the wait resets. After expiry, those runners no longer
   /// count towards [maxConcurrent] and the waiting work starts beside them.
   /// They still count in [runningCount], and [drain] and [dispose] still wait
   /// for them.
@@ -154,8 +156,7 @@ class LevitTaskEngine
 
   set cancellationGrace(Duration? value) {
     _cancellationGrace = _checkGrace(value);
-    _graceTimer?.cancel();
-    _graceTimer = null;
+    _clearGraceTimers();
     _watchCancelledSlots();
   }
 
@@ -188,12 +189,11 @@ class LevitTaskEngine
   /// Diagnostic path attached to task events.
   String ownerPath;
 
-  final Map<Object, _TaskGroup> _groups = {};
-  final Map<String, _TaskExecution> _executions = {};
-  final Set<_TaskExecution> _activeExecutions = {};
+  final _groups = LsIndex<Object, _TaskGroup>();
+  final _executions = LsIndex<String, _TaskExecution>();
+  final _activeExecutions = LsIndex<String, _TaskExecution>();
   // Cancelled executions that still run but gave up their slot.
   final Set<_TaskExecution> _withoutSlot = {};
-  Timer? _graceTimer;
   final Queue<_TaskExecution> _highPriorityQueue = Queue<_TaskExecution>();
   final Queue<_TaskExecution> _normalPriorityQueue = Queue<_TaskExecution>();
   final Queue<_TaskExecution> _lowPriorityQueue = Queue<_TaskExecution>();
@@ -604,7 +604,6 @@ class LevitTaskEngine
             executionId: executionId,
             disposition: LevitTaskSubmissionDisposition.dropped,
             result: Future<T>.error(LevitTaskDroppedException(taskId)),
-            cancel: () {},
           );
         case LevitTaskPolicy.restart:
           final previous = group!.snapshot();
@@ -708,13 +707,7 @@ class LevitTaskEngine
       executionId: execution.executionId,
       disposition: disposition,
       result: execution.completer.future.then((value) => value as T),
-      cancel: () => cancelExecution(execution.executionId),
-      execution: execution,
-      takeCleanupFailure: () {
-        final failure = execution.cleanupFailure;
-        execution.cleanupFailure = null;
-        return failure;
-      },
+      state: execution.resultState,
     );
   }
 
@@ -760,28 +753,32 @@ class LevitTaskEngine
   bool get _hasFreeSlot =>
       _activeExecutions.length - _withoutSlot.length < _maxConcurrent;
 
-  // Runs a timer only while work waits for a slot that cancelled work holds.
+  void _clearGraceTimers() {
+    for (final execution in _activeExecutions.values) {
+      execution.graceTimer?.cancel();
+      execution.graceTimer = null;
+    }
+  }
+
+  // Each cancelled runner starts its own grace period under contention.
+  // A prior slot holder's deadline must neither shorten nor extend it.
   void _watchCancelledSlots() {
     final grace = _cancellationGrace;
-    if (grace == null ||
-        _graceTimer != null ||
-        _disposed ||
-        _pendingCount == 0 ||
-        _hasFreeSlot) {
+    if (grace == null || _disposed) return;
+    if (_pendingCount == 0 || _hasFreeSlot) {
+      _clearGraceTimers();
       return;
     }
-    final cancelled = [
-      for (final execution in _activeExecutions)
-        if (execution.cancellation.isCancelled &&
-            !_withoutSlot.contains(execution))
-          execution,
-    ];
-    if (cancelled.isEmpty) return;
-    _graceTimer = Timer(grace, () {
-      _graceTimer = null;
-      _withoutSlot.addAll(cancelled.where(_activeExecutions.contains));
-      _processQueue();
-    });
+    for (final execution in _activeExecutions.values) {
+      if (execution.cancellation.isCancelled &&
+          !_withoutSlot.contains(execution)) {
+        execution.graceTimer ??= Timer(grace, () {
+          execution.graceTimer = null;
+          _withoutSlot.add(execution);
+          _processQueue();
+        });
+      }
+    }
   }
 
   _TaskExecution? _takeNextEligible() {
@@ -824,30 +821,26 @@ class LevitTaskEngine
     if (identical(group?.coalescedTail, execution)) {
       group!.coalescedTail = null;
     }
-    _activeExecutions.add(execution);
+    _activeExecutions[execution.executionId] = execution;
     _notifyTaskTree();
-    LxSpi.enterTriggerOwner();
-    final runner = LxSpi.forkZone(execution.config.zone, {
-      _taskZoneKey: _TaskZone(execution.config.group, execution.leaf),
-      LxSpi.triggerOwnerZoneKey: execution.leaf,
-    }).run(() => _run(execution));
-    // Track the actual runner, including its async continuations/finally work.
-    // A second completion proxy adds no lifetime protection.
-    _runners.add(runner);
-    unawaited(
-      runner.whenComplete(() {
-        LxSpi.exitTriggerOwner();
-        execution.leaf.execution = null;
-        _runners.remove(runner);
-      }),
+    final zone = LxSpi.forkZone(
+      execution.config.zone,
+      LsSpi.zoneValues(
+        _taskZoneKey,
+        _TaskZone(execution.config.group, execution.leaf),
+        LxSpi.triggerOwnerZoneKey,
+        execution.leaf,
+      ),
     );
+    unawaited(zone.run(() => _run(execution)));
   }
 
   Future<void> _run(_TaskExecution execution) async {
     final config = execution.config;
-    execution.reactiveContext = LxExecutionContext.current;
-
+    _runnerCount++;
+    LxSpi.enterTriggerOwner();
     try {
+      execution.reactiveContext = LxExecutionContext.current;
       // Keep admission asynchronous even without caching, without constructing
       // an additional no-op cache future for every execution.
       final cacheScope = config.group._root ? null : config.group.id;
@@ -1019,7 +1012,7 @@ class LevitTaskEngine
                 error: error,
                 stackTrace: stackTrace,
               );
-              execution.cleanupFailure = failure;
+              execution.resultState.cleanupFailure = failure;
               if (_cleanupFailures.length < 64) {
                 _cleanupFailures.add(failure);
               }
@@ -1092,6 +1085,15 @@ class LevitTaskEngine
       } else {
         _completeError(execution, error, stackTrace);
       }
+    } finally {
+      // A cancelled task can release its slot before its runner exits.
+      // Drop the leaf's execution reference before waking drain callers.
+      LxSpi.exitTriggerOwner();
+      execution.leaf.execution = null;
+      if (--_runnerCount == 0) {
+        _runnersDrained?.complete();
+        _runnersDrained = null;
+      }
     }
   }
 
@@ -1150,11 +1152,11 @@ class LevitTaskEngine
     StackTrace deliveredStack = stackTrace;
     final handler = execution.config.onError ?? onTaskError;
     if (handler != null) {
-      execution.failureHandled = true;
+      execution.resultState.failureHandled = true;
       try {
         execution.callback(() => handler(error, stackTrace));
       } catch (handlerError, handlerStack) {
-        execution.failureHandled = false;
+        execution.resultState.failureHandled = false;
         deliveredError = handlerError;
         deliveredStack = handlerStack;
       }
@@ -1248,15 +1250,21 @@ class LevitTaskEngine
 
   void _finalize(_TaskExecution execution) {
     if (execution.state == _TaskExecutionState.completed) return;
-    if (execution.state == _TaskExecutionState.queued) _pendingCount--;
+    if (execution.state == _TaskExecutionState.queued) {
+      _pendingCount--;
+      // No pump runs when the last queued waiter withdraws.
+      if (_pendingCount == 0 && _cancellationGrace != null) _clearGraceTimers();
+    }
     if (execution.inPriorityQueue) {
       execution.inPriorityQueue = false;
       _queueFor(execution.config.priority).remove(execution);
     }
     execution.state = _TaskExecutionState.completed;
+    execution.resultState.engine = null;
+    execution.graceTimer?.cancel();
     execution.deadlineTimer?.cancel();
     execution.deadlineTimer = null;
-    _activeExecutions.remove(execution);
+    _activeExecutions.remove(execution.executionId);
     if (_withoutSlot.isNotEmpty) _withoutSlot.remove(execution);
     _executions.remove(execution.executionId);
     final group = _groups[execution.schedulingKey];
@@ -1454,8 +1462,7 @@ class LevitTaskEngine
   void requestCancel() {
     if (_disposed) return;
     _disposed = true;
-    _graceTimer?.cancel();
-    _graceTimer = null;
+    if (_cancellationGrace != null) _clearGraceTimers();
     rootGroup.cancel(
       const LevitTaskCancellationReason(LevitTaskCancellationKind.ownerClosed),
     );
@@ -1479,11 +1486,13 @@ class LevitTaskEngine
     }
     requestCancel();
     Future<void> waitAll() async {
-      final admitted = _runners.toList();
+      // Admissions are closed. Concurrent drains share the same wait and
+      // ordinary completions need no extra future or listener.
+      final runners = _runnerCount == 0
+          ? null
+          : (_runnersDrained ??= Completer<void>()).future;
       await rootGroup.done;
-      // Include runners present at admission and any started by group bodies
-      // before the root sealed. A completed root cannot admit more runners.
-      await Future.wait({...admitted, ..._runners});
+      if (runners != null) await runners;
     }
 
     if (timeout == null) {
@@ -1572,161 +1581,5 @@ class LevitTaskEngine
         await _taskTree?.dispose();
       }
     }();
-  }
-}
-
-Future<T> _runInTaskIsolate<I, T>({
-  required LevitIsolateTask<I, T> task,
-  required I input,
-  required LevitTaskContext context,
-  required void Function() onStarted,
-  double progressStart = 0,
-  double progressEnd = 1,
-}) async {
-  context.throwIfCancelled();
-  final events = createIsolateReceivePort();
-  final exited = Completer<void>();
-  final result = Completer<T>()..future.ignore();
-  LevitIsolateSendPort? cancellationPort;
-
-  LevitTaskCancellationReason? stopReason;
-  void cancelIsolate(LevitTaskCancellationReason reason) {
-    stopReason ??= reason;
-    cancellationPort?.send(stopReason);
-  }
-
-  context._cancellation._cancelIsolate = cancelIsolate;
-
-  late final StreamSubscription<dynamic> eventSubscription;
-
-  void completeError(Object error, StackTrace stackTrace) {
-    if (!result.isCompleted) result.completeError(error, stackTrace);
-  }
-
-  eventSubscription = events.listen((dynamic raw) {
-    if (raw == null) {
-      if (!exited.isCompleted) exited.complete();
-      if (!result.isCompleted) {
-        completeError(
-          StateError('Task isolate exited without a result.'),
-          StackTrace.current,
-        );
-      }
-      return;
-    }
-    if (raw is List<dynamic>) {
-      final errText = raw.isNotEmpty ? raw[0].toString() : 'Isolate error';
-      final stackText =
-          raw.length > 1 && raw[1] != null ? raw[1].toString() : '';
-      completeError(
-        createIsolateRemoteError(errText, stackText),
-        StackTrace.fromString(stackText),
-      );
-      return;
-    }
-    final message = raw as (Object, Object?);
-    switch (message.$1) {
-      case _IsolateTaskMessage.cancellationPort:
-        final port = message.$2! as LevitIsolateSendPort;
-        cancellationPort = port;
-        if (stopReason != null) port.send(stopReason);
-        onStarted();
-      case _IsolateTaskMessage.progress:
-        if (stopReason == null) {
-          final fraction = message.$2! as double;
-          context.reportProgress(
-              progressStart + fraction * (progressEnd - progressStart));
-        }
-      case _IsolateTaskMessage.success:
-        if (!result.isCompleted) result.complete(message.$2 as T);
-      case _IsolateTaskMessage.cancelled:
-        completeError(
-          LevitTaskCancelledException(
-            context.taskId,
-            context.executionId,
-            reason: stopReason ??
-                const LevitTaskCancellationReason(
-                  LevitTaskCancellationKind.requested,
-                ),
-          ),
-          StackTrace.current,
-        );
-      case _IsolateTaskMessage.error:
-        final errorParts = message.$2! as (String, String);
-        completeError(
-          createIsolateRemoteError(errorParts.$1, errorParts.$2),
-          StackTrace.fromString(errorParts.$2),
-        );
-    }
-  });
-  try {
-    await spawnDartIsolate<List<Object?>>(
-      _levitTaskIsolateEntry,
-      <Object?>[
-        task,
-        input,
-        events.sendPort,
-        context.taskId,
-        context.executionId,
-        context.attempt,
-      ],
-      onError: events.sendPort,
-      onExit: events.sendPort,
-      errorsAreFatal: true,
-      debugName: context.executionId,
-    );
-    final T value;
-    try {
-      value = await result.future;
-    } finally {
-      await exited.future;
-    }
-    context.throwIfCancelled();
-    return value;
-  } finally {
-    context._cancellation._cancelIsolate = null;
-    await eventSubscription.cancel();
-    events.close();
-  }
-}
-
-void _levitTaskIsolateEntry(List<Object?> message) async {
-  final task = message[0] as Function;
-  final input = message[1];
-  final eventPort = message[2]! as LevitIsolateSendPort;
-  final taskId = message[3]! as String;
-  final executionId = message[4]! as String;
-  final attempt = message[5]! as int;
-  final cancellationPort = createIsolateReceivePort();
-  final context = LevitIsolateTaskContext._(
-    taskId: taskId,
-    executionId: executionId,
-    attempt: attempt,
-    cancellationPort: cancellationPort,
-    eventPort: eventPort,
-  );
-  eventPort.send((
-    _IsolateTaskMessage.cancellationPort,
-    cancellationPort.sendPort,
-  ));
-
-  try {
-    final result = await Function.apply(task, [input, context]);
-    context.throwIfCancelled();
-    eventPort.send((_IsolateTaskMessage.success, result));
-  } catch (error, stackTrace) {
-    eventPort.send(
-      error is LevitTaskCancelledException
-          ? (_IsolateTaskMessage.cancelled, null)
-          : (
-              _IsolateTaskMessage.error,
-              (error.toString(), stackTrace.toString()),
-            ),
-    );
-  } finally {
-    context._close();
-    // The task owns this isolate. A timer or port it left open must not delay
-    // its result or keep the owner from closing.
-    exitCurrentIsolate();
   }
 }

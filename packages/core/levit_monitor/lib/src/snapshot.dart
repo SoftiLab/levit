@@ -105,12 +105,8 @@ class LevitStateSnapshot {
       if (category != null && data['category'] != category) continue;
       if (type != null && event.type != type) continue;
       if (scopeId != null && data['scopeId'] != scopeId) {
-        final scope = data['scope'];
         if (event.type != 'scope_progress' ||
-            data['version'] != 1 ||
-            scope is! List ||
-            scope.isEmpty ||
-            scope.first != scopeId) {
+            !_ScopeProgressV1.matchesScope(data, scopeId)) {
           continue;
         }
       }
@@ -266,20 +262,11 @@ class LevitStateSnapshot {
     late final depKey = '$scopeId:$key';
     switch (envelope.type) {
       case 'scope_progress':
-        if (data['version'] != 1) {
-          throw FormatException(
-            'Unsupported scope progress version: ${data['version']}',
-          );
-        }
-        final record = _validateScopeProgress(data['scope']);
-        final id = record[0] as int;
-        final ancestry = record[4] as List;
+        final record = _ScopeProgressV1.read(data);
+        final id = record.id;
         final scope = scopes[id] ??
             LevitScopeModel(
-              id: id,
-              name: record[1] as String,
-              parentScopeId: ancestry.isEmpty ? null : ancestry.first[0] as int,
-            );
+                id: id, name: record.name, parentScopeId: record.parentId);
         scope._wireProgress = record;
         scope._progress = null;
         _putScope(id, scope);
@@ -402,99 +389,6 @@ class LevitStateSnapshot {
       }
       _eventCache.add(envelope);
     }
-  }
-
-  static List _validateScopeProgress(Object? raw) {
-    if (raw is! List || raw.length < 7) {
-      throw const FormatException('Invalid scope progress record.');
-    }
-    final id = raw[0];
-    final name = raw[1];
-    final flags = raw[2];
-    final pending = raw[3];
-    final ancestry = raw[4];
-    final ownedChildren = raw[5];
-    final registrations = raw[6];
-    if (id is! int ||
-        name is! String ||
-        flags is! int ||
-        pending is! int ||
-        ancestry is! List ||
-        ownedChildren is! List ||
-        registrations is! List) {
-      throw const FormatException('Invalid scope progress field types.');
-    }
-    for (final parent in ancestry) {
-      if (parent is! List ||
-          parent.length < 2 ||
-          parent[0] is! int ||
-          parent[1] is! String) {
-        throw const FormatException('Invalid scope progress ancestry entry.');
-      }
-    }
-    for (final child in ownedChildren) {
-      if (child is! List ||
-          child.length < 2 ||
-          child[0] is! int ||
-          child[1] is! String) {
-        throw const FormatException('Invalid scope progress child entry.');
-      }
-    }
-    for (final entry in registrations) {
-      if (entry is! List ||
-          entry.length < 6 ||
-          entry[0] is! String ||
-          entry[1] is! String ||
-          (entry[2] != null && entry[2] is! String) ||
-          entry[3] is! int ||
-          entry[4] is! int ||
-          entry[5] is! int) {
-        throw const FormatException(
-          'Invalid scope progress registration entry.',
-        );
-      }
-    }
-    return raw;
-  }
-
-  static Map<String, dynamic> _expandScopeProgress(List record) {
-    final flags = record[2] as int;
-    final parsedAncestry = <Map<String, dynamic>>[
-      for (final parent in record[4] as List)
-        {'id': parent[0], 'name': parent[1]},
-    ];
-    final parsedChildren = <Map<String, dynamic>>[
-      for (final child in record[5] as List) {'id': child[0], 'name': child[1]},
-    ];
-    final parsedRegistrations = <Map<String, dynamic>>[];
-    for (final entry in record[6] as List) {
-      final entryFlags = entry[3] as int;
-      parsedRegistrations.add({
-        'key': entry[0] as String,
-        'type': entry[1] as String,
-        'aliasOf': entry[2] as String?,
-        'isFactory': entryFlags & 1 != 0,
-        'isAsync': entryFlags & 2 != 0,
-        'isLazy': entryFlags & 4 != 0,
-        'permanent': entryFlags & 8 != 0,
-        'isInstantiated': entryFlags & 16 != 0,
-        'isClosing': entryFlags & 32 != 0,
-        'pendingInitializations': entry[4] as int,
-        'ownedInstances': entry[5] as int,
-      });
-    }
-    return {
-      'id': record[0],
-      'name': record[1],
-      'isClosing': flags & 1 != 0,
-      'isDisposed': flags & 2 != 0,
-      'pendingInitializations': record[3],
-      'parentScopeId':
-          parsedAncestry.isEmpty ? null : parsedAncestry.first['id'] as int,
-      'ancestry': parsedAncestry,
-      'ownedChildren': parsedChildren,
-      'registrations': parsedRegistrations,
-    };
   }
 
   void _applyVariable(Map<String, dynamic> data, String type) {
@@ -737,8 +631,7 @@ class LevitScopeModel {
   final int? parentScopeId;
 
   /// Initialization and cleanup metadata from the latest progress event.
-  Map<String, dynamic> get progress =>
-      _progress ??= LevitStateSnapshot._expandScopeProgress(_wireProgress!);
+  Map<String, dynamic> get progress => _progress ??= _wireProgress!.expand();
 
   /// Registrations with in-flight initialization or cleanup, including those
   /// being removed. Older producers can omit registration progress.
@@ -772,7 +665,7 @@ class LevitScopeModel {
   // Envelopes are deeply frozen and validated on arrival. Expand their
   // compact records only if this revision is inspected before it is replaced.
   Map<String, dynamic>? _progress = const {};
-  List? _wireProgress;
+  _ScopeProgressV1? _wireProgress;
 
   /// Creates a scope snapshot model.
   ///

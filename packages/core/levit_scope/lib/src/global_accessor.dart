@@ -14,6 +14,18 @@ abstract final class LsSpi {
   static FutureOr<void> Function(Object)? _closeResource;
   static void Function(Object)? _checkResource;
 
+  /// Internal, unstable input to [Zone.fork] for two distinct runtime keys.
+  ///
+  /// Each call returns a fresh mutable map. A fork handler can add its own
+  /// values without modifying another construction or task.
+  static Map<Object?, Object?> zoneValues(
+    Object firstKey,
+    Object firstValue,
+    Object secondKey,
+    Object secondValue,
+  ) =>
+      _ZoneValues(firstKey, firstValue, secondKey, secondValue);
+
   /// Installs the kit's internal, unstable reactive disposal adapter once per
   /// isolate. [matches] selects directly registered resources and factory
   /// results. [check] rejects self-disposal before removal. [close] is awaited
@@ -102,6 +114,63 @@ abstract final class LsSpi {
       exitSyncScope(previous);
     }
   }
+}
+
+// Zone.fork copies its inputs with forEach. Avoid building a second hash
+// table for the common pair of bindings, plus an optional reactive frame.
+// Fall back to a normal map for arbitrary application fork handlers.
+final class _ZoneValues extends MapBase<Object?, Object?> {
+  _ZoneValues(this._first, this._firstValue, this._second, this._secondValue)
+      : assert(_first != _second);
+
+  final Object _first, _firstValue, _second, _secondValue;
+  Object? _extra, _extraValue;
+  Map<Object?, Object?>? _map;
+
+  Map<Object?, Object?> get _materialized => _map ??= {
+        _first: _firstValue,
+        _second: _secondValue,
+        if (_extra != null) _extra: _extraValue,
+      };
+
+  @override
+  Object? operator [](Object? key) {
+    if (_map != null) return _map![key];
+    if (_first == key) return _firstValue;
+    if (_second == key) return _secondValue;
+    return _extra == key ? _extraValue : null;
+  }
+
+  @override
+  void operator []=(Object? key, Object? value) {
+    if (_map == null &&
+        _extra == null &&
+        key != null &&
+        _first != key &&
+        _second != key) {
+      _extra = key;
+      _extraValue = value;
+    } else {
+      _materialized[key] = value;
+    }
+  }
+
+  @override
+  void forEach(void Function(Object?, Object?) action) {
+    if (_map != null) return _map!.forEach(action);
+    action(_first, _firstValue);
+    action(_second, _secondValue);
+    if (_extra != null) action(_extra, _extraValue);
+  }
+
+  @override
+  Iterable<Object?> get keys => _materialized.keys;
+
+  @override
+  Object? remove(Object? key) => _materialized.remove(key);
+
+  @override
+  void clear() => _materialized.clear();
 }
 
 /// The low-level global entry point for accessing the [LevitScope] system.

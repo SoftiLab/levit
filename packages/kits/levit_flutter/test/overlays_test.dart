@@ -426,7 +426,9 @@ void main() {
     testWidgets('awaitRemoval resolves after a sheet is dragged down',
         (tester) async {
       final outcome = await mount(tester, _sheet, awaitRemoval: true);
-      await tester.fling(find.text('choose'), const Offset(0, 120), 2000);
+      // Cross the dismissal threshold even if the last move has zero velocity.
+      final height = tester.getSize(find.byType(BottomSheet)).height;
+      await tester.drag(find.text('choose'), Offset(0, height));
       await tester.pumpAndSettle();
       expect(find.text('choose'), findsNothing);
       expect(outcome.done, isTrue);

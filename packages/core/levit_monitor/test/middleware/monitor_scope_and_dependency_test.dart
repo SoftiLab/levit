@@ -261,6 +261,68 @@ void main() {
   });
 
   group('scope progress dedup', () {
+    test('v1 preserves field order and each registration flag independently',
+        () async {
+      final description = LevitScopeDescription(
+        id: 7,
+        name: 'route',
+        isClosing: true,
+        isDisposed: false,
+        pendingInitializations: 3,
+        ancestry: const [LevitScopeIdentity(1, 'app')],
+        ownedChildren: const [LevitScopeIdentity(8, 'child')],
+        registrations: const [
+          LevitRegistrationDescription(key: 'a', type: 'A', isFactory: true),
+          LevitRegistrationDescription(
+              key: 'b', type: 'B', isAsync: true, pendingInitializations: 2),
+          LevitRegistrationDescription(key: 'c', type: 'C', isLazy: true),
+          LevitRegistrationDescription(key: 'd', type: 'D', permanent: true),
+          LevitRegistrationDescription(
+              key: 'e', type: 'E', isInstantiated: true, ownedInstances: 1),
+          LevitRegistrationDescription(
+              key: 'f', type: 'F', aliasOf: 'e', isClosing: true),
+        ],
+      );
+      // A literal wire record catches paired changes to the writer and reader.
+      const wire = [
+        7,
+        'route',
+        1,
+        3,
+        [
+          [1, 'app']
+        ],
+        [
+          [8, 'child']
+        ],
+        [
+          ['a', 'A', null, 1, 0, 0],
+          ['b', 'B', null, 2, 2, 0],
+          ['c', 'C', null, 4, 0, 0],
+          ['d', 'D', null, 8, 0, 0],
+          ['e', 'E', null, 16, 0, 1],
+          ['f', 'F', 'e', 32, 0, 0],
+        ],
+      ];
+      final sink = _Sink();
+      final monitor = LevitMonitorMiddleware(transport: sink)..enable();
+      addTearDown(monitor.close);
+      monitor.onScopeProgress(description);
+      await monitor.flush();
+      final event = sink.events.single.toJson();
+      expect(event['version'], 1);
+      expect(event['scope'], wire);
+
+      final replay = LevitStateSnapshot()
+        ..applyEnvelope(LevitEventEnvelope({
+          'type': 'scope_progress',
+          'version': 1,
+          'seq': 1,
+          'scope': wire,
+        }));
+      expect(replay.scopes[7]!.progress, description.toJson());
+    });
+
     test(
       'terminal disposal replaces empty progress only after real cleanup',
       () async {

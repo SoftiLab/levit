@@ -483,6 +483,18 @@ void main() {
       },
     );
 
+    test('a complete surrogate pair fits at the shared preview boundary', () {
+      const emoji = '\u{1F600}';
+      final prefix = 'a' * (LevitEventEnvelope.maxPreviewStringLength - 2);
+      final source = LxVar([prefix, '${emoji}x']);
+      addTearDown(source.dispose);
+      final event = LevitReactiveInitEvent(sessionId: 's1', reactive: source);
+      expect(event.freeze().envelope.data['structuredValue'], {
+        'value': [prefix, '${emoji}<truncated>'],
+        'truncated': true,
+      });
+    });
+
     test(
       'UTF-16 surrogate pairs are never split during scalar or structured preview truncation',
       () {

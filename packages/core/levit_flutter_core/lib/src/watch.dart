@@ -187,7 +187,7 @@ mixin _UnchangedResultSkip on ComponentElement {
 }
 
 class _LWatchElement extends ComponentElement
-    with _UnchangedResultSkip
+    with _ScopedElement, _UnchangedResultSkip
     implements LevitComputedObserver {
   _LWatchElement(LWatch super.widget);
 
@@ -224,32 +224,9 @@ class _LWatchElement extends ComponentElement
   // Reusable capture storage used only when dependencies change.
   List<LevitReactiveNotifier>? _newNotifiers;
   Set<LevitReactiveNotifier>? _scratchNotifiers;
-  late final int _monitorViewId = _nextMonitorViewId++;
   LxListenerContext? _cachedContext;
-  LevitScope? _cachedScope;
-  bool _scopeResolved = false;
   late final _triggerRebuildCallback = _triggerRebuild;
   late final _checkResultsCallback = _checkResults;
-
-  LevitScope? _resolveNearestScope() {
-    if (!_scopeResolved) {
-      _cachedScope = _ScopeProvider.of(this, listen: true);
-      _scopeResolved = true;
-    }
-    return _cachedScope;
-  }
-
-  @override
-  void didChangeDependencies() {
-    _scopeResolved = false;
-    super.didChangeDependencies();
-  }
-
-  @override
-  void activate() {
-    _scopeResolved = false;
-    super.activate();
-  }
 
   @override
   void addNotifier(LevitReactiveNotifier notifier) {

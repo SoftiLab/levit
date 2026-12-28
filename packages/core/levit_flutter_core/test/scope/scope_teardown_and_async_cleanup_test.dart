@@ -159,10 +159,14 @@ void main() {
     );
 
     testWidgets(
-      'unmounting LScope from inside its own initialization zone still cancels and disposes the scope',
+      'unmount during initialization cancels and closes in the owner zone',
       (tester) async {
-        final lifecycle = LScopeController();
-        var disposed = false;
+        final owner = Object();
+        final lifecycle = runZoned(
+          LScopeController.new,
+          zoneValues: {owner: true},
+        );
+        Object? closeZoneMarker;
         late LevitScope capturedScope;
         late _ClosingService service;
 
@@ -171,7 +175,10 @@ void main() {
             lifecycle: lifecycle,
             configure: (scope) {
               capturedScope = scope;
-              service = scope.put(() => _ClosingService(() => disposed = true));
+              service = scope.put(
+                () => _ClosingService(
+                    () => closeZoneMarker = Zone.current[owner]),
+              );
             },
             child: const SizedBox(),
           ),
@@ -187,7 +194,9 @@ void main() {
         await tester.pump();
 
         expect(service.cancelled, isTrue);
-        expect(disposed, isTrue);
+        expect(service.wasDisposed, isTrue);
+        expect(closeZoneMarker, isTrue);
+        expect(capturedScope.isDisposed, isTrue);
         expect(closedCompleted, isTrue);
       },
     );

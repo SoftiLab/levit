@@ -196,34 +196,35 @@ class LevitVmServiceTransport extends LevitTransport {
     }
   }
 
+  static developer.ServiceExtensionResponse _response(
+    bool attached, [
+    Map<String, Object?> fields = const {},
+  ]) =>
+      developer.ServiceExtensionResponse.result(jsonEncode({
+        'attached': attached,
+        'protocolVersion': LevitDevToolsProtocol.protocolVersion,
+        ...fields,
+      }));
+
   static Future<developer.ServiceExtensionResponse> _handleGetSnapshot(
     String method,
     Map<String, String> parameters,
   ) async {
     final active = _activeTransport;
     if (active == null || active._closed) {
-      return developer.ServiceExtensionResponse.result(
-        jsonEncode({
-          'attached': false,
-          'protocolVersion': LevitDevToolsProtocol.protocolVersion,
-        }),
-      );
+      return _response(false);
     }
     final snapshot = active._readSnapshot();
     final hints = buildFieldHints(
       LevitMonitorMiddleware.debugFieldOwners(),
       developer.Service.getObjectId,
     );
-    return developer.ServiceExtensionResponse.result(
-      jsonEncode({
-        'attached': snapshot != null,
-        'protocolVersion': LevitDevToolsProtocol.protocolVersion,
-        'droppedEvents': active._readDroppedEvents(),
-        'snapshot': snapshot,
-        if (hints.isNotEmpty) 'fieldHints': hints,
-        'recentErrors': active.recentErrors,
-      }),
-    );
+    return _response(snapshot != null, {
+      'droppedEvents': active._readDroppedEvents(),
+      'snapshot': snapshot,
+      if (hints.isNotEmpty) 'fieldHints': hints,
+      'recentErrors': active.recentErrors,
+    });
   }
 
   static Future<developer.ServiceExtensionResponse> _handleGetHistory(
@@ -232,13 +233,7 @@ class LevitVmServiceTransport extends LevitTransport {
   ) async {
     final active = _activeTransport;
     if (active == null || active._closed) {
-      return developer.ServiceExtensionResponse.result(
-        jsonEncode({
-          'attached': false,
-          'protocolVersion': LevitDevToolsProtocol.protocolVersion,
-          'events': const <Object>[],
-        }),
-      );
+      return _response(false, const {'events': []});
     }
 
     final limit = (int.tryParse(parameters['limit'] ?? '') ?? 200).clamp(
@@ -250,23 +245,19 @@ class LevitVmServiceTransport extends LevitTransport {
     final sinceSeq = int.tryParse(parameters['sinceSeq'] ?? '');
 
     final allHistory = active._readHistory();
-    return developer.ServiceExtensionResponse.result(
-      jsonEncode({
-        'attached': true,
-        'protocolVersion': LevitDevToolsProtocol.protocolVersion,
-        'totalRetained': allHistory.length,
-        'droppedEvents': active._readDroppedEvents(),
-        ...LevitStateSnapshot.timelinePage(
-          allHistory,
-          limit: limit,
-          sinceSeq: sinceSeq,
-          category: category == '' ? null : category,
-          type: type == '' ? null : type,
-          scopeId: int.tryParse(parameters['scopeId'] ?? ''),
-          reactiveId: int.tryParse(parameters['reactiveId'] ?? ''),
-        ),
-      }),
-    );
+    return _response(true, {
+      'totalRetained': allHistory.length,
+      'droppedEvents': active._readDroppedEvents(),
+      ...LevitStateSnapshot.timelinePage(
+        allHistory,
+        limit: limit,
+        sinceSeq: sinceSeq,
+        category: category == '' ? null : category,
+        type: type == '' ? null : type,
+        scopeId: int.tryParse(parameters['scopeId'] ?? ''),
+        reactiveId: int.tryParse(parameters['reactiveId'] ?? ''),
+      ),
+    });
   }
 
   static Future<developer.ServiceExtensionResponse> _handleGetDiagnostics(
@@ -274,25 +265,10 @@ class LevitVmServiceTransport extends LevitTransport {
     Map<String, String> parameters,
   ) async {
     final active = _activeTransport;
-    if (active == null || active._closed) {
-      return developer.ServiceExtensionResponse.result(
-        jsonEncode({
-          'attached': false,
-          'protocolVersion': LevitDevToolsProtocol.protocolVersion,
-          'findings': const <Object>[],
-        }),
-      );
-    }
-
-    final rawSnapshot = active._readSnapshot();
-    if (rawSnapshot == null) {
-      return developer.ServiceExtensionResponse.result(
-        jsonEncode({
-          'attached': false,
-          'protocolVersion': LevitDevToolsProtocol.protocolVersion,
-          'findings': const <Object>[],
-        }),
-      );
+    final rawSnapshot =
+        active == null || active._closed ? null : active._readSnapshot();
+    if (active == null || rawSnapshot == null) {
+      return _response(false, const {'findings': []});
     }
 
     final threshold = (int.tryParse(
@@ -320,13 +296,9 @@ class LevitVmServiceTransport extends LevitTransport {
         highListenerThreshold: threshold,
       );
 
-      return developer.ServiceExtensionResponse.result(
-        jsonEncode({
-          'attached': true,
-          'protocolVersion': LevitDevToolsProtocol.protocolVersion,
-          'findings': findings.map((f) => f.toJson()).toList(),
-        }),
-      );
+      return _response(true, {
+        'findings': findings.map((f) => f.toJson()).toList(),
+      });
     } catch (error) {
       return developer.ServiceExtensionResponse.error(
         developer.ServiceExtensionResponse.extensionError,

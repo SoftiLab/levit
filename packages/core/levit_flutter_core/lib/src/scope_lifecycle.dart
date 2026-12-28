@@ -352,7 +352,9 @@ class LScopeController implements Listenable {
         _overdue!.complete();
       }
       if (deferToOwnerZone) {
-        _ownerZone.scheduleMicrotask(_start);
+        // Older fake_async queues the callback without preserving its zone.
+        // A flush during initialization must still start cleanup in the owner.
+        _ownerZone.scheduleMicrotask(_ownerZone.bindCallback(_start));
       } else {
         _start();
       }

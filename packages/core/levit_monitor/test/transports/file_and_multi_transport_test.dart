@@ -361,7 +361,7 @@ void main() {
     });
   });
 
-  group('transport default onconnect', () {
+  group('transport default onConnect', () {
     test('LevitTransport default onConnect', () {
       final t = StubTransport();
       expect(t.onConnect, isNotNull);

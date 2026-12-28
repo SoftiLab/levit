@@ -353,7 +353,14 @@ void main() {
           await tester.pumpAndSettle();
         }
 
+        await tap(find.byKey(const ValueKey('registration:1:AuthService')));
+        expect(find.text('Alias of'), findsOneWidget);
+        expect(find.text('BaseAuth'), findsOneWidget);
+        expect(find.text('permanent · singleton'), findsOneWidget);
+        expect(find.text('Closing'), findsNothing);
+
         await tap(find.byKey(const ValueKey('reactive:10')));
+        expect(find.text('Alias of'), findsNothing);
         expect(find.text('105'), findsOneWidget);
         await tap(find.byKey(const ValueKey('Read by reactive:11')));
         expect(find.text('109'), findsOneWidget);
