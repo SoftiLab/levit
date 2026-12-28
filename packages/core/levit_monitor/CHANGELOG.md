@@ -12,9 +12,7 @@ Requires `levit_reactive`, `levit_scope` and `levit_dart_core` at `^0.5.0`.
 
 ## 0.4.0
 
-The planned 0.3.1 release was skipped. Its changes are included here. See the
-[0.4.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/using/UPGRADING.md#upgrading-to-levit-040)
-for migration notes.
+Neither 0.3.1 nor 0.4.0 was published to pub.dev. Their changes ship in 0.5.0.
 
 ### Breaking
 

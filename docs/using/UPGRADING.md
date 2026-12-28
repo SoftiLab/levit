@@ -6,8 +6,8 @@ For a new integration, see [Adopting Levit Incrementally](ADOPTING.md).
 
 ### Direct migration from 0.3.0
 
-Upgrade directly from 0.3.0 to 0.5.0. You can apply the API and behavior
-changes together. If you already use 0.4.x, the same tables apply.
+Upgrade directly from 0.3.0 to 0.5.0. Levit 0.4.0 was never published to
+pub.dev. The same migration tables apply if you used a 0.4.x development build.
 
 1. Change every direct Levit constraint to `^0.5.0`, including development
    dependencies and the `levit_lints` plugin in `analysis_options.yaml`.
@@ -17,7 +17,7 @@ changes together. If you already use 0.4.x, the same tables apply.
    values, `L` for Flutter widgets and their controllers, and `Levit` for
    runtime services. Keep the kit import and add only the entry points you use.
 3. Review [lifecycle guarantees](ADVANCED.md#lifecycle-guarantees). If you relied
-   on bounded overlap in 0.4.x, explicitly set a one-second cancellation grace
+   on bounded overlap in a 0.4.x build, set a one-second cancellation grace
    and a five-second replacement timeout where concurrent work is safe.
 4. Run `flutter analyze` and `flutter test`, or `dart analyze` and `dart test`.
    Exercise a session change with pending work, an async failure, and a return
@@ -219,13 +219,15 @@ For custom implementations of `LevitRef.lxAsyncComputed`, or overrides on
   pending no longer triggers a missing capture list warning.
 - The DevTools extension and the default MCP server handshake report `0.5.0`.
 
-## Upgrading to Levit 0.4.0
+## Upgrading from a 0.4.x development build
 
-For 0.5.0, use the [direct migration](#direct-migration-from-030) above.
-If you are maintaining 0.4.x, its one-second cancellation grace and
-five-second replacement deadline allow overlap. In that version, setting
-both options to `null` opts into the 0.5.0 defaults. The 30-second limit on
-individual cleanup steps applies in both versions.
+Levit 0.4.0 was an unpublished development build. For pub.dev dependencies,
+use the [direct migration from 0.3.0 to 0.5.0](#direct-migration-from-030).
+
+The 0.4.x builds allowed overlap after a one-second cancellation grace or a
+five-second replacement deadline. Setting both options to `null` in those
+builds gives you the 0.5.0 defaults. The 30-second limit on individual
+cleanup steps applies in both versions.
 
 ## Upgrading to Levit 0.3.0
 

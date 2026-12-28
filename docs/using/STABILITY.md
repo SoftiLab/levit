@@ -8,7 +8,7 @@ still change, and how changes are announced.
 Levit packages follow [Dart's semantic versioning for 0.x releases](https://dart.dev/tools/pub/versioning#semantic-versions):
 
 - Patch releases in the `0.5.x` series preserve stable APIs.
-- A minor release, such as `0.4.x` to `0.5.0`, can contain breaking changes.
+- A minor release, such as `0.5.0`, can contain breaking changes.
   Each one is listed under **Breaking** in the package's `CHANGELOG.md` with
   migration notes.
 

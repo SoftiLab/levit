@@ -12,7 +12,7 @@ See the [0.5.0 upgrade guide](https://github.com/softilab/levit/blob/main/docs/u
 
 ## 0.4.0
 
-The planned 0.3.1 release was skipped.
+Neither 0.3.1 nor 0.4.0 was published to pub.dev. Their changes ship in 0.5.0.
 
 - Update plugin setup examples for Levit 0.4.0. The lint rules are unchanged.
 
